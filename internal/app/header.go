@@ -65,6 +65,9 @@ func (m model) headerStats() string {
 		add(uiText("hdr_queue", nil, "queue"), "0", value)
 	}
 	add(uiText("hdr_policy", nil, "policy"), string(m.queuePolicy), value)
+	if b := m.gitHeader(); b != "" {
+		add(uiText("hdr_git", nil, "git"), b, value)
+	}
 	add(uiText("hdr_panes", nil, "panes"), strconv.Itoa(len(m.panes))+" "+strings.ToLower(layoutLabel(m.currentLayout())), value)
 	if m.utilityVisible && len(m.utilityTabs) > 0 {
 		add(uiText("hdr_utility", nil, "util"), m.utilityTabs[m.utilityIndex], value)

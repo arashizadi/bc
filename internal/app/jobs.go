@@ -98,6 +98,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	nm.syncWatches()
 	nm.syncInfoPane()
 	nm.refreshBulkPreview()
+	if nm.gitStale {
+		nm.gitStale = false
+		if c := nm.gitRefreshCmd(); c != nil {
+			nm.pendingCmds = append(nm.pendingCmds, c)
+		}
+	}
 	if c := nm.cwdReportCmd(); c != nil {
 		nm.pendingCmds = append(nm.pendingCmds, c)
 	}

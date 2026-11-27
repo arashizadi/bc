@@ -165,6 +165,9 @@ type model struct {
 	bulkItems          []string                  // items of the open bulk rename
 	bulkLast           string                    // the pattern the preview was built for
 	syncPlan           *ops.Task                 // the sync waiting for confirmation
+	gitRepos           map[string]gitRepo        // git status per work tree root
+	gitPending         map[string]bool           // status runs in flight
+	gitStale           bool                      // panes changed: refresh git status
 	cmdSeq             int
 	paletteRuns        []int  // run IDs at the top of the Ctrl+R palette
 	themeOverride      string // preset chosen in Preferences; "" follows config
@@ -614,6 +617,7 @@ func (m *model) currentEntry() (fs.Entry, bool) {
 }
 
 func (m *model) refreshAll() {
+	m.gitStale = true
 	// Panes showing the same folder share one directory read.
 	m.listMemo = map[string]listing{}
 	for i := range m.panes {

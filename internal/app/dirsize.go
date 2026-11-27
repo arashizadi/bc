@@ -117,6 +117,9 @@ func (m *model) handleDirSize(msg dirSizeMsg) {
 
 // dirSizeLabel is the computed size of a folder for its row, or "".
 func (m model) dirSizeLabel(path string) string {
+	if len(m.dirSizes) == 0 {
+		return ""
+	}
 	s, ok := m.dirSizes[path]
 	if !ok {
 		return ""

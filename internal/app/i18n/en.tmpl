@@ -1036,3 +1036,4 @@ namespaces → deployments → pods; Enter on a pod shows kubectl describe.{{end
 {{define "m_status_compared"}}This side: {{.OnlyA}} only here, {{.NewerA}} newer · other side: {{.OnlyB}} only there, {{.NewerB}} newer{{if .Differ}} · {{.Differ}} differ in size{{end}} · {{.Same}} same — differences are selected (F8 copies them){{end}}
 {{define "m_title_sync"}}Sync {{.Count}} item(s) from {{.From}} to {{.To}}? | Missing items are copied, older files replaced, newer files on the other side kept; nothing is deleted{{end}}
 {{define "m_opt_sync"}}Copy missing and newer items{{end}}
+{{define "hdr_git"}}git{{end}}

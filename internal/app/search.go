@@ -151,13 +151,14 @@ func (m *model) refreshSearchResults() {
 
 // searchOptions selects what F3 searches. Names and contents are separate modes (RFC §8.5).
 type searchOptions struct {
-	Names bool // match file/folder names instead of file contents
-	Regex bool // treat the query as a regular expression
-	Case  bool // match case exactly (default: ignore case)
+	Names   bool   // match file/folder names instead of file contents
+	Regex   bool   // treat the query as a regular expression
+	Case    bool   // match case exactly (default: ignore case)
+	Backend string // content search: "auto", "rg", or "builtin"
 }
 
 func (m model) searchOptions() searchOptions {
-	return searchOptions{Names: m.searchByName, Regex: m.searchRegex, Case: m.searchCase}
+	return searchOptions{Names: m.searchByName, Regex: m.searchRegex, Case: m.searchCase, Backend: m.cfg.SearchBackend}
 }
 
 // searchMatcher compiles the query: a regex in regex mode, otherwise a literal (or a glob
@@ -253,6 +254,11 @@ func runSearch(root, query string, opts searchOptions) ([]searchHit, bool, error
 	deadline := time.Now().Add(budget)
 	if opts.Names {
 		return searchNames(root, matcher, deadline)
+	}
+	if opts.Backend != "builtin" {
+		if hits, partial, ok := searchRipgrep(root, query, opts, 2*time.Second); ok {
+			return hits, partial, nil
+		}
 	}
 	return searchContents(root, matcher, deadline)
 }

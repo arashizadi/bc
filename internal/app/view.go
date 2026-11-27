@@ -319,10 +319,10 @@ func (m model) renderPane(p pane, focused bool, width, rows int) string {
 			}
 			if it, ok := m.kubeItems[e.Path]; ok && it.Status != "" {
 				line = withRightStatus(line, it.Status, it.Warn, textW)
-			} else if e.IsDir && len(m.dirSizes) > 0 {
-				if l := m.dirSizeLabel(e.Path); l != "" {
-					line = withRightStatus(line, l, false, textW)
-				}
+			} else if l := m.dirSizeLabel(e.Path); e.IsDir && l != "" {
+				line = withRightStatus(line, l, false, textW)
+			} else if g := m.gitMark(e.Path, e.IsDir); g != "" {
+				line = withRightStatus(line, g, g == "U" || g == "D", textW)
 			}
 			if cellWidth(line) > textW {
 				line = ansi.Truncate(line, textW, "…")

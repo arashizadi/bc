@@ -107,6 +107,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case infoViewMsg:
 		m.applyInfoView(msg)
 		return m, nil
+	case gitStatusMsg:
+		m.applyGitStatus(msg)
+		return m, nil
 	case bulkEditedMsg:
 		m.handleBulkEdited(msg)
 		return m, nil

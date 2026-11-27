@@ -398,6 +398,7 @@ func (m *model) navigateTo(p *pane, path string, addHistory bool) {
 	p.Path = next
 	p.Cursor = 0
 	m.recordVisit(next)
+	m.gitStale = true
 	// The old folder's entries must not show under the new path while a slow (remote or
 	// background local) listing is still loading.
 	p.Entries = nil

@@ -71,6 +71,11 @@ ai:
 # Re-read every copied file and compare it with its source (slower, catches bad media).
 # verify_copies: false
 
+# Git status marks in panes and the branch in the header for folders in a work tree.
+# git: true
+# Content search: auto (ripgrep when installed: faster, follows .gitignore) | rg | builtin
+# search_backend: auto
+
 # Tell the terminal bc's folder (OSC 7) so new tabs and splits open there.
 # report_cwd: true
 

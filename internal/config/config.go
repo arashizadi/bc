@@ -59,7 +59,14 @@ type Config struct {
 	CwdFile string `yaml:"-"`
 	// ReportCwd tells the terminal bc's folder (OSC 7) so new tabs open there (default on).
 	ReportCwd *bool `yaml:"report_cwd,omitempty"`
+	// Git shows git status marks and the branch for folders in a work tree (default on).
+	Git *bool `yaml:"git,omitempty"`
+	// SearchBackend picks content search: "auto" (ripgrep when installed), "rg", "builtin".
+	SearchBackend string `yaml:"search_backend,omitempty"`
 }
+
+// ShowsGit reports whether git status is shown.
+func (c Config) ShowsGit() bool { return c.Git == nil || *c.Git }
 
 // ReportsCwd reports whether bc tells the terminal its current folder.
 func (c Config) ReportsCwd() bool { return c.ReportCwd == nil || *c.ReportCwd }

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -42,6 +43,8 @@ func TestMain(m *testing.M) {
 	clipboardWrite = func(string) error { return nil } // never touch the real clipboard
 	notifySystem = func(string, string) {}             // nor show desktop notifications
 	startDetached = func(string, ...string) error { return nil }
+	gitStatusRun = func(context.Context, string) ([]byte, error) { return nil, errors.New("git disabled in tests") }
+	lookRipgrep = func() (string, bool) { return "", false }        // the built-in search, unless a test opts in
 	trashItemsFn = func() ([]trash.Item, error) { return nil, nil } // never list or restore the real trash
 	trashListFn = func(string, time.Time) (trash.Item, bool) { return trash.Item{}, false }
 	trashRestoreFn = func(trash.Item, string) (string, error) { return "", errors.New("real trash disabled in tests") }
