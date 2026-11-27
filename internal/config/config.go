@@ -95,6 +95,8 @@ type UserCommand struct {
 	Terminal bool `yaml:"terminal,omitempty"`
 	// Confirm asks before running.
 	Confirm bool `yaml:"confirm,omitempty"`
+	// Timeout stops a background command that runs longer, e.g. "10m" (default: none).
+	Timeout string `yaml:"timeout,omitempty"`
 }
 
 type MonitorConfig struct {

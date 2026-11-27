@@ -155,6 +155,8 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case userCommandDoneMsg:
 		m.handleUserCommandDone(msg)
 		return m, nil
+	case userCmdTickMsg:
+		return m, m.handleUserCmdTick(msg)
 	case editorDoneMsg:
 		if msg.Err != nil {
 			m.status = uiText("st_editor_exited_with_error", map[string]any{"Value": msg.Err.Error()}, "Editor exited with error: "+msg.Err.Error())
@@ -408,6 +410,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.monitorScrollToEnd()
 					return m, nil
 				}
+			}
+			if raw == "ctrl+x" && m.cancelShownCommand() {
+				return m, nil
 			}
 			if m.prompts.Kind == prompt.KindFilePreview && m.previewIsText() && (kindOf(msg) == kindEnter || strings.HasSuffix(raw, "enter") || strings.HasSuffix(raw, "return")) {
 				m.prompts.Close()

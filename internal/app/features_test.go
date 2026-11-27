@@ -131,7 +131,8 @@ func TestUserCommands_KeyPaletteConfirmAndPlaceholders(t *testing.T) {
 		t.Fatal("shift+f1 should run the user command")
 	}
 	done := msgOf[userCommandDoneMsg](t, cmd)
-	if done.Err != nil || !strings.Contains(done.Output, "go version") {
+	run := m.runByID(done.ID)
+	if done.Err != nil || done.Code != 0 || run == nil || !strings.Contains(strings.Join(run.snapshot(), "\n"), "go version") {
 		t.Fatalf("unexpected result %#v", done)
 	}
 	m.handleUserCommandDone(done)
@@ -150,7 +151,8 @@ func TestUserCommands_KeyPaletteConfirmAndPlaceholders(t *testing.T) {
 		t.Fatalf("vars = %v err = %v", vars, err)
 	}
 	m.openUserCommandPalette()
-	if m.prompts.Kind != prompt.KindUserCommandPalette || len(m.prompts.Options) != 2 {
+	// The run from above comes first, then the two configured commands.
+	if m.prompts.Kind != prompt.KindUserCommandPalette || len(m.prompts.Options) != 3 || !strings.Contains(m.prompts.Options[0], "Version") {
 		t.Fatalf("palette not shown: %v", m.prompts.Options)
 	}
 }

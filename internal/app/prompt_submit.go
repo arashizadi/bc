@@ -396,7 +396,7 @@ func (m *model) submitConfirmPrompt() {
 	case prompt.KindUserCommandPalette:
 		sel := m.prompts.Selected
 		m.prompts.Close()
-		m.pendingCmds = append(m.pendingCmds, m.requestUserCommand(sel))
+		m.pendingCmds = append(m.pendingCmds, m.submitUserCommandPalette(sel))
 		return
 	case prompt.KindPaste:
 		if len(m.pendingSources) > 0 {

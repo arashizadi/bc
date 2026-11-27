@@ -153,6 +153,9 @@ type model struct {
 	historyEntries     []journal.Entry
 	watchedPaths       string
 	pendingUserCommand int
+	cmdRuns            []*userCmdRun // recent background user commands
+	cmdSeq             int
+	paletteRuns        []int  // run IDs at the top of the Ctrl+R palette
 	themeOverride      string // preset chosen in Preferences; "" follows config
 	renderShadows      bool
 	renderIcons        bool

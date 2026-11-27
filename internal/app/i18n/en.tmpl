@@ -652,7 +652,7 @@ Pause: Pause/Ctrl+P · Cancel: Ctrl+X · Unlock: ScreenLock/Ctrl+B{{end}}
 {{define "m_err_user_command_local_only"}}User commands run in local folders only{{end}}
 {{define "m_err_user_command_missing"}}{{.Name}}: {{.Bin}} not found on PATH{{end}}
 {{define "m_status_user_command_started"}}Running {{.Name}}...{{end}}
-{{define "m_status_user_command_failed"}}{{.Name}} failed: {{.Error}}{{if .Output}} — {{.Output}}{{end}}{{end}}
+{{define "m_status_user_command_failed"}}{{.Name}} failed{{if ge .Code 0}} (exit {{.Code}}){{else}}: {{.Error}}{{end}}{{if .Output}} — {{.Output}}{{end}} · Ctrl+R shows the output{{end}}
 {{define "m_status_user_command_done"}}{{.Name}} finished{{if .Output}}: {{.Output}}{{end}}{{end}}
 {{define "m_status_canceled"}}Canceled{{end}}
 {{define "search_result_name_line"}}{{.Prefix}} {{if .Dir}}📁{{else}}📄{{end}} {{.Path}}{{end}}
@@ -922,3 +922,16 @@ namespaces → deployments → pods; Enter on a pod shows kubectl describe.{{end
 {{define "info_cloud_only"}}online-only{{end}}
 {{define "info_cloud_note"}}Online-only file: not downloaded. Enter opens it (and downloads it).{{end}}
 {{define "m_status_search_cloud_skipped"}} ({{.Count}} online-only file(s) skipped: searching them would download them){{end}}
+{{define "m_status_user_command_bg"}}Running {{.Name}} in the background (Ctrl+R shows its output){{end}}
+{{define "m_status_user_command_canceled"}}{{.Name}} canceled{{end}}
+{{define "m_status_user_command_canceling"}}Stopping {{.Name}}...{{end}}
+{{define "cmd_state_running"}}running {{.For}}{{end}}
+{{define "cmd_state_timeout"}}timed out{{end}}
+{{define "cmd_state_canceled"}}canceled{{end}}
+{{define "cmd_state_failed"}}failed: {{.Error}}{{end}}
+{{define "cmd_state_exit"}}exit {{.Code}} after {{.For}}{{end}}
+{{define "cmd_palette_run"}}▸ {{.Name}} — {{.State}}{{end}}
+{{define "cmd_no_output"}}(no output yet){{end}}
+{{define "cmd_meta_state"}}State: {{.State}} (Ctrl+X stops a running command){{end}}
+{{define "cmd_meta_started"}}Started: {{.Time}}{{end}}
+{{define "cmd_output_title"}}Output: {{.Name}}{{end}}

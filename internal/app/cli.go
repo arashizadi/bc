@@ -40,6 +40,10 @@ commands:
   #   key: shift+f1
   #   run: ["git", "-C", "{dir}", "status"]
   #   terminal: true
+  # - name: Build
+  #   key: shift+f2
+  #   run: ["go", "build", "./..."]
+  #   timeout: 10m          # background commands: Ctrl+R shows live output, Ctrl+X stops
 
 # Rebind actions (ids are listed in Preferences > Keyboard Mapping).
 keybindings:
