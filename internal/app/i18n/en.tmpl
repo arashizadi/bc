@@ -943,3 +943,11 @@ namespaces → deployments → pods; Enter on a pod shows kubectl describe.{{end
 {{define "conflict_folder"}}folder{{end}}
 {{define "m_opt_conflict_overwrite_newer"}}Overwrite if newer{{end}}
 {{define "m_opt_conflict_overwrite_older_all"}}Overwrite all older{{end}}
+{{define "m_err_name_control"}}Names cannot contain control characters{{end}}
+{{define "m_err_name_encoding"}}Name is not valid text{{end}}
+{{define "m_err_name_long"}}Name is longer than 255 bytes{{end}}
+{{define "m_err_name_char"}}Windows names cannot contain {{.Char}}{{end}}
+{{define "m_err_name_trailing"}}Windows names cannot end with a space or a dot (Windows would drop it){{end}}
+{{define "m_err_name_reserved"}}{{.Name}} is a reserved device name on Windows{{end}}
+{{define "m_err_name_absolute"}}Enter a name inside this folder, not a full path{{end}}
+{{define "m_err_name_parent"}}Names cannot point outside this folder (..){{end}}

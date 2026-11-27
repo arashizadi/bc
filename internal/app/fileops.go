@@ -145,26 +145,14 @@ func (m *model) beginRename() {
 	m.applyRenameSelectionPreset(e.Name)
 }
 
-// validateNewName rejects names that would move the item elsewhere or are not valid names.
-func validateNewName(name string) error {
-	switch {
-	case strings.TrimSpace(name) == "":
-		return errors.New(uiText("m_err_name_empty", nil, "Name must not be empty"))
-	case name == "." || name == "..":
-		return errors.New(uiText("m_err_name_invalid", map[string]any{"Name": name}, "Invalid name: "+name))
-	case strings.ContainsAny(name, `/\`):
-		return errors.New(uiText("m_err_name_separator", nil, "Name must not contain path separators"))
-	}
-	return nil
-}
-
 // renameEntry renames e within its own folder without replacing an existing item. A remote
 // rename runs in the background: the returned command reports a remoteDoneMsg.
 func (m *model) renameEntry(e fs.Entry, newName string) (tea.Cmd, error) {
-	if err := validateNewName(newName); err != nil {
+	remoteItem := strings.HasPrefix(e.Path, "ssh://")
+	if err := validateName(newName, !remoteItem && localNamesAreWindows()); err != nil {
 		return nil, err
 	}
-	if strings.HasPrefix(e.Path, "ssh://") {
+	if remoteItem {
 		c, rp, ok := m.resolveSSHPanePath(e.Path)
 		if !ok {
 			return nil, fmt.Errorf("invalid ssh path: %s", e.Path)
@@ -711,6 +699,9 @@ func exportDir() string {
 // remote pane it runs in the background: the returned command reports a remoteDoneMsg.
 func (m *model) createInPane(name string, dir bool) (tea.Cmd, error) {
 	p := m.active()
+	if err := validateRelPath(name, !strings.HasPrefix(p.Path, "ssh://") && localNamesAreWindows()); err != nil {
+		return nil, err
+	}
 	switch {
 	case p.Path == myComputerPath || strings.HasPrefix(p.Path, "remote://"):
 		return nil, errors.New(uiText("m_err_create_here", nil, "Cannot create items here"))
