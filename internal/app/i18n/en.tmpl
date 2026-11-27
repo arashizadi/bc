@@ -914,3 +914,4 @@ namespaces → deployments → pods; Enter on a pod shows kubectl describe.{{end
 {{define "m_status_protected_mismatch"}}The name did not match; nothing was deleted{{end}}
 {{define "m_status_protected_refused"}}Refusing to {{.Action}} a protected item ({{.Reason}}); copy it instead{{end}}
 {{define "protect_user"}}protected in config: {{.Path}}{{end}}
+{{define "m_status_recovered"}}{{.Jobs}} operation(s) were interrupted last time{{if .Items}}; {{.Items}} hidden staging item(s) were restored under visible names{{end}} — Ctrl+Y shows them; copies and moves can be retried{{end}}

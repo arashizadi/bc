@@ -58,3 +58,23 @@ func TestJournal_TrimsWhenLarge(t *testing.T) {
 		t.Fatalf("recent after trim: %d", len(got))
 	}
 }
+
+func TestUnfinished_StartedWithoutFinalEntry(t *testing.T) {
+	j := Open(filepath.Join(t.TempDir(), "journal.jsonl"))
+	dead := func(int) bool { return false }
+	alive := func(int) bool { return true }
+	_ = j.Append(Entry{ID: "a", PID: 4242, Kind: "copy", Status: StatusStarted})
+	_ = j.Append(Entry{ID: "b", PID: 4242, Kind: "move", Status: StatusStarted})
+	_ = j.Append(Entry{ID: "b", Kind: "move", Status: StatusOK})
+	got, err := j.Unfinished(dead)
+	if err != nil || len(got) != 1 || got[0].ID != "a" {
+		t.Fatalf("Unfinished = %+v, %v", got, err)
+	}
+	if got, _ := j.Unfinished(alive); len(got) != 0 {
+		t.Fatal("a job whose bc is still running is not interrupted")
+	}
+	recent, _ := j.Recent(10)
+	if len(recent) != 2 || recent[0].ID != "b" || recent[0].Status != StatusOK || recent[1].Status != StatusInterrupted {
+		t.Fatalf("history should show b as ok and a as interrupted: %+v", recent)
+	}
+}

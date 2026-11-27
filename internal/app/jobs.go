@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -34,6 +35,8 @@ type opJob struct {
 	finished map[string][]string
 	// kept counts items a delete job deliberately left in place.
 	kept int
+	// journalID ties the job's "started" journal entry to its final one.
+	journalID string
 }
 
 type opProgressMsg struct {
@@ -126,6 +129,17 @@ func (m *model) startJob(source string, tasks []ops.Task) {
 	if source == "delete" {
 		job.kept, m.deleteKeptNext = m.deleteKeptNext, 0
 	}
+	// Journal the start, so a job cut short by a crash is found (and its hidden staging
+	// files recovered) on the next launch.
+	job.journalID = fmt.Sprintf("%d-%d", time.Now().UnixNano(), job.id)
+	start := journal.Entry{ID: job.journalID, PID: os.Getpid(), Kind: jobKind(job.tasks), Source: source, Status: journal.StatusStarted, Total: len(job.tasks), Tasks: job.tasks}
+	if source == "delete" {
+		start.Tasks = nil
+		for _, t := range job.tasks {
+			start.Paths = append(start.Paths, t.Sources...)
+		}
+	}
+	m.record(start)
 	job.gate.SetPaused(m.opsPaused)
 	m.job = job
 	// The worker resolves ssh endpoints from a snapshot so it never reads live UI state.
@@ -290,7 +304,7 @@ func (m *model) finishJob(msg opDoneMsg) {
 		m.finishDeleteJob(job, msg, elapsed)
 		return
 	}
-	entry := journal.Entry{Kind: jobKind(job.tasks), Source: job.source, Status: journal.StatusOK, Done: len(msg.Completed), Total: len(job.tasks), Elapsed: elapsed.String(), Tasks: job.tasks}
+	entry := journal.Entry{ID: job.journalID, Kind: jobKind(job.tasks), Source: job.source, Status: journal.StatusOK, Done: len(msg.Completed), Total: len(job.tasks), Elapsed: elapsed.String(), Tasks: job.tasks}
 	switch {
 	case errors.Is(msg.Err, ops.ErrCanceled):
 		entry.Status = journal.StatusCanceled
@@ -349,7 +363,7 @@ func (m *model) finishDeleteJob(job *opJob, msg opDoneMsg, elapsed time.Duration
 			delete(m.panes[i].LocalSelection, p)
 		}
 	}
-	entry := journal.Entry{Kind: kind, Source: job.source, Status: journal.StatusOK, Done: len(msg.Finished), Total: len(paths), Elapsed: elapsed.String(), Paths: paths}
+	entry := journal.Entry{ID: job.journalID, Kind: kind, Source: job.source, Status: journal.StatusOK, Done: len(msg.Finished), Total: len(paths), Elapsed: elapsed.String(), Paths: paths}
 	switch {
 	case errors.Is(msg.Err, ops.ErrCanceled):
 		entry.Status = journal.StatusCanceled

@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -86,7 +87,25 @@ func (m *model) retryHistoryEntry(i int) {
 		return
 	}
 	for _, t := range e.Tasks {
-		m.queue.Tasks = append(m.queue.Tasks, t.Requeued())
+		t = t.Requeued()
+		if t.Type == ops.TaskMove {
+			// Items a move already finished are gone from the source; retry the rest.
+			kept := t.Sources[:0]
+			for _, s := range t.Sources {
+				if strings.HasPrefix(s, "ssh://") || pathExists(s) {
+					kept = append(kept, s)
+				}
+			}
+			t.Sources = kept
+		}
+		if len(t.Sources) > 0 {
+			m.queue.Tasks = append(m.queue.Tasks, t)
+		}
 	}
 	m.status = uiText("m_status_history_requeued", map[string]any{"Count": len(e.Tasks)}, "Queued for retry; press F9")
+}
+
+func pathExists(p string) bool {
+	_, err := os.Lstat(p)
+	return err == nil
 }

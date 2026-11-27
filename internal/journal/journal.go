@@ -20,10 +20,18 @@ const (
 	StatusOK       = "ok"
 	StatusFailed   = "failed"
 	StatusCanceled = "canceled"
+	// StatusStarted is written when a job begins; the job's final entry carries the same
+	// ID. A started entry without one means bc stopped mid-job (crash, power cut, kill).
+	StatusStarted = "started"
+	// StatusInterrupted is how Recent reports such a job.
+	StatusInterrupted = "interrupted"
 )
 
 // Entry is one finished operation.
 type Entry struct {
+	// ID ties a job's "started" entry to its final entry; PID is the bc process running it.
+	ID      string     `json:"id,omitzero"`
+	PID     int        `json:"pid,omitzero"`
 	Time    time.Time  `json:"time"`
 	Kind    string     `json:"kind"` // "copy", "move", "delete", "command", ...
 	Source  string     `json:"source,omitzero"`
@@ -104,6 +112,39 @@ func (j *Journal) trimLocked() {
 
 // Recent returns up to n entries, newest first. Corrupt lines are skipped.
 func (j *Journal) Recent(n int) ([]Entry, error) {
+	all, err := j.readAll()
+	all = collapseStarted(all)
+	slices.Reverse(all)
+	if len(all) > n {
+		all = all[:n]
+	}
+	return all, err
+}
+
+// Unfinished returns the jobs that started but never finished and whose bc process is no
+// longer running (alive reports a running process), oldest first.
+func (j *Journal) Unfinished(alive func(pid int) bool) ([]Entry, error) {
+	all, err := j.readAll()
+	if err != nil {
+		return nil, err
+	}
+	finished := map[string]bool{}
+	for _, e := range all {
+		if e.ID != "" && e.Status != StatusStarted {
+			finished[e.ID] = true
+		}
+	}
+	var out []Entry
+	for _, e := range all {
+		if e.Status == StatusStarted && !finished[e.ID] && e.PID != os.Getpid() && !alive(e.PID) {
+			out = append(out, e)
+		}
+	}
+	return out, nil
+}
+
+// readAll returns every entry, oldest first.
+func (j *Journal) readAll() ([]Entry, error) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	f, err := os.Open(j.path)
@@ -123,9 +164,27 @@ func (j *Journal) Recent(n int) ([]Entry, error) {
 			all = append(all, e)
 		}
 	}
-	slices.Reverse(all)
-	if len(all) > n {
-		all = all[:n]
-	}
 	return all, sc.Err()
+}
+
+// collapseStarted drops "started" entries whose job finished and reports the others as
+// interrupted (input oldest first).
+func collapseStarted(all []Entry) []Entry {
+	finished := map[string]bool{}
+	for _, e := range all {
+		if e.ID != "" && e.Status != StatusStarted {
+			finished[e.ID] = true
+		}
+	}
+	out := all[:0]
+	for _, e := range all {
+		if e.Status == StatusStarted {
+			if finished[e.ID] {
+				continue
+			}
+			e.Status = StatusInterrupted
+		}
+		out = append(out, e)
+	}
+	return out
 }
