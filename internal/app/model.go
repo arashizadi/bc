@@ -95,9 +95,11 @@ type model struct {
 	deleteCanTrash  bool
 	// deleteForce lists items the user chose to delete permanently because they cannot
 	// go to the trash; deleteSkip lists those left in place instead.
-	deleteForce      map[string]bool
-	deleteSkip       map[string]bool
-	trashProblems    []trash.Problem
+	deleteForce   map[string]bool
+	deleteSkip    map[string]bool
+	trashProblems []trash.Problem
+	// deleteKeptNext counts items the next delete job leaves in place (for its status).
+	deleteKeptNext   int
 	prompts          prompt.Manager
 	navTabs          tabs.Manager
 	utilityVisible   bool

@@ -155,6 +155,7 @@ func TestSafety_DeleteConfirmListsItems(t *testing.T) {
 		t.Fatalf("confirmation should list the item, got %q", m.prompts.Title)
 	}
 	m.confirmDelete()
+	pumpJob(t, &m, nil)
 	if _, err := os.Stat(filepath.Join(root, "one.txt")); !os.IsNotExist(err) {
 		t.Fatal("confirmed delete did not remove the file")
 	}
@@ -218,6 +219,7 @@ func TestDelete_DryRunSummaryAndPermanentOption(t *testing.T) {
 	}
 	m.prompts.Selected = 2 // Delete permanently
 	m.submitConfirmPrompt()
+	pumpJob(t, &m, nil)
 	if _, err := os.Stat(filepath.Join(root, "d")); !os.IsNotExist(err) {
 		t.Fatal("permanent delete did not remove the folder")
 	}

@@ -58,6 +58,7 @@ func trashDialog(t *testing.T, names []string, unrecyclable []string, choice int
 	selectAll(&m, names...)
 	m.requestDelete(false)
 	m.confirmTrash()
+	pumpJob(t, &m, nil)
 	if len(unrecyclable) > 0 {
 		if m.prompts.Kind != prompt.KindTrashFallback {
 			t.Fatalf("expected the can't-trash dialog, got %q", m.prompts.Kind)
@@ -66,6 +67,7 @@ func trashDialog(t *testing.T, names []string, unrecyclable []string, choice int
 			t.Fatalf("dialog should give the reason: %q", m.prompts.Title)
 		}
 		m.submitTrashFallback(choice)
+		pumpJob(t, &m, nil)
 	}
 	return dir, *c, m
 }

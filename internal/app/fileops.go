@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	stdfs "io/fs"
@@ -219,6 +220,9 @@ func (m *model) executeShiftQueue() {
 }
 
 func (m *model) executeTaskWithControl(t ops.Task, ctl ops.Control) error {
+	if t.Type.IsDelete() {
+		return m.executeDeleteTask(t, ctl)
+	}
 	isRemote := strings.HasPrefix(t.Target, "ssh://")
 	for _, s := range t.Sources {
 		if strings.HasPrefix(s, "ssh://") {
@@ -406,72 +410,114 @@ func (m *model) deleteItems() ([]string, error) {
 	return out, nil
 }
 
+// confirmDelete starts the confirmed delete as a background job: progress shows above the
+// status bar, Pause pauses it and Ctrl+X cancels it between files.
 func (m *model) confirmDelete() {
 	if !m.deletePending {
 		return
 	}
-	paths := m.deletePaths
 	items, err := m.deleteItems()
-	fail := func(err error, done int) {
-		m.status = uiText("m_status_delete_failed", map[string]any{"Error": err.Error(), "Count": done}, "Delete failed: "+err.Error())
-		m.record(journal.Entry{Kind: m.deleteKind(), Status: journal.StatusFailed, Error: err.Error(), Done: done, Total: len(items), Paths: paths})
-		m.resetDelete()
-		m.refreshAll()
-	}
 	if err != nil {
-		fail(err, 0)
+		m.status = uiText("m_status_delete_failed", map[string]any{"Error": err.Error(), "Count": 0}, "Delete failed: "+err.Error())
+		m.record(journal.Entry{Kind: m.deleteKind(), Status: journal.StatusFailed, Error: err.Error(), Total: len(m.deletePaths), Paths: m.deletePaths})
+		m.resetDelete()
 		return
 	}
-	deleted, kept := 0, 0
-	forget := func(p string) {
-		deleted++
-		delete(m.active().LocalSelection, p)
-		delete(m.globalSelection, p)
-	}
-	// Everything bound for the trash goes in one call (one shell operation on Windows).
-	var toTrash []string
+	var toTrash, permanent []string
+	kept := 0
 	for _, p := range items {
 		switch {
 		case m.deleteSkip[p]:
 			kept++
-			continue
-		case strings.HasPrefix(p, "ssh://"):
-			err = m.deleteRemotePath(p)
-		case m.deleteToTrash && !m.deleteForce[p]:
+		case m.deleteToTrash && !m.deleteForce[p] && !strings.HasPrefix(p, "ssh://"):
 			toTrash = append(toTrash, p)
-			continue
 		default:
-			err = ops.DeletePath(p)
+			permanent = append(permanent, p)
 		}
-		if err != nil {
-			fail(err, deleted)
-			return
-		}
-		forget(p)
 	}
+	var tasks []ops.Task
 	if len(toTrash) > 0 {
-		err := trashMoveAll(toTrash)
+		tasks = append(tasks, ops.Task{ID: newTaskID(), Type: ops.TaskTrash, Sources: toTrash})
+	}
+	if len(permanent) > 0 {
+		tasks = append(tasks, ops.Task{ID: newTaskID(), Type: ops.TaskDelete, Sources: permanent})
+	}
+	m.resetDelete()
+	if len(tasks) == 0 {
+		m.status = uiText("m_status_deleted_count", map[string]any{"Count": 0, "Kept": kept}, "Deleted")
+		return
+	}
+	m.deleteKeptNext = kept
+	m.startJob("delete", tasks)
+}
+
+// newTaskID returns a unique task ID for work that is not queued (deletes).
+func newTaskID() string {
+	var q ops.Queue
+	q.Add(ops.TaskCopy, nil, "")
+	return q.Tasks[0].ID
+}
+
+// executeDeleteTask runs a delete or trash task on the worker goroutine.
+func (w *model) executeDeleteTask(t ops.Task, ctl ops.Control) error {
+	if t.Type == ops.TaskTrash {
+		err := trashMoveAll(t.Sources)
 		failed := map[string]bool{}
 		if be, ok := errors.AsType[*trash.BatchError](err); ok {
 			for _, f := range be.Failed {
 				failed[f] = true
 			}
 		}
-		for _, p := range toTrash {
+		for _, p := range t.Sources {
 			abs, _ := filepath.Abs(p)
-			if err == nil || (!failed[p] && !failed[abs]) {
-				forget(p)
+			if (err == nil || (!failed[p] && !failed[abs])) && ctl.Done != nil {
+				ctl.Done(p)
 			}
 		}
+		if ctl.Progress != nil {
+			ctl.Progress(ops.Progress{DoneItems: len(t.Sources) - len(failed), TotalItems: len(t.Sources)})
+		}
+		return err
+	}
+	ctx := ctl.Ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	for i, p := range t.Sources {
+		if !strings.HasPrefix(p, "ssh://") {
+			if err := ops.DeleteWithControl([]string{p}, ctl); err != nil {
+				return err
+			}
+			continue
+		}
+		if ctx.Err() != nil {
+			return ops.ErrCanceled
+		}
+		if !w.isOperablePath(p) {
+			return fmt.Errorf("refusing to delete %s", p)
+		}
+		c, rp, ok := w.resolveSSHPanePath(p)
+		if !ok {
+			return fmt.Errorf("invalid ssh path: %s", p)
+		}
+		if ctl.Progress != nil {
+			ctl.Progress(ops.Progress{Current: p, DoneItems: i, TotalItems: len(t.Sources)})
+		}
+		fsys, err := openRemoteFS(ctx, w.remotePool, c, w.prompter())
 		if err != nil {
-			fail(err, deleted)
-			return
+			return err
+		}
+		if err := fsys.removeAll(ctx, rp); err != nil {
+			if ctx.Err() != nil {
+				return ops.ErrCanceled
+			}
+			return err
+		}
+		if ctl.Done != nil {
+			ctl.Done(p)
 		}
 	}
-	m.record(journal.Entry{Kind: m.deleteKind(), Status: journal.StatusOK, Done: deleted, Total: len(items), Paths: paths})
-	m.resetDelete()
-	m.refreshAll()
-	m.status = uiText("m_status_deleted_count", map[string]any{"Count": deleted, "Kept": kept}, "Deleted")
+	return nil
 }
 
 func (m *model) resetDelete() {

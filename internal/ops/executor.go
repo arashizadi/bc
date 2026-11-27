@@ -44,6 +44,13 @@ type runner struct {
 	lastEmit time.Time
 }
 
+func newRunner(ctl Control) *runner {
+	if ctl.Ctx == nil {
+		ctl.Ctx = context.Background()
+	}
+	return &runner{ctl: ctl}
+}
+
 // ExecuteTask executes a queued copy or move task with conflict policy handling.
 func ExecuteTask(task Task) error {
 	return ExecuteTaskWithControl(task, Control{})
@@ -56,10 +63,7 @@ func ExecuteTask(task Task) error {
 // colliding file. Items that exist only at the destination are never removed. "Keep both"
 // on a top-level item creates a numbered sibling ("photos (1)") instead of merging.
 func ExecuteTaskWithControl(task Task, ctl Control) error {
-	if ctl.Ctx == nil {
-		ctl.Ctx = context.Background()
-	}
-	r := &runner{ctl: ctl}
+	r := newRunner(ctl)
 	policy := task.ConflictPolicy
 	if policy == "" {
 		policy = ConflictSkip
@@ -94,8 +98,8 @@ func ExecuteTaskWithControl(task Task, ctl Control) error {
 		}
 		r.progress.DoneItems++
 		r.emit(true)
-		if ctl.Done != nil {
-			ctl.Done(src)
+		if r.ctl.Done != nil {
+			r.ctl.Done(src)
 		}
 	}
 	return nil

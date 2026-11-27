@@ -36,9 +36,18 @@ type Entry struct {
 	Paths   []string   `json:"paths,omitzero"`
 }
 
-// Retryable reports whether the entry's tasks can be queued again.
+// Retryable reports whether the entry's tasks can be queued again. Only copies and moves
+// are: a delete is never put back into the paste queue, where F9 would run it unasked.
 func (e Entry) Retryable() bool {
-	return e.Status != StatusOK && len(e.Tasks) > 0
+	if e.Status == StatusOK || len(e.Tasks) == 0 {
+		return false
+	}
+	for _, t := range e.Tasks {
+		if t.Type != ops.TaskCopy && t.Type != ops.TaskMove {
+			return false
+		}
+	}
+	return true
 }
 
 // Journal appends entries to a JSON-lines file, trimming it when it grows past maxBytes.

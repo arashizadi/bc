@@ -30,6 +30,10 @@ type opJob struct {
 	taskIndex int
 	progress  ops.Progress
 	started   time.Time
+	// finished collects the sources of each task that completed (by task ID).
+	finished map[string][]string
+	// kept counts items a delete job deliberately left in place.
+	kept int
 }
 
 type opProgressMsg struct {
@@ -47,6 +51,8 @@ type opDoneMsg struct {
 	ID        int
 	Completed []string // IDs of tasks that finished
 	Err       error
+	// Finished lists every source that completed, across all tasks.
+	Finished []string
 	// Failed is the ID of the task that stopped the job, and Remaining its sources that
 	// did not finish; a retry runs only those.
 	Failed    string
@@ -117,6 +123,9 @@ func (m *model) startJob(source string, tasks []ops.Task) {
 		askReply: make(chan ops.ConflictPolicy),
 		started:  time.Now(),
 	}
+	if source == "delete" {
+		job.kept, m.deleteKeptNext = m.deleteKeptNext, 0
+	}
 	job.gate.SetPaused(m.opsPaused)
 	m.job = job
 	// The worker resolves ssh endpoints from a snapshot so it never reads live UI state.
@@ -134,12 +143,15 @@ func (w *model) runJob(ctx context.Context, job *opJob) {
 	completed := make([]string, 0, len(job.tasks))
 	var runErr error
 	var failed string
-	var remaining []string
+	var remaining, all []string
 	for i, t := range job.tasks {
 		idx := i
 		var finished []string
 		ctl := ops.Control{
-			Done:  func(src string) { finished = append(finished, src) },
+			Done: func(src string) {
+				finished = append(finished, src)
+				all = append(all, src)
+			},
 			Ctx:   ctx,
 			Pause: job.gate,
 			Progress: func(p ops.Progress) {
@@ -168,7 +180,7 @@ func (w *model) runJob(ctx context.Context, job *opJob) {
 		}
 		completed = append(completed, t.ID)
 	}
-	job.events <- opDoneMsg{ID: job.id, Completed: completed, Err: runErr, Failed: failed, Remaining: remaining}
+	job.events <- opDoneMsg{ID: job.id, Completed: completed, Err: runErr, Failed: failed, Remaining: remaining, Finished: all}
 }
 
 // handleJobMsg processes worker events; ok is false when msg is not a job message.
@@ -274,6 +286,10 @@ func (m *model) finishJob(msg opDoneMsg) {
 		m.shiftQueue.Tasks = unfinished(m.shiftQueue.Tasks)
 	}
 	elapsed := time.Since(job.started).Round(100 * time.Millisecond)
+	if job.source == "delete" {
+		m.finishDeleteJob(job, msg, elapsed)
+		return
+	}
 	entry := journal.Entry{Kind: jobKind(job.tasks), Source: job.source, Status: journal.StatusOK, Done: len(msg.Completed), Total: len(job.tasks), Elapsed: elapsed.String(), Tasks: job.tasks}
 	switch {
 	case errors.Is(msg.Err, ops.ErrCanceled):
@@ -300,6 +316,53 @@ func (m *model) finishJob(msg opDoneMsg) {
 		}
 		m.status = uiText("m_status_job_done", map[string]any{"Total": len(job.tasks), "Elapsed": elapsed.String()}, "Operation completed")
 	}
+	if m.prompts.Kind == prompt.KindConflict {
+		m.prompts.Close()
+	}
+	if m.quitAfterJob {
+		m.saveSession()
+		m.pendingCmds = append(m.pendingCmds, tea.Quit)
+		return
+	}
+	m.refreshAll()
+	if len(m.jobBacklog) > 0 && !m.allOpsPaused && msg.Err == nil {
+		next := m.jobBacklog[0]
+		m.jobBacklog = m.jobBacklog[1:]
+		m.startJob(next.source, next.tasks)
+	}
+}
+
+// finishDeleteJob records a finished delete job, forgets deleted items' selections, and
+// reports the outcome.
+func (m *model) finishDeleteJob(job *opJob, msg opDoneMsg, elapsed time.Duration) {
+	var paths []string
+	kind := ""
+	for _, t := range job.tasks {
+		paths = append(paths, t.Sources...)
+		if kind == "" || t.Type == ops.TaskDelete {
+			kind = string(t.Type)
+		}
+	}
+	for _, p := range msg.Finished {
+		delete(m.globalSelection, p)
+		for i := range m.panes {
+			delete(m.panes[i].LocalSelection, p)
+		}
+	}
+	entry := journal.Entry{Kind: kind, Source: job.source, Status: journal.StatusOK, Done: len(msg.Finished), Total: len(paths), Elapsed: elapsed.String(), Paths: paths}
+	switch {
+	case errors.Is(msg.Err, ops.ErrCanceled):
+		entry.Status = journal.StatusCanceled
+		m.status = uiText("m_status_delete_canceled_after", map[string]any{"Done": len(msg.Finished), "Total": len(paths)}, "Delete canceled")
+	case msg.Err != nil:
+		entry.Status, entry.Error = journal.StatusFailed, msg.Err.Error()
+		m.lastJobErr = msg.Err.Error()
+		m.status = uiText("m_status_delete_failed", map[string]any{"Error": msg.Err.Error(), "Count": len(msg.Finished)}, "Delete failed: "+msg.Err.Error())
+	default:
+		m.status = uiText("m_status_deleted_count", map[string]any{"Count": len(msg.Finished), "Kept": job.kept}, "Deleted")
+	}
+	m.record(entry)
+	m.opHistory = append(m.opHistory, fmt.Sprintf("%s %s: %d/%d item(s)", entry.Status, kind, len(msg.Finished), len(paths)))
 	if m.prompts.Kind == prompt.KindConflict {
 		m.prompts.Close()
 	}

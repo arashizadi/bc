@@ -216,3 +216,46 @@ func TestJob_FailedTaskKeepsOnlyUnfinishedSources(t *testing.T) {
 		t.Fatalf("retry should cover the unfinished sources only: %v", got)
 	}
 }
+
+func TestJob_DeleteRunsInBackgroundAndCanBeCanceled(t *testing.T) {
+	root := t.TempDir()
+	for _, n := range []string{"a.txt", "b.txt"} {
+		writeFile(t, filepath.Join(root, n), n)
+	}
+	m := newTestModel(t, root, t.TempDir())
+	cursorTo(t, &m, "a.txt")
+	m.togglePause(false) // hold the job so it can be canceled before it runs
+	m.requestDelete(false)
+	m.prompts.Selected = 2 // Delete permanently
+	m.submitConfirmPrompt()
+	if m.job == nil || m.job.source != "delete" {
+		t.Fatal("delete should run as a background job")
+	}
+	if !strings.Contains(m.jobStatusLine(), "delete") {
+		t.Fatalf("progress line should name the delete: %q", m.jobStatusLine())
+	}
+	m.cancelJob()
+	pumpJob(t, &m, nil)
+	if _, err := os.Stat(filepath.Join(root, "a.txt")); err != nil {
+		t.Fatalf("canceled delete removed the file: %v", err)
+	}
+	entries, _ := m.journal.Recent(1)
+	if len(entries) != 1 || entries[0].Kind != "delete" || entries[0].Status != journal.StatusCanceled || entries[0].Retryable() {
+		t.Fatalf("journal = %+v (retryable=%v)", entries, entries[0].Retryable())
+	}
+	m.togglePause(false)
+
+	// Run it for real: selections of deleted items are forgotten.
+	cursorTo(t, &m, "a.txt")
+	m.active().LocalSelection[filepath.Join(root, "a.txt")] = struct{}{}
+	m.requestDelete(false)
+	m.prompts.Selected = 2
+	m.submitConfirmPrompt()
+	pumpJob(t, &m, nil)
+	if _, err := os.Stat(filepath.Join(root, "a.txt")); !os.IsNotExist(err) {
+		t.Fatalf("delete did not run: %s", m.status)
+	}
+	if len(m.active().LocalSelection) != 0 || !strings.Contains(m.status, "Deleted 1") {
+		t.Fatalf("selection=%v status=%q", m.active().LocalSelection, m.status)
+	}
+}

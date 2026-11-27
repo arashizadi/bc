@@ -135,6 +135,7 @@ func TestRemote_NativeBrowseCopyRenameDelete(t *testing.T) {
 	cursorTo(t, &m, "renamed.txt")
 	m.requestDelete(false)
 	m.confirmDelete()
+	pumpJob(t, &m, nil)
 	drive(t, &m, relist(&m), answer)
 	for _, e := range m.panes[1].Entries {
 		if e.Name == "renamed.txt" {
