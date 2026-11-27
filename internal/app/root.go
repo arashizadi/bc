@@ -69,7 +69,8 @@ func newRootCmd(cfg config.Config) *cobra.Command {
 	cmd.Flags().StringVar(&cpuProfile, "cpuprofile", "", "write a CPU profile to this file (go tool pprof)")
 	cmd.Flags().StringVar(&memProfile, "memprofile", "", "write a heap profile to this file on exit")
 	cmd.Flags().StringVar(&traceFile, "trace", "", "write an execution trace to this file (go tool trace)")
-	cmd.AddCommand(newConfigCmd(cfg), newDoctorCmd(cfg), newSetupCmd())
+	cmd.Flags().StringVar(&cfg.CwdFile, "cwd-file", "", "write the active folder to this file on exit (see: bc shell-init)")
+	cmd.AddCommand(newConfigCmd(cfg), newDoctorCmd(cfg), newSetupCmd(), newShellInitCmd())
 	cmd.SilenceUsage = true
 	cmd.SilenceErrors = true
 	return cmd

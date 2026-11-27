@@ -65,6 +65,9 @@ ai:
   # model: claude-opus-5-5
   # share_folder: false    # don't send the active folder's path (Ctrl+F in the chat toggles it)
 
+# Tell the terminal bc's folder (OSC 7) so new tabs and splits open there.
+# report_cwd: true
+
 # Explicit tool paths when they are not on PATH.
 tools:
   # ffprobe: /opt/ffmpeg/bin/ffprobe

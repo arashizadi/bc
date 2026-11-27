@@ -50,7 +50,14 @@ type Config struct {
 	Warnings []string `yaml:"-"`
 	// StartPaths come from the command line (left, right); they override the saved session.
 	StartPaths []string `yaml:"-"`
+	// CwdFile (--cwd-file) receives the active folder on exit, for "bc shell-init" wrappers.
+	CwdFile string `yaml:"-"`
+	// ReportCwd tells the terminal bc's folder (OSC 7) so new tabs open there (default on).
+	ReportCwd *bool `yaml:"report_cwd,omitempty"`
 }
+
+// ReportsCwd reports whether bc tells the terminal its current folder.
+func (c Config) ReportsCwd() bool { return c.ReportCwd == nil || *c.ReportCwd }
 
 // GridLayout arranges panes in columns; each column stacks one or more panes, like
 // Windows snap layouts. Panes fill the columns left to right, top to bottom.

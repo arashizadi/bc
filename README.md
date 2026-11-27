@@ -60,6 +60,22 @@ Windows Terminal uses **F11** for fullscreen, so bc's Pane Manager key never arr
 Run `bc setup windows-terminal` once to unbind it (a backup of your settings is kept, and
 Alt+Enter still toggles fullscreen), or use **Ctrl+G**.
 
+### Change to bc's folder when it exits
+
+`bc shell-init <shell>` prints a small function (called `bcd`, since `bc` is also the Unix
+calculator) that starts bc and, when you quit, changes the shell to the folder bc was in:
+
+```powershell
+bc shell-init pwsh | Out-String | Invoke-Expression   # add to $PROFILE
+```
+
+```sh
+eval "$(bc shell-init bash)"   # ~/.bashrc or ~/.zshrc; fish: bc shell-init fish | source
+```
+
+While it runs, bc also tells the terminal its folder (OSC 7, and OSC 9;9 in Windows
+Terminal), so a new tab or split opens there (`report_cwd: false` turns this off).
+
 ## Using bc
 
 `bc [left] [right]` opens the two folders (or the last session). The footer shows the

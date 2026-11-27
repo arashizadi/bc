@@ -234,6 +234,7 @@ func (m *model) saveSession() {
 	}
 	_ = session.Save(m.cfg.SessionPath, st)
 	m.saveUserData()
+	m.writeCwdFile()
 }
 
 // saveConfigKeys writes only the named settings (e.g. "connections") into config.yaml; the

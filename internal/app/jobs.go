@@ -95,6 +95,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	nm.syncWatches()
 	nm.syncInfoPane()
+	if c := nm.cwdReportCmd(); c != nil {
+		nm.pendingCmds = append(nm.pendingCmds, c)
+	}
 	if len(nm.pendingCmds) == 0 {
 		return nm, cmd
 	}
