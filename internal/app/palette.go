@@ -36,7 +36,11 @@ func (m *model) openCommandPalette() {
 		items = append(items, pickItem{Label: c.label, Value: "extra:" + c.id})
 	}
 	for i, c := range m.cfg.Commands {
-		label := uiText("palette_user_command", map[string]any{"Name": c.Name}, "Run: "+c.Name)
+		name := c.Name
+		if c.Plugin != "" {
+			name += " · " + c.Plugin
+		}
+		label := uiText("palette_user_command", map[string]any{"Name": name}, "Run: "+name)
 		if c.Key != "" {
 			label += "   " + keyDisplay(c.Key)
 		}

@@ -91,6 +91,12 @@ func (m *model) openFilePreview(path string) tea.Cmd {
 	m.previewReqSeq++
 	seq := m.previewReqSeq
 	rich := m.startRichPreview(filepath.Base(path), seq, text)
+	m.previewByPlugin = false
+	if pv, p, ok := m.previewerFor(path); ok {
+		// A plugin previewer replaces the built-in rendering (which is the fallback).
+		m.previewByPlugin = true
+		rich = pluginPreviewCmd(seq, path, pv, p)
+	}
 	return tea.Batch(rich, previewProbeCmd(seq, path, m.probeOptions()))
 }
 
@@ -106,6 +112,7 @@ func (m *model) openPreviewText(path, title string, lines, meta []string) {
 	m.previewScroll = 0
 	m.previewReqSeq++ // drop any media probe still in flight
 	m.startRichPreview("", m.previewReqSeq, false)
+	m.previewByPlugin = false
 	m.openPrompt(prompt.KindFilePreview, title, "")
 	m.status = uiText("preview_status_opened", nil, "Opened file preview")
 }
@@ -113,7 +120,7 @@ func (m *model) openPreviewText(path, title string, lines, meta []string) {
 // previewIsText reports a preview of generated text rather than a file.
 func (m model) previewIsText() bool {
 	return strings.HasPrefix(m.previewPath, kubeScheme) || strings.HasPrefix(m.previewPath, cmdOutputScheme) ||
-		m.previewPath == "checksum://" || isArcPath(m.previewPath)
+		m.previewPath == "checksum://" || m.previewPath == "plugins://" || isArcPath(m.previewPath)
 }
 
 // remotePreviewMsg carries the head of a remote file read in the background.

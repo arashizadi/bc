@@ -103,6 +103,7 @@ const (
 	ActionView
 	ActionEdit
 	ActionMkdir
+	ActionPlugins
 )
 
 func mapKey(msg tea.KeyPressMsg) KeyAction {
@@ -383,6 +384,7 @@ var actionSpecs = []actionSpec{
 	{ActionView, "view", "View File (preview)", ""},
 	{ActionEdit, "edit", "Edit File", ""},
 	{ActionMkdir, "mkdir", "New Folder", ""},
+	{ActionPlugins, "plugins", "Plugins (installed)", ""},
 	{ActionToggleHidden, "toggle_hidden", "Toggle Hidden Files", "."},
 	{ActionCreatePrompt, "create", "Create File/Folder", "insert"},
 	{ActionDeletePrompt, "delete", "Delete", "delete"},

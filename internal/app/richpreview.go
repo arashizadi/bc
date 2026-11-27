@@ -133,7 +133,8 @@ func richPreviewCmd(seq int, p, name string, lines []string, width int, dark boo
 
 // applyRichPreview installs finished rich lines if the preview still shows that file.
 func (m *model) applyRichPreview(msg richPreviewMsg) tea.Cmd {
-	if msg.Seq != m.previewReqSeq || msg.Path != m.previewPath || m.previewMode == previewImage {
+	if msg.Seq != m.previewReqSeq || msg.Path != m.previewPath || m.previewMode == previewImage ||
+		(m.previewByPlugin && m.previewRendered != nil) {
 		return nil
 	}
 	if msg.Markdown != nil && msg.Width != m.previewBodyWidth() {

@@ -15,6 +15,7 @@ import (
 	"github.com/arash/bc/internal/journal"
 	"github.com/arash/bc/internal/monitor"
 	"github.com/arash/bc/internal/ops"
+	"github.com/arash/bc/internal/plugin"
 	"github.com/arash/bc/internal/prompt"
 	"github.com/arash/bc/internal/remote"
 	"github.com/arash/bc/internal/session"
@@ -235,6 +236,9 @@ type model struct {
 	keySeqPending      string               // first key typed, waiting for the second
 	keySeqAt           time.Time            // when keySeqPending was typed
 	createDir          bool                 // the create prompt makes a folder (New Folder)
+	plugins            []plugin.Manifest    // installed plugins
+	pluginErrs         []error              // plugins that failed to load
+	previewByPlugin    bool                 // a plugin previewer owns the open preview
 	keymapOptions      []KeyAction
 	keymapCapture      KeyAction
 	searchMode         bool
@@ -459,6 +463,7 @@ func newModel(cfg config.Config) (model, error) {
 		m.journal = journal.Open(journalPathFor(cfg.UserDataPath))
 	}
 	m.applyCurrentTheme()
+	m.loadPlugins()
 
 	m.prompts.Close()
 	for i, p := range cfg.StartPaths {

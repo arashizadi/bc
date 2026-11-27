@@ -10,6 +10,7 @@ import (
 
 	"github.com/arash/bc/internal/config"
 	"github.com/arash/bc/internal/monitor"
+	"github.com/arash/bc/internal/plugin"
 	"github.com/arash/bc/internal/termpane"
 	"github.com/spf13/cobra"
 )
@@ -70,6 +71,10 @@ ai:
 
 # Re-read every copied file and compare it with its source (slower, catches bad media).
 # verify_copies: false
+
+# Plugins live in folders with a plugin.yaml under <this folder>/plugins (docs/PLUGINS.md).
+# plugins:
+#   disabled: [some-plugin]
 
 # Key preset: default | mc (Midnight Commander) | tc (Total Commander) | vim (ranger/lf
 # style: j/k/h/l, gg/G, yy copy, dd move, dD delete). "keybindings:" entries win over it.
@@ -232,6 +237,17 @@ func newDoctorCmd(cfg config.Config) *cobra.Command {
 					fmt.Fprintf(w, "  conflict F11 toggles Windows Terminal fullscreen, so the Pane Manager key never reaches bc\n")
 					fmt.Fprintf(w, "           (%s)\n           fix: bc setup windows-terminal   (Ctrl+G also opens the Pane Manager)\n", f)
 				}
+			}
+			fmt.Fprintln(w, "\nPlugins:")
+			plugins, perrs := plugin.LoadAll(pluginsDir(), cfg.Plugins.Disabled)
+			if len(plugins) == 0 && len(perrs) == 0 {
+				fmt.Fprintf(w, "  none (%s)\n", pluginsDir())
+			}
+			for _, p := range plugins {
+				fmt.Fprintf(w, "  ok       %-12s %d command(s), %d previewer(s), %d hook(s)  %s\n", p.Name, len(p.Commands), len(p.Previewers), len(p.Hooks), p.Dir)
+			}
+			for _, err := range perrs {
+				fmt.Fprintf(w, "  error    %v\n", err)
 			}
 			fmt.Fprintln(w, "\nAI chat:")
 			switch {

@@ -702,6 +702,8 @@ func (m *model) handleAction(msg tea.KeyPressMsg, action KeyAction) (tea.Cmd, bo
 		return m.enter(true), true
 	case ActionEdit:
 		return m.editCursorFile(), true
+	case ActionPlugins:
+		m.showPlugins()
 	case ActionRenamePrompt:
 		m.beginRename()
 	case ActionSearchPrompt:

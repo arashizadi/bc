@@ -12,7 +12,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/arash/bc/internal/config"
-	"github.com/arash/bc/internal/integration"
 	"github.com/arash/bc/internal/journal"
 	"github.com/arash/bc/internal/prompt"
 )
@@ -34,6 +33,8 @@ type userCmdRun struct {
 	name    string
 	cancel  context.CancelFunc
 	started time.Time
+
+	hook bool // a plugin hook: only failures are reported
 
 	mu       sync.Mutex
 	lines    []string
@@ -145,6 +146,9 @@ func (m *model) openUserCommandPalette() {
 	}
 	for _, c := range m.cfg.Commands {
 		o := c.Name
+		if c.Plugin != "" {
+			o += " · " + c.Plugin
+		}
 		if c.Key != "" {
 			o += "  [" + c.Key + "]"
 		}
@@ -187,16 +191,19 @@ func (m *model) runUserCommand(c config.UserCommand) tea.Cmd {
 		m.status = err.Error()
 		return nil
 	}
-	bin, err := exec.LookPath(c.Run[0])
-	if err != nil {
-		m.status = uiText("m_err_user_command_missing", map[string]any{"Name": c.Name, "Bin": c.Run[0]}, c.Run[0]+" not found")
-		return nil
+	if c.PluginDir != "" {
+		vars["plugin"] = []string{c.PluginDir}
 	}
-	args := integration.ExpandArgs(c.Run[1:], vars, false)
 	name := c.Name
 	if c.Terminal {
+		bin, args, err := pluginArgv(c.Run, vars)
+		if err != nil {
+			m.status = uiText("m_err_user_command_missing", map[string]any{"Name": c.Name, "Bin": c.Run[0]}, c.Run[0]+" not found")
+			return nil
+		}
 		cmd := exec.Command(bin, args...)
 		cmd.Dir = vars["dir"][0]
+		cmd.Env = pluginEnv(vars)
 		m.status = uiText("m_status_user_command_started", map[string]any{"Name": name}, "Running "+name)
 		return tea.ExecProcess(cmd, func(err error) tea.Msg { return userCommandDoneMsg{Name: name, Err: err, Code: exitCodeOf(err)} })
 	}
@@ -206,21 +213,36 @@ func (m *model) runUserCommand(c config.UserCommand) tea.Cmd {
 			timeout = d
 		}
 	}
+	return m.startBackgroundCommand(name, c.Run, vars, vars["dir"][0], timeout, false)
+}
+
+// startBackgroundCommand runs argv (placeholders expanded from vars, which are also
+// passed as BC_* variables) as a background run whose output the Ctrl+R palette shows.
+// hook runs report only failures.
+func (m *model) startBackgroundCommand(name string, argv []string, vars map[string][]string, dir string, timeout time.Duration, hook bool) tea.Cmd {
+	bin, args, err := pluginArgv(argv, vars)
+	if err != nil {
+		m.status = uiText("m_err_user_command_missing", map[string]any{"Name": name, "Bin": argv[0]}, argv[0]+" not found")
+		return nil
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	if timeout > 0 {
 		ctx, cancel = context.WithTimeout(context.Background(), timeout)
 	}
 	cmd := exec.CommandContext(ctx, bin, args...)
-	cmd.Dir = vars["dir"][0]
+	cmd.Dir = dir
+	cmd.Env = pluginEnv(vars)
 	cmd.WaitDelay = 3 * time.Second // do not wait forever for output pipes after a kill
 	m.cmdSeq++
-	run := &userCmdRun{id: m.cmdSeq, name: name, cancel: cancel, started: time.Now()}
+	run := &userCmdRun{id: m.cmdSeq, name: name, cancel: cancel, started: time.Now(), hook: hook}
 	cmd.Stdout, cmd.Stderr = run, run
 	m.cmdRuns = append(m.cmdRuns, run)
 	if len(m.cmdRuns) > cmdKeepRuns {
 		m.cmdRuns = m.cmdRuns[len(m.cmdRuns)-cmdKeepRuns:]
 	}
-	m.status = uiText("m_status_user_command_bg", map[string]any{"Name": name}, "Running "+name+" (Ctrl+R shows its output)")
+	if !hook {
+		m.status = uiText("m_status_user_command_bg", map[string]any{"Name": name}, "Running "+name+" (Ctrl+R shows its output)")
+	}
 	return tea.Batch(func() tea.Msg {
 		err := cmd.Run()
 		defer cancel()
@@ -319,6 +341,14 @@ func (m *model) handleUserCmdTick(msg userCmdTickMsg) tea.Cmd {
 
 // handleUserCommandDone reports the outcome: exit code and the last output line.
 func (m *model) handleUserCommandDone(msg userCommandDoneMsg) {
+	if r := m.runByID(msg.ID); r != nil && r.hook {
+		if msg.Err != nil {
+			m.status = uiText("m_status_hook_failed", map[string]any{"Name": msg.Name, "Error": msg.Err.Error()}, msg.Name+" failed")
+			m.record(journal.Entry{Kind: "hook", Source: msg.Name, Status: journal.StatusFailed, Error: msg.Err.Error(), Total: 1})
+		}
+		m.refreshAll()
+		return
+	}
 	last := ""
 	if r := m.runByID(msg.ID); r != nil {
 		if lines := r.snapshot(); len(lines) > 0 {

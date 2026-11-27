@@ -81,6 +81,8 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case richPreviewMsg:
 		return m, m.applyRichPreview(msg)
+	case pluginPreviewMsg:
+		return m, m.applyPluginPreview(msg)
 	case tea.PasteMsg:
 		// Pasted text only ever goes into a text input; in the file panes it is ignored so
 		// clipboard contents can never be interpreted as key commands.
@@ -234,7 +236,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else {
 			m.previewMeta = append(base, uiText("preview_meta_probe_none", nil, "Media metadata: not applicable"))
 		}
-		if len(msg.Rendered) > 0 {
+		if len(msg.Rendered) > 0 && !m.previewByPlugin {
 			m.previewLines = make([]string, len(msg.Rendered))
 			for i, l := range msg.Rendered {
 				m.previewLines[i] = keepSGR(l)

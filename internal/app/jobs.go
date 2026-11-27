@@ -430,6 +430,7 @@ func (m *model) finishJob(job *opJob, msg opDoneMsg) {
 		return
 	}
 	m.recordPlaced(job.tasks, msg.Placed)
+	m.jobHooks(job, msg)
 	entry := journal.Entry{ID: job.journalID, Kind: jobKind(job.tasks), Source: job.source, Status: journal.StatusOK, Done: len(msg.Completed), Total: len(job.tasks), Elapsed: elapsed.String(), Tasks: job.tasks}
 	switch {
 	case errors.Is(msg.Err, ops.ErrCanceled):
@@ -498,6 +499,7 @@ func (m *model) finishDeleteJob(job *opJob, msg opDoneMsg, elapsed time.Duration
 		m.pushUndo(undoT)
 		m.undo[len(m.undo)-1].when = job.started
 	}
+	m.jobHooks(job, msg)
 	entry := journal.Entry{ID: job.journalID, Kind: kind, Source: job.source, Status: journal.StatusOK, Done: len(msg.Finished), Total: len(paths), Elapsed: elapsed.String(), Paths: paths}
 	switch {
 	case errors.Is(msg.Err, ops.ErrCanceled):
@@ -535,6 +537,44 @@ func (m *model) afterJob(err error) {
 		m.status += uiText("m_status_backlog_held", map[string]any{"Count": len(m.jobBacklog)}, " · queued operations on hold (Alt+O)")
 	}
 	m.pumpBacklog()
+}
+
+// jobHooks runs plugin hooks for a finished job, once per kind of task in it, with the
+// sources of that kind that finished.
+func (m *model) jobHooks(job *opJob, msg opDoneMsg) {
+	if len(m.plugins) == 0 || m.quitAfterJob {
+		return
+	}
+	status := "ok"
+	switch {
+	case errors.Is(msg.Err, ops.ErrCanceled):
+		status = "canceled"
+	case msg.Err != nil:
+		status = "failed"
+	}
+	finished := map[string]bool{}
+	for _, p := range msg.Finished {
+		finished[p] = true
+	}
+	seen := map[ops.TaskType]bool{}
+	for _, t := range job.tasks {
+		if seen[t.Type] {
+			continue
+		}
+		seen[t.Type] = true
+		var paths []string
+		for _, u := range job.tasks {
+			if u.Type != t.Type {
+				continue
+			}
+			for _, s := range u.Sources {
+				if finished[s] {
+					paths = append(paths, s)
+				}
+			}
+		}
+		m.runHooks(string(t.Type), status, paths, t.Target)
+	}
 }
 
 func removeTasks(tasks []ops.Task, done map[string]struct{}) []ops.Task {

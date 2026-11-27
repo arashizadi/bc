@@ -49,6 +49,8 @@ type Config struct {
 	VerifyCopies bool `yaml:"verify_copies,omitempty"`
 	// ParallelJobs is how many operations may run at once (default 2, 1 to 8).
 	ParallelJobs int `yaml:"parallel_jobs,omitempty"`
+	// Plugins controls plugins found under <config dir>/plugins.
+	Plugins PluginsConfig `yaml:"plugins,omitempty"`
 	// ProtectedPaths are extra folders that need their name typed before they are deleted
 	// and are never moved or renamed (system folders and the home folder always are).
 	ProtectedPaths []string `yaml:"protected_paths,omitempty"`
@@ -129,6 +131,15 @@ type UserCommand struct {
 	Confirm bool `yaml:"confirm,omitempty"`
 	// Timeout stops a background command that runs longer, e.g. "10m" (default: none).
 	Timeout string `yaml:"timeout,omitempty"`
+	// Plugin and PluginDir name the plugin a command came from ({plugin} is its folder).
+	Plugin    string `yaml:"-"`
+	PluginDir string `yaml:"-"`
+}
+
+// PluginsConfig controls plugins (folders with a plugin.yaml under <config dir>/plugins).
+type PluginsConfig struct {
+	// Disabled lists plugins (by name or folder) that are not loaded.
+	Disabled []string `yaml:"disabled,omitempty"`
 }
 
 type MonitorConfig struct {

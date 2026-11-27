@@ -313,6 +313,11 @@ Rename/Create:
 - Insert opens Create modal (file/folder path creation).
 - Ctrl+N is a fallback for terminals that do not emit Insert sequences.
 
+Plugins:
+- Folders with a plugin.yaml in <config dir>/plugins add commands (Ctrl+R, Ctrl+E), previewers
+  for matching files (Tab shows the file itself) and hooks run after operations. The command
+  palette's "Plugins (installed)" lists them; bc doctor reports plugins that failed to load.
+
 Keymap presets:
 - keymap: mc | tc | vim in config.yaml (or Preferences > Keyboard Mapping) switches to Midnight
   Commander keys (F3 view, F4 edit, F5 copy, F6 move, F7 new folder, F8 delete), Total Commander
@@ -1086,3 +1091,12 @@ namespaces → deployments → pods; Enter on a pod shows kubectl describe.{{end
 {{define "fk_jump"}}Hotlist{{end}}
 {{define "fk_extract"}}Unpack{{end}}
 {{define "fk_compress"}}Pack{{end}}
+{{define "preview_meta_previewer"}}Previewer: {{.Plugin}}{{end}}
+{{define "preview_previewer_failed"}}failed: {{.Error}}{{end}}
+{{define "preview_previewer_empty"}}(the previewer printed nothing){{end}}
+{{define "hook_run_name"}}{{.Plugin}} ({{.Event}} hook){{end}}
+{{define "m_status_hook_failed"}}{{.Name}} failed: {{.Error}} (Ctrl+R shows its output){{end}}
+{{define "plugins_none"}}No plugins installed. A plugin is a folder with a plugin.yaml in {{.Dir}} (see docs/PLUGINS.md).{{end}}
+{{define "plugins_error"}}error: {{.Error}}{{end}}
+{{define "plugins_title"}}Plugins{{end}}
+{{define "plugins_meta_dir"}}Folder: {{.Dir}}{{end}}
