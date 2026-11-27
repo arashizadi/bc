@@ -56,7 +56,7 @@ func FuzzParseKubePath(f *testing.F) {
 }
 
 func FuzzSafeName(f *testing.F) {
-	for _, s := range []string{"plain", "\x1b]8;;http://x\x07y", "a‮b", "\xff\xfe", "tab\t", "\u009b31m"} {
+	for _, s := range []string{"plain", "\x1b]8;;http://x\x07y", "a\u202eb", "\xff\xfe", "tab\t", "\u009b31m"} {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, s string) {
