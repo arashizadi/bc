@@ -213,6 +213,8 @@ Primary function keys:
 - F6: open connections manager.
 - F7/F8/F9: move/copy/paste queue execution flow.
 - F10: quit prompt (safe exit path).
+- Enter opens .zip/.tar/.tar.gz/.tar.bz2 archives like folders (copy items out with F8);
+  Alt+E extracts the archive under the cursor into a new folder, Alt+Z zips the selection.
 - Ctrl+Z undoes the last rename, create, move or copy into a free place, move to the trash,
   or search & replace. Alt+R opens the trash: Enter restores an item where it came from.
 - Alt+V opens the item in VS Code (SSH folders through Remote-SSH); Alt+T opens a terminal here.
@@ -1010,3 +1012,7 @@ namespaces → deployments → pods; Enter on a pod shows kubectl describe.{{end
 {{define "trash_item"}}{{.Name}}  ·  {{.Size}}  ·  {{.When}}  ·  from {{.From}}{{end}}
 {{define "m_status_restore_failed"}}Restore failed: {{.Error}}{{end}}
 {{define "m_status_restored"}}Restored {{.Path}}{{end}}
+{{define "m_status_extract_pick"}}Put the cursor on a .zip, .tar, .tar.gz or .tar.bz2 file{{end}}
+{{define "m_status_compress_local"}}Zip works on local folders{{end}}
+{{define "info_archive_hint"}}Inside an archive — Enter previews, F8 copies it out{{end}}
+{{define "m_status_nothing_selected"}}Nothing selected{{end}}

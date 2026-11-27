@@ -13,6 +13,9 @@ import (
 const (
 	TaskDelete TaskType = "delete" // permanent
 	TaskTrash  TaskType = "trash"
+	// Archive jobs: extract one archive into Target, or zip Sources into the file Target.
+	TaskExtract TaskType = "extract"
+	TaskZip     TaskType = "zip"
 )
 
 // IsDelete reports whether t removes its sources rather than copying them.

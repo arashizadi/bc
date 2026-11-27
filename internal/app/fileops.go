@@ -1,7 +1,6 @@
 package app
 
 import (
-	tea "charm.land/bubbletea/v2"
 	"context"
 	"errors"
 	"fmt"
@@ -14,6 +13,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/arash/bc/internal/atomicfile"
 	"github.com/arash/bc/internal/config"
@@ -100,6 +101,9 @@ func (m *model) isOperablePath(path string) bool {
 		return ok && rp != "" && rp != "~" && rp != "."
 	case strings.HasPrefix(path, "remote://"), strings.HasPrefix(path, kubeScheme), path == myComputerPath:
 		return false
+	case isArcPath(path):
+		_, inner, ok := parseArcPath(path)
+		return ok && inner != "" // items inside an archive can be copied out
 	default:
 		return ops.ValidateSource(path) == nil
 	}
@@ -139,6 +143,10 @@ func (m *model) beginRename() {
 	}
 	if reason := m.protectedReason(e.Path); reason != "" {
 		m.status = uiText("m_status_protected_refused", map[string]any{"Action": "rename", "Reason": reason}, "Refusing to rename: "+reason)
+		return
+	}
+	if isArcPath(e.Path) {
+		m.status = errArchiveReadOnly.Error()
 		return
 	}
 	m.openPrompt("rename", "Rename", e.Name)
@@ -218,6 +226,12 @@ func (m *model) executeTaskWithControl(t ops.Task, ctl ops.Control) error {
 	if t.Type.IsDelete() {
 		return m.executeDeleteTask(t, ctl)
 	}
+	if t.Type == ops.TaskExtract || t.Type == ops.TaskZip {
+		return executeArchiveJob(t, ctl)
+	}
+	if isArcPath(t.Target) || slices.ContainsFunc(t.Sources, isArcPath) {
+		return m.executeArchiveTask(t, ctl)
+	}
 	isRemote := strings.HasPrefix(t.Target, "ssh://")
 	for _, s := range t.Sources {
 		if strings.HasPrefix(s, "ssh://") {
@@ -275,6 +289,10 @@ func (m *model) requestDelete(filesOnly bool) {
 	paths := m.operablePaths()
 	if len(paths) == 0 {
 		m.status = uiText("m_status_nothing_to_delete", nil, "Nothing to delete")
+		return
+	}
+	if slices.ContainsFunc(paths, isArcPath) {
+		m.status = errArchiveReadOnly.Error()
 		return
 	}
 	m.deletePending = true
@@ -687,6 +705,9 @@ func exportDir() string {
 // remote pane it runs in the background: the returned command reports a remoteDoneMsg.
 func (m *model) createInPane(name string, dir bool) (tea.Cmd, error) {
 	p := m.active()
+	if isArcPath(p.Path) {
+		return nil, errArchiveReadOnly
+	}
 	if err := validateRelPath(name, !strings.HasPrefix(p.Path, "ssh://") && localNamesAreWindows()); err != nil {
 		return nil, err
 	}
@@ -729,8 +750,13 @@ var (
 	trashMoveAll = trash.MoveAll
 )
 
-// refuseProtectedMove reports (and refuses) a move of protected items; copying them is fine.
+// refuseProtectedMove reports (and refuses) a move of protected items or of items inside
+// an archive; copying them is fine.
 func (m *model) refuseProtectedMove(sources []string) bool {
+	if slices.ContainsFunc(sources, isArcPath) {
+		m.status = errArchiveReadOnly.Error()
+		return true
+	}
 	items, reasons := m.protectedPaths(sources)
 	if len(items) == 0 {
 		return false

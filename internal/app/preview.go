@@ -99,7 +99,8 @@ func (m *model) openPreviewText(path, title string, lines, meta []string) {
 
 // previewIsText reports a preview of generated text rather than a file.
 func (m model) previewIsText() bool {
-	return strings.HasPrefix(m.previewPath, kubeScheme) || strings.HasPrefix(m.previewPath, cmdOutputScheme) || m.previewPath == "checksum://"
+	return strings.HasPrefix(m.previewPath, kubeScheme) || strings.HasPrefix(m.previewPath, cmdOutputScheme) ||
+		m.previewPath == "checksum://" || isArcPath(m.previewPath)
 }
 
 // remotePreviewMsg carries the head of a remote file read in the background.

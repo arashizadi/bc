@@ -93,6 +93,8 @@ const (
 	ActionTerminalHere
 	ActionUndo
 	ActionTrashBrowser
+	ActionExtract
+	ActionCompress
 )
 
 func mapKey(msg tea.KeyPressMsg) KeyAction {
@@ -254,6 +256,10 @@ func mapKey(msg tea.KeyPressMsg) KeyAction {
 		return ActionUndo
 	case "alt+r":
 		return ActionTrashBrowser
+	case "alt+e":
+		return ActionExtract
+	case "alt+z":
+		return ActionCompress
 	}
 	if a, ok := fkeyLayerAction(s); ok {
 		return a
@@ -350,6 +356,8 @@ var actionSpecs = []actionSpec{
 	{ActionTerminalHere, "terminal_here", "Open a Terminal Here", "alt+t"},
 	{ActionUndo, "undo", "Undo", "ctrl+z"},
 	{ActionTrashBrowser, "trash_browser", "Recycle Bin / Trash (restore)", "alt+r"},
+	{ActionExtract, "extract", "Extract Archive Here", "alt+e"},
+	{ActionCompress, "compress", "Zip Selection", "alt+z"},
 	{ActionToggleHidden, "toggle_hidden", "Toggle Hidden Files", "."},
 	{ActionCreatePrompt, "create", "Create File/Folder", "insert"},
 	{ActionDeletePrompt, "delete", "Delete", "delete"},

@@ -306,6 +306,12 @@ func displayPath(p string) string {
 		return uiText("my_computer", nil, "My Computer")
 	case strings.HasPrefix(p, kubeScheme):
 		return kubeDisplayPath(p)
+	case isArcPath(p):
+		a, inner, _ := parseArcPath(p)
+		if inner == "" {
+			return a
+		}
+		return a + " › " + inner
 	}
 	return p
 }

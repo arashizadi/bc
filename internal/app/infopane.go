@@ -93,7 +93,7 @@ func (m *model) applyInfoView(msg infoViewMsg) {
 
 // isLocalEntry reports an item on a local or mounted file system (one that needs I/O).
 func isLocalEntry(e fs.Entry) bool {
-	return e.Name != ".." && !strings.HasPrefix(e.Path, kubeScheme) &&
+	return e.Name != ".." && !strings.HasPrefix(e.Path, kubeScheme) && !isArcPath(e.Path) &&
 		!strings.HasPrefix(e.Path, "remote://") && !strings.HasPrefix(e.Path, "ssh://") && e.Path != myComputerPath
 }
 
@@ -109,6 +109,16 @@ func (m model) buildInfoView(e fs.Entry) infoView {
 	case strings.HasPrefix(e.Path, "remote://"):
 		v.Meta = append(v.Meta, [2]string{uiText("info_type", nil, "Type"), uiText("info_connection", nil, "Connection")})
 		v.Note = uiText("info_connection_hint", nil, "Enter opens the connection")
+		return v
+	case isArcPath(e.Path):
+		v.Meta = append(v.Meta, [2]string{uiText("info_type", nil, "Type"), kindLabel(e)})
+		if !e.IsDir {
+			v.Meta = append(v.Meta, [2]string{uiText("info_size", nil, "Size"), humanSize(e.Size)})
+		}
+		if !e.ModTime.IsZero() {
+			v.Meta = append(v.Meta, [2]string{uiText("info_modified", nil, "Modified"), e.ModTime.Format("2006-01-02 15:04")})
+		}
+		v.Note = uiText("info_archive_hint", nil, "Inside an archive — Enter previews, F8 copies it out")
 		return v
 	case strings.HasPrefix(e.Path, "ssh://"):
 		v.Meta = append(v.Meta, [2]string{uiText("info_type", nil, "Type"), kindLabel(e)})

@@ -107,6 +107,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case infoViewMsg:
 		m.applyInfoView(msg)
 		return m, nil
+	case archiveListedMsg:
+		m.applyArchiveListed(msg)
+		return m, nil
 	case localListedMsg:
 		m.applyLocalListed(msg)
 		return m, nil

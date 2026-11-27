@@ -12,6 +12,7 @@ import (
 	"unicode"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/arash/bc/internal/archive"
 	"github.com/arash/bc/internal/fs"
 	"github.com/arash/bc/internal/prompt"
 	"github.com/arash/bc/internal/remote"
@@ -35,6 +36,10 @@ func (m *model) loadPane(p *pane) {
 	}
 	if strings.HasPrefix(p.Path, kubeScheme) {
 		m.loadKubePane(p)
+		return
+	}
+	if isArcPath(p.Path) {
+		m.loadArchivePane(p)
 		return
 	}
 	l, ok := m.listMemo[p.Path]
@@ -377,7 +382,7 @@ func jumpExpiryCmd(until time.Time) tea.Cmd {
 
 func (m *model) navigateTo(p *pane, path string, addHistory bool) {
 	next := path
-	if strings.HasPrefix(path, "ssh://") || strings.HasPrefix(path, "remote://") || strings.HasPrefix(path, kubeScheme) || path == myComputerPath {
+	if strings.HasPrefix(path, "ssh://") || strings.HasPrefix(path, "remote://") || strings.HasPrefix(path, kubeScheme) || isArcPath(path) || path == myComputerPath {
 		// Keep virtual/scheme paths intact; filepath.Clean breaks URI-like prefixes (e.g. ssh:// -> ssh:/).
 		next = path
 	} else {
@@ -428,12 +433,22 @@ func (m *model) enter(forcePreview bool) tea.Cmd {
 		if strings.HasPrefix(p, "remote://") {
 			continue
 		}
+		if isArcPath(p) {
+			if e, ok := m.entryByPath(p); ok && e.IsDir {
+				dirs = append(dirs, p)
+			} else if len(paths) == 1 {
+				return m.openArchivePreview(p)
+			}
+			continue
+		}
 		info, err := os.Stat(p)
 		if err != nil {
 			continue
 		}
 		if info.IsDir() {
 			dirs = append(dirs, p)
+		} else if len(paths) == 1 && !forcePreview && archive.Supported(p) {
+			dirs = append(dirs, arcPath(p, "")) // archives open like folders
 		} else {
 			files = append(files, p)
 		}

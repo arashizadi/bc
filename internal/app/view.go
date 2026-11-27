@@ -236,7 +236,7 @@ func (m model) renderPane(p pane, focused bool, width, rows int) string {
 		width = 24
 	}
 	pathLine := safeName(filepath.Clean(p.Path))
-	if p.Path == myComputerPath || strings.HasPrefix(p.Path, kubeScheme) {
+	if p.Path == myComputerPath || strings.HasPrefix(p.Path, kubeScheme) || isArcPath(p.Path) {
 		pathLine = safeName(displayPath(p.Path))
 	}
 	if p.Filter != "" || p.ExtFilter != "" {

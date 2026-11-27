@@ -22,6 +22,19 @@ func (m model) breadcrumbs(p string) []crumb {
 		return []crumb{{label: uiText("my_computer", nil, "My Computer"), path: myComputerPath}}
 	case strings.HasPrefix(p, kubeScheme):
 		return kubeCrumbs(p)
+	case isArcPath(p):
+		a, inner, _ := parseArcPath(p)
+		out := m.breadcrumbs(filepath.Dir(a))
+		out = append(out, crumb{label: filepath.Base(a), path: arcPath(a, "")})
+		acc := ""
+		for part := range strings.SplitSeq(inner, "/") {
+			if part == "" {
+				continue
+			}
+			acc = path.Join(acc, part)
+			out = append(out, crumb{label: part, path: arcPath(a, acc)})
+		}
+		return out
 	case strings.HasPrefix(p, "ssh://"):
 		c, rp, ok := m.resolveSSHPanePath(p)
 		if !ok {
