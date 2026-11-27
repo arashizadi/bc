@@ -213,6 +213,7 @@ Primary function keys:
 - F6: open connections manager.
 - F7/F8/F9: move/copy/paste queue execution flow.
 - F10: quit prompt (safe exit path).
+- Alt+S measures the selected folders (or the current one) in the background.
 - Ctrl+E (or Alt+X) opens the command palette: every command with its key; type to filter.
 - Alt+B bookmarks the current folder; Alt+J jumps to a bookmark or a frequently used
   folder (type to filter; zoxide's folders are included when it is installed).
@@ -970,3 +971,7 @@ namespaces → deployments → pods; Enter on a pod shows kubectl describe.{{end
 {{define "m_status_bookmark_removed"}}Removed the bookmark for {{.Path}}{{end}}
 {{define "m_title_palette"}}Command palette{{end}}
 {{define "palette_user_command"}}Run: {{.Name}}{{end}}
+{{define "m_status_size_nothing"}}Select folders to measure{{end}}
+{{define "m_status_size_running"}}Measuring {{.Count}} folder(s)...{{end}}
+{{define "m_status_size_failed"}}Could not measure {{.Path}}: {{.Error}}{{end}}
+{{define "m_status_size_done"}}{{.Path}}: {{if .Partial}}at least {{end}}{{.Size}}{{if .Files}} in {{.Files}} file(s){{end}}{{end}}

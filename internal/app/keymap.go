@@ -87,6 +87,7 @@ const (
 	ActionToggleBookmark
 	ActionJump
 	ActionCommandPalette
+	ActionFolderSize
 )
 
 func mapKey(msg tea.KeyPressMsg) KeyAction {
@@ -236,6 +237,8 @@ func mapKey(msg tea.KeyPressMsg) KeyAction {
 		return ActionJump
 	case "ctrl+e", "alt+x":
 		return ActionCommandPalette
+	case "alt+s":
+		return ActionFolderSize
 	}
 	if a, ok := fkeyLayerAction(s); ok {
 		return a
@@ -326,6 +329,7 @@ var actionSpecs = []actionSpec{
 	{ActionToggleBookmark, "toggle_bookmark", "Bookmark This Folder", "alt+b"},
 	{ActionJump, "jump", "Jump to Folder (bookmarks, frequent)", "alt+j"},
 	{ActionCommandPalette, "command_palette", "Command Palette", "ctrl+e"},
+	{ActionFolderSize, "folder_size", "Calculate Folder Size", "alt+s"},
 	{ActionToggleHidden, "toggle_hidden", "Toggle Hidden Files", "."},
 	{ActionCreatePrompt, "create", "Create File/Folder", "insert"},
 	{ActionDeletePrompt, "delete", "Delete", "delete"},

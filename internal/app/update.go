@@ -89,6 +89,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.shiftHintUntil = time.Now().Add(300 * time.Millisecond)
 		}
 		return m, m.trackModifiers(msg.Code, msg.Mod, true)
+	case dirSizeMsg:
+		m.handleDirSize(msg)
+		return m, nil
 	case recoveredMsg:
 		m.handleRecovered(msg)
 		return m, nil

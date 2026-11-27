@@ -186,6 +186,8 @@ func (m model) selectedEntryMetaForPane(p pane) string {
 	size := "-"
 	if !e.IsDir {
 		size = humanSize(e.Size)
+	} else if l := m.dirSizeLabel(e.Path); l != "" {
+		size = l
 	}
 	mod := "-"
 	if !e.ModTime.IsZero() {
@@ -316,6 +318,10 @@ func (m model) renderPane(p pane, focused bool, width, rows int) string {
 			}
 			if it, ok := m.kubeItems[e.Path]; ok && it.Status != "" {
 				line = withRightStatus(line, it.Status, it.Warn, textW)
+			} else if e.IsDir && len(m.dirSizes) > 0 {
+				if l := m.dirSizeLabel(e.Path); l != "" {
+					line = withRightStatus(line, l, false, textW)
+				}
 			}
 			if cellWidth(line) > textW {
 				line = ansi.Truncate(line, textW, "…")

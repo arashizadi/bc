@@ -157,6 +157,7 @@ type model struct {
 	visits             map[string]userdata.Visit // folder visits for the jump list (Alt+J)
 	pick               *pickList                 // the open type-to-filter list
 	reportedCwd        string                    // last folder reported to the terminal (OSC 7)
+	dirSizes           map[string]dirSize        // folder sizes computed on demand (Alt+S)
 	cmdSeq             int
 	paletteRuns        []int  // run IDs at the top of the Ctrl+R palette
 	themeOverride      string // preset chosen in Preferences; "" follows config
