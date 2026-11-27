@@ -89,6 +89,8 @@ const (
 	ActionCommandPalette
 	ActionFolderSize
 	ActionChecksum
+	ActionOpenInCode
+	ActionTerminalHere
 )
 
 func mapKey(msg tea.KeyPressMsg) KeyAction {
@@ -242,6 +244,10 @@ func mapKey(msg tea.KeyPressMsg) KeyAction {
 		return ActionFolderSize
 	case "alt+h":
 		return ActionChecksum
+	case "alt+v":
+		return ActionOpenInCode
+	case "alt+t":
+		return ActionTerminalHere
 	}
 	if a, ok := fkeyLayerAction(s); ok {
 		return a
@@ -334,6 +340,8 @@ var actionSpecs = []actionSpec{
 	{ActionCommandPalette, "command_palette", "Command Palette", "ctrl+e"},
 	{ActionFolderSize, "folder_size", "Calculate Folder Size", "alt+s"},
 	{ActionChecksum, "checksum", "SHA-256 Checksum", "alt+h"},
+	{ActionOpenInCode, "open_in_code", "Open in VS Code", "alt+v"},
+	{ActionTerminalHere, "terminal_here", "Open a Terminal Here", "alt+t"},
 	{ActionToggleHidden, "toggle_hidden", "Toggle Hidden Files", "."},
 	{ActionCreatePrompt, "create", "Create File/Folder", "insert"},
 	{ActionDeletePrompt, "delete", "Delete", "delete"},

@@ -213,6 +213,7 @@ Primary function keys:
 - F6: open connections manager.
 - F7/F8/F9: move/copy/paste queue execution flow.
 - F10: quit prompt (safe exit path).
+- Alt+V opens the item in VS Code (SSH folders through Remote-SSH); Alt+T opens a terminal here.
 - Alt+H computes SHA-256 checksums (and checks them against .sha256 / SHA256SUMS files).
 - Alt+S measures the selected folders (or the current one) in the background.
 - Ctrl+E (or Alt+X) opens the command palette: every command with its key; type to filter.
@@ -984,3 +985,9 @@ namespaces → deployments → pods; Enter on a pod shows kubectl describe.{{end
 {{define "checksum_match"}}matches the published checksum{{end}}
 {{define "checksum_mismatch"}}does NOT match the published {{.Expected}}{{end}}
 {{define "checksum_meta"}}SHA-256 · {{.OK}} match, {{.Bad}} mismatch (checked against .sha256 files and SHA256SUMS){{end}}
+{{define "m_status_no_code"}}VS Code (code) is not installed or not on PATH{{end}}
+{{define "m_status_open_here_unsupported"}}This place cannot be opened in another program{{end}}
+{{define "m_status_open_failed"}}Could not start the program: {{.Error}}{{end}}
+{{define "m_status_opened_in_code"}}Opened {{.Path}} in VS Code{{end}}
+{{define "m_status_terminal_opened"}}Opened a terminal in {{.Path}}{{end}}
+{{define "m_err_no_terminal"}}no terminal program found (set $TERMINAL){{end}}
