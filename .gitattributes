@@ -1,0 +1,9 @@
+# Go tooling (gofmt) expects LF; keep it on every OS, including Windows checkouts
+# with core.autocrlf=true (the default on GitHub's Windows runners).
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.gif binary
+*.ico binary
+*.zip binary
