@@ -828,6 +828,12 @@ func (m *model) handleAction(msg tea.KeyPressMsg, action KeyAction) (tea.Cmd, bo
 		return nil, true
 	case ActionBulkRenameEditor:
 		return m.bulkRenameInEditor(), true
+	case ActionCompare:
+		m.compareFolders()
+		return nil, true
+	case ActionSync:
+		m.requestSync()
+		return nil, true
 	case ActionPrintItem:
 		m.openExportMenu(false)
 	case ActionPrintGlobal:

@@ -235,6 +235,9 @@ func (m *model) submitConfirmPrompt() {
 	case prompt.KindUndoCopy:
 		m.submitUndoCopy(m.prompts.Selected)
 		return
+	case prompt.KindSync:
+		m.submitSync(m.prompts.Selected)
+		return
 	case prompt.KindConflict:
 		m.submitConflictPrompt()
 		return

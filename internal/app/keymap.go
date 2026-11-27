@@ -97,6 +97,8 @@ const (
 	ActionCompress
 	ActionBulkRename
 	ActionBulkRenameEditor
+	ActionCompare
+	ActionSync
 )
 
 func mapKey(msg tea.KeyPressMsg) KeyAction {
@@ -266,6 +268,10 @@ func mapKey(msg tea.KeyPressMsg) KeyAction {
 		return ActionBulkRename
 	case "alt+shift+n", "alt+N":
 		return ActionBulkRenameEditor
+	case "alt+=":
+		return ActionCompare
+	case "alt+shift+=", "alt++":
+		return ActionSync
 	}
 	if a, ok := fkeyLayerAction(s); ok {
 		return a
@@ -366,6 +372,8 @@ var actionSpecs = []actionSpec{
 	{ActionCompress, "compress", "Zip Selection", "alt+z"},
 	{ActionBulkRename, "bulk_rename", "Bulk Rename (pattern)", "alt+n"},
 	{ActionBulkRenameEditor, "bulk_rename_editor", "Bulk Rename in $EDITOR", "alt+shift+n"},
+	{ActionCompare, "compare", "Compare Folders (select differences)", "alt+="},
+	{ActionSync, "sync", "Sync to Other Pane (missing and newer)", "alt+shift+="},
 	{ActionToggleHidden, "toggle_hidden", "Toggle Hidden Files", "."},
 	{ActionCreatePrompt, "create", "Create File/Folder", "insert"},
 	{ActionDeletePrompt, "delete", "Delete", "delete"},

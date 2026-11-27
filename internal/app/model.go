@@ -164,6 +164,7 @@ type model struct {
 	trashItems         []trash.Item              // the trash browser's items
 	bulkItems          []string                  // items of the open bulk rename
 	bulkLast           string                    // the pattern the preview was built for
+	syncPlan           *ops.Task                 // the sync waiting for confirmation
 	cmdSeq             int
 	paletteRuns        []int  // run IDs at the top of the Ctrl+R palette
 	themeOverride      string // preset chosen in Preferences; "" follows config

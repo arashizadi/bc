@@ -213,6 +213,8 @@ Primary function keys:
 - F6: open connections manager.
 - F7/F8/F9: move/copy/paste queue execution flow.
 - F10: quit prompt (safe exit path).
+- Alt+= compares the two panes and selects the differences; Alt+Shift+= syncs this pane
+  to the other one (missing and newer items, subfolders included; nothing is deleted).
 - Alt+N renames the selection with a pattern ({name}, {n:3}, s/regex/repl/) and a live preview;
   Alt+Shift+N edits the names in $EDITOR.
 - Enter opens .zip/.tar/.tar.gz/.tar.bz2 archives like folders (copy items out with F8);
@@ -1030,3 +1032,7 @@ namespaces → deployments → pods; Enter on a pod shows kubectl describe.{{end
 {{define "m_status_bulk_done"}}Renamed {{.Count}} item(s) (Ctrl+Z undoes){{end}}
 {{define "m_err_bulk_editor"}}Set $EDITOR to rename in an editor{{end}}
 {{define "m_err_bulk_lines"}}The file must keep one line per item ({{.Want}} expected, {{.Got}} found); nothing was renamed{{end}}
+{{define "m_status_compare_two"}}Compare needs two folders side by side{{end}}
+{{define "m_status_compared"}}This side: {{.OnlyA}} only here, {{.NewerA}} newer · other side: {{.OnlyB}} only there, {{.NewerB}} newer{{if .Differ}} · {{.Differ}} differ in size{{end}} · {{.Same}} same — differences are selected (F8 copies them){{end}}
+{{define "m_title_sync"}}Sync {{.Count}} item(s) from {{.From}} to {{.To}}? | Missing items are copied, older files replaced, newer files on the other side kept; nothing is deleted{{end}}
+{{define "m_opt_sync"}}Copy missing and newer items{{end}}
