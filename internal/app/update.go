@@ -181,6 +181,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else {
 			m.status = uiText("m_status_search_matched", map[string]any{"Count": len(m.searchResults)}, "Search matched")
 		}
+		if msg.CloudSkipped > 0 {
+			m.status += uiText("m_status_search_cloud_skipped", map[string]any{"Count": msg.CloudSkipped}, " (online-only files skipped)")
+		}
 		return m, nil
 	case previewProbeMsg:
 		if msg.Seq != m.previewReqSeq || msg.Path != m.previewPath {

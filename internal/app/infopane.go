@@ -134,6 +134,15 @@ func localInfoView(e fs.Entry, showHidden, icons bool) infoView {
 		v.Note = err.Error()
 		return v
 	}
+	if !e.IsDir && fs.IsCloudOnly(info) {
+		// Reading it would download it from the cloud just because the cursor passed by.
+		v.Meta = append(v.Meta,
+			[2]string{uiText("info_size", nil, "Size"), humanSize(info.Size())},
+			[2]string{uiText("info_storage", nil, "Storage"), uiText("info_cloud_only", nil, "online-only")},
+			[2]string{uiText("info_modified", nil, "Modified"), info.ModTime().Format("2006-01-02 15:04:05")})
+		v.Note = uiText("info_cloud_note", nil, "Online-only file: not downloaded. Enter opens it (and downloads it).")
+		return v
+	}
 	if !e.IsDir {
 		size := humanSize(info.Size())
 		if info.Size() >= 1024 {

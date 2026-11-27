@@ -297,6 +297,8 @@ func (m model) renderPane(p pane, focused bool, width, rows int) string {
 			name := safeName(e.Name)
 			if e.IsDir {
 				name = dirStyle.Render(name + "/")
+			} else if e.CloudOnly {
+				name += mutedText(" ☁")
 			}
 			icon := ""
 			lineTpl := "entry_line_no_icon"

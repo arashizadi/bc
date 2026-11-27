@@ -26,6 +26,9 @@ type Entry struct {
 	Size    int64
 	ModTime time.Time
 	Ext     string
+	// CloudOnly marks an online-only placeholder (OneDrive and similar): reading its
+	// content downloads it, so bc does not read it unless asked to open it.
+	CloudOnly bool
 }
 
 // ReadDir returns directory entries filtered by hidden mode and sorted by the requested mode.
@@ -55,13 +58,14 @@ func ReadDir(path string, showHidden bool, sortBy SortMode, asc bool) ([]Entry, 
 			}
 		}
 		entries = append(entries, Entry{
-			Name:    name,
-			Path:    full,
-			IsDir:   isDir,
-			IsLink:  isLink,
-			Size:    info.Size(),
-			ModTime: info.ModTime(),
-			Ext:     strings.ToLower(filepath.Ext(name)),
+			Name:      name,
+			Path:      full,
+			IsDir:     isDir,
+			IsLink:    isLink,
+			Size:      info.Size(),
+			ModTime:   info.ModTime(),
+			Ext:       strings.ToLower(filepath.Ext(name)),
+			CloudOnly: !isDir && IsCloudOnly(info),
 		})
 	}
 

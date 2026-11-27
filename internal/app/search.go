@@ -20,6 +20,7 @@ import (
 	"github.com/arash/bc/internal/atomicfile"
 	"github.com/arash/bc/internal/backup"
 	"github.com/arash/bc/internal/config"
+	"github.com/arash/bc/internal/fs"
 	"github.com/arash/bc/internal/journal"
 	"github.com/arash/bc/internal/ops"
 	"github.com/arash/bc/internal/prompt"
@@ -38,10 +39,11 @@ type searchHit struct {
 var errSearchStop = errors.New("search stop")
 
 type searchResultsMsg struct {
-	Seq     int
-	Results []searchHit
-	Partial bool
-	Err     error
+	Seq          int
+	Results      []searchHit
+	Partial      bool
+	Err          error
+	CloudSkipped int // online-only files left out (searching them would download them)
 }
 
 func (m *model) openSearchPrompt() {
@@ -288,6 +290,9 @@ func runSearch(root, query string, opts searchOptions) ([]searchHit, bool, error
 
 const maxSearchHits = 500
 
+// cloudSkipped counts online-only files the last content search left out.
+var cloudSkipped atomic.Int64
+
 func searchNames(root string, matcher *regexp.Regexp, deadline time.Time) ([]searchHit, bool, error) {
 	results := make([]searchHit, 0, 128)
 	partial := false
@@ -327,6 +332,7 @@ func searchContents(root string, matcher *regexp.Regexp, deadline time.Time) ([]
 		partial atomic.Bool
 		wg      sync.WaitGroup
 	)
+	cloudSkipped.Store(0)
 	full := func() bool {
 		mu.Lock()
 		defer mu.Unlock()
@@ -372,7 +378,12 @@ func searchContents(root string, matcher *regexp.Regexp, deadline time.Time) ([]
 			}
 			return nil
 		}
-		if info, err := d.Info(); err != nil || info.Size() > 2*1024*1024 {
+		info, err := d.Info()
+		if err != nil || info.Size() > 2*1024*1024 {
+			return nil
+		}
+		if fs.IsCloudOnly(info) {
+			cloudSkipped.Add(1) // searching it would download it
 			return nil
 		}
 		select {
@@ -404,11 +415,16 @@ func searchContents(root string, matcher *regexp.Regexp, deadline time.Time) ([]
 func searchAsyncCmd(seq int, root, query string, opts searchOptions) tea.Cmd {
 	return func() tea.Msg {
 		results, partial, err := runSearch(root, query, opts)
+		skipped := 0
+		if !opts.Names {
+			skipped = int(cloudSkipped.Load())
+		}
 		return searchResultsMsg{
-			Seq:     seq,
-			Results: results,
-			Partial: partial,
-			Err:     err,
+			Seq:          seq,
+			Results:      results,
+			Partial:      partial,
+			Err:          err,
+			CloudSkipped: skipped,
 		}
 	}
 }

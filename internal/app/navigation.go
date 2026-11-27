@@ -624,12 +624,17 @@ func isRootPath(path string) bool {
 func (m *model) myComputerEntries() []fs.Entry {
 	out := make([]fs.Entry, 0)
 	seenRemote := map[string]struct{}{}
-	for _, d := range localDrives() {
-		out = append(out, fs.Entry{
-			Name:  d,
-			Path:  d,
-			IsDir: true,
-		})
+	for _, d := range fs.Drives() {
+		name := d.Root
+		switch d.Kind {
+		case "network":
+			name += "  " + uiText("drive_kind_network", nil, "network")
+		case "removable":
+			name += "  " + uiText("drive_kind_removable", nil, "removable")
+		case "cdrom":
+			name += "  " + uiText("drive_kind_cdrom", nil, "optical")
+		}
+		out = append(out, fs.Entry{Name: name, Path: d.Root, IsDir: true})
 	}
 	for _, c := range m.cfg.Connections {
 		name := c.Name
@@ -681,18 +686,14 @@ func (m *model) resolveRemotePathProfile(path string) (remote.Profile, string, b
 	return remote.Profile{}, "", false
 }
 
+// localDrives lists drive roots as Windows reports them. Drives are not probed: an offline
+// mapped network drive could stall the listing for many seconds.
 func localDrives() []string {
-	if runtime.GOOS != "windows" {
-		return []string{string(os.PathSeparator)}
+	var out []string
+	for _, d := range fs.Drives() {
+		out = append(out, d.Root)
 	}
-	drives := make([]string, 0, 8)
-	for c := 'A'; c <= 'Z'; c++ {
-		d := fmt.Sprintf("%c:\\", c)
-		if _, err := os.Stat(d); err == nil {
-			drives = append(drives, d)
-		}
-	}
-	return drives
+	return out
 }
 
 func (m *model) toggleSort() {
