@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"strings"
 )
 
 func write(text string) error {
@@ -32,4 +33,18 @@ func read() (string, error) {
 	}
 	out, err := cmd.Output()
 	return string(out), err
+}
+
+// runWith pipes text into the first available command.
+func runWith(text string, cmds ...[]string) error {
+	for _, c := range cmds {
+		path, err := exec.LookPath(c[0])
+		if err != nil {
+			continue
+		}
+		cmd := exec.Command(path, c[1:]...)
+		cmd.Stdin = strings.NewReader(text)
+		return cmd.Run()
+	}
+	return ErrUnavailable
 }

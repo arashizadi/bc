@@ -6,7 +6,6 @@ package clipboard
 import (
 	"errors"
 	"os"
-	"os/exec"
 	"strings"
 )
 
@@ -22,18 +21,4 @@ func Write(text string) error {
 // the server rather than the user's computer.
 func Remote() bool {
 	return os.Getenv("SSH_CONNECTION") != "" || os.Getenv("SSH_TTY") != ""
-}
-
-// runWith pipes text into the first available command.
-func runWith(text string, cmds ...[]string) error {
-	for _, c := range cmds {
-		path, err := exec.LookPath(c[0])
-		if err != nil {
-			continue
-		}
-		cmd := exec.Command(path, c[1:]...)
-		cmd.Stdin = strings.NewReader(text)
-		return cmd.Run()
-	}
-	return ErrUnavailable
 }

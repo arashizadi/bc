@@ -51,8 +51,8 @@ func TestCopyPaths_OverSSHUsesTheTerminal(t *testing.T) {
 	if cmd == nil || *got != "" {
 		t.Fatal("over SSH the path must go through the terminal (OSC 52), not the server's clipboard")
 	}
-	if _, ok := cmd().(tea.Msg); !ok {
-		t.Fatal("expected a clipboard command")
+	if msg, want := cmd(), tea.SetClipboard(m.clipboardForm(filepath.Join(root, "a.txt"), false))(); msg != want {
+		t.Fatalf("expected an OSC 52 write of the path, got %#v", msg)
 	}
 }
 
