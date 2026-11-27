@@ -118,10 +118,10 @@ func TestClient_FileOperationsAndTransfers(t *testing.T) {
 		t.Fatal("pool should reuse the live connection")
 	}
 
-	if err := c.Create("/work/notes.txt", false); err != nil {
+	if err := c.Create(ctx, "/work/notes.txt", false); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.Create("/work/notes.txt", false); err == nil {
+	if err := c.Create(ctx, "/work/notes.txt", false); err == nil {
 		t.Fatal("create must not truncate an existing file")
 	}
 	local := t.TempDir()
@@ -137,17 +137,17 @@ func TestClient_FileOperationsAndTransfers(t *testing.T) {
 	if err := c.Upload(tr, src, "/work/up"); err != nil {
 		t.Fatal(err)
 	}
-	if moved != 600<<10 || c.TreeSize("/work/up") != 600<<10 {
-		t.Fatalf("progress=%d size=%d", moved, c.TreeSize("/work/up"))
+	if moved != 600<<10 || c.TreeSize(ctx, "/work/up") != 600<<10 {
+		t.Fatalf("progress=%d size=%d", moved, c.TreeSize(ctx, "/work/up"))
 	}
 	dir, entries, err := c.List(ctx, "/work")
 	if err != nil || dir != "/work" || len(entries) != 2 {
 		t.Fatalf("list: dir=%q entries=%v err=%v", dir, entries, err)
 	}
-	if err := c.Rename("/work/notes.txt", "/work/up"); err == nil {
+	if err := c.Rename(ctx, "/work/notes.txt", "/work/up"); err == nil {
 		t.Fatal("rename must not replace an existing item")
 	}
-	if err := c.Rename("/work/notes.txt", "/work/renamed.txt"); err != nil {
+	if err := c.Rename(ctx, "/work/notes.txt", "/work/renamed.txt"); err != nil {
 		t.Fatal(err)
 	}
 	back := filepath.Join(local, "back")
@@ -162,16 +162,16 @@ func TestClient_FileOperationsAndTransfers(t *testing.T) {
 	if err := c.Upload(Transfer{Ctx: canceled}, filepath.Join(src, "sub", "a.bin"), "/work/c.bin"); err == nil {
 		t.Fatal("canceled upload should fail")
 	}
-	if ok, _ := c.Exists("/work/c.bin"); ok {
+	if ok, _ := c.Exists(ctx, "/work/c.bin"); ok {
 		t.Fatal("canceled upload left a partial file")
 	}
-	if err := c.RemoveAll("/work/up"); err != nil {
+	if err := c.RemoveAll(ctx, "/work/up"); err != nil {
 		t.Fatal(err)
 	}
-	if ok, _ := c.Exists("/work/up"); ok {
+	if ok, _ := c.Exists(ctx, "/work/up"); ok {
 		t.Fatal("RemoveAll did not delete the tree")
 	}
-	if err := c.RemoveAll("/"); err == nil {
+	if err := c.RemoveAll(ctx, "/"); err == nil {
 		t.Fatal("deleting / must be refused")
 	}
 

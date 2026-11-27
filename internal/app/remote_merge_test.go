@@ -46,7 +46,7 @@ func putRemote(t *testing.T, c *remote.Client, rp, content string) {
 	t.Helper()
 	tmp := filepath.Join(t.TempDir(), "f")
 	writeFile(t, tmp, content)
-	if err := c.Create(path.Dir(rp), true); err != nil {
+	if err := c.Create(context.Background(), path.Dir(rp), true); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.Upload(remote.Transfer{}, tmp, rp); err != nil {
@@ -70,7 +70,7 @@ func remoteTree(t *testing.T, c *remote.Client, rp string) []string {
 				walk(e.Path, r)
 				continue
 			}
-			b, err := c.ReadHead(e.Path, 1<<20)
+			b, err := c.ReadHead(context.Background(), e.Path, 1<<20)
 			if err != nil {
 				t.Fatal(err)
 			}

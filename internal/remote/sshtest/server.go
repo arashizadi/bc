@@ -18,9 +18,21 @@ const Password = "secret"
 
 const fakeMetrics = "@cpus\n4\n@load\n0.50 0.40 0.30 1/200 999\n@mem\nMemTotal:       8000000 kB\nMemAvailable:   6000000 kB\n@uptime\n12345.6 999.0\n"
 
+// Options change how the test server behaves.
+type Options struct {
+	// SilentGlobalRequests never answers global requests such as keepalives, like a server
+	// behind a dead link.
+	SilentGlobalRequests bool
+}
+
 // Start runs an in-process SSH server (password "secret") whose SFTP subsystem is an
 // in-memory file system, and whose exec requests print fake /proc metrics.
 func Start(t testing.TB) (host string, port int) {
+	return StartWith(t, Options{})
+}
+
+// StartWith is Start with options.
+func StartWith(t testing.TB, opt Options) (host string, port int) {
 	t.Helper()
 	_, priv, _ := ed25519.GenerateKey(rand.Reader)
 	signer, err := ssh.NewSignerFromKey(priv)
@@ -46,19 +58,26 @@ func Start(t testing.TB) (host string, port int) {
 			if err != nil {
 				return
 			}
-			go serveConn(nc, cfg, handler)
+			go serveConn(nc, cfg, handler, opt)
 		}
 	}()
 	a := ln.Addr().(*net.TCPAddr)
 	return a.IP.String(), a.Port
 }
 
-func serveConn(nc net.Conn, cfg *ssh.ServerConfig, h sftp.Handlers) {
+func serveConn(nc net.Conn, cfg *ssh.ServerConfig, h sftp.Handlers, opt Options) {
 	_, chans, reqs, err := ssh.NewServerConn(nc, cfg)
 	if err != nil {
 		return
 	}
-	go ssh.DiscardRequests(reqs)
+	if opt.SilentGlobalRequests {
+		go func() {
+			for range reqs { // read but never reply
+			}
+		}()
+	} else {
+		go ssh.DiscardRequests(reqs)
+	}
 	for nch := range chans {
 		ch, creqs, err := nch.Accept()
 		if err != nil {

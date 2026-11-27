@@ -80,21 +80,21 @@ type nativeFS struct{ c *remote.Client }
 func (n nativeFS) list(ctx context.Context, rp string) (string, []remote.Entry, error) {
 	return n.c.List(ctx, rp)
 }
-func (n nativeFS) exists(_ context.Context, rp string) (bool, error) { return n.c.Exists(rp) }
-func (n nativeFS) kind(_ context.Context, rp string) (remote.EntryKind, error) {
-	return n.c.Kind(rp)
+func (n nativeFS) exists(ctx context.Context, rp string) (bool, error) { return n.c.Exists(ctx, rp) }
+func (n nativeFS) kind(ctx context.Context, rp string) (remote.EntryKind, error) {
+	return n.c.Kind(ctx, rp)
 }
-func (n nativeFS) readHead(_ context.Context, rp string, max int64) ([]byte, error) {
-	return n.c.ReadHead(rp, max)
+func (n nativeFS) readHead(ctx context.Context, rp string, max int64) ([]byte, error) {
+	return n.c.ReadHead(ctx, rp, max)
 }
-func (n nativeFS) removeAll(_ context.Context, rp string) error      { return n.c.RemoveAll(rp) }
-func (n nativeFS) rename(_ context.Context, o, nw string) error      { return n.c.Rename(o, nw) }
-func (n nativeFS) create(_ context.Context, rp string, d bool) error { return n.c.Create(rp, d) }
-func (n nativeFS) upload(t remote.Transfer, l, rp string) error      { return n.c.Upload(t, l, rp) }
-func (n nativeFS) download(t remote.Transfer, rp, l string) error    { return n.c.Download(t, rp, l) }
-func (n nativeFS) replace(_ context.Context, s, d string) error      { return n.c.Replace(s, d) }
-func (n nativeFS) treeSize(rp string) int64                          { return n.c.TreeSize(rp) }
-func (n nativeFS) resolve(rp string) string                          { return n.c.Resolve(rp) }
+func (n nativeFS) removeAll(ctx context.Context, rp string) error      { return n.c.RemoveAll(ctx, rp) }
+func (n nativeFS) rename(ctx context.Context, o, nw string) error      { return n.c.Rename(ctx, o, nw) }
+func (n nativeFS) create(ctx context.Context, rp string, d bool) error { return n.c.Create(ctx, rp, d) }
+func (n nativeFS) upload(t remote.Transfer, l, rp string) error        { return n.c.Upload(t, l, rp) }
+func (n nativeFS) download(t remote.Transfer, rp, l string) error      { return n.c.Download(t, rp, l) }
+func (n nativeFS) replace(ctx context.Context, s, d string) error      { return n.c.Replace(ctx, s, d) }
+func (n nativeFS) treeSize(rp string) int64                            { return n.c.TreeSize(context.Background(), rp) }
+func (n nativeFS) resolve(rp string) string                            { return n.c.Resolve(rp) }
 
 type cliFS struct{ prof remote.Profile }
 

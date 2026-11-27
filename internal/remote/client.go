@@ -31,10 +31,11 @@ type Entry struct {
 
 // Client is one authenticated SSH connection with an SFTP session.
 type Client struct {
-	ssh  *ssh.Client
-	sftp *sftp.Client
-	home string
-	done chan struct{}
+	ssh       *ssh.Client
+	sftp      *sftp.Client
+	home      string
+	done      chan struct{}
+	closeOnce sync.Once
 }
 
 // Pool caches one Client per profile key and reconnects transparently when one dies.
@@ -178,19 +179,99 @@ func currentUser() string {
 	return "root"
 }
 
+// Keepalive timing: a request every keepAliveEvery, and a connection whose server has not
+// answered within keepAliveWait is closed, so a dead link (Wi-Fi drop, VPN reconnect) is
+// noticed in under a minute instead of after the OS TCP timeout.
+var (
+	keepAliveEvery = 15 * time.Second
+	keepAliveWait  = 15 * time.Second
+)
+
 func (c *Client) keepAlive() {
-	t := time.NewTicker(30 * time.Second)
+	t := time.NewTicker(keepAliveEvery)
 	defer t.Stop()
 	for {
 		select {
 		case <-c.done:
 			return
 		case <-t.C:
-			if _, _, err := c.ssh.SendRequest("keepalive@openssh.com", true, nil); err != nil {
+			reply := make(chan error, 1)
+			go func() {
+				_, _, err := c.ssh.SendRequest("keepalive@openssh.com", true, nil)
+				reply <- err
+			}()
+			select {
+			case err := <-reply:
+				if err != nil {
+					c.Close()
+					return
+				}
+			case <-time.After(keepAliveWait):
 				c.Close()
+				return
+			case <-c.done:
 				return
 			}
 		}
+	}
+}
+
+// ErrConnectionClosed is returned when a call was abandoned because its context ended;
+// the connection is closed so the call cannot keep the caller waiting.
+var ErrConnectionClosed = errors.New("connection closed")
+
+// do runs fn (which uses the SFTP session) but stops waiting when ctx ends. pkg/sftp calls
+// take no context, so a call still running a moment after ctx ends is treated as stuck on
+// a dead link: the connection is closed, which makes the blocked call fail, and the pool
+// dials a fresh connection next time.
+func (c *Client) do(ctx context.Context, fn func() error) error {
+	if ctx == nil {
+		return fn()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	done := make(chan error, 1)
+	go func() { done <- fn() }()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+	}
+	select {
+	case err := <-done:
+		return err // finished during the grace period
+	case <-time.After(stuckGrace):
+	}
+	c.Close()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+	}
+	return fmt.Errorf("%w: %w", ErrConnectionClosed, ctx.Err())
+}
+
+// stuckGrace is how long a call may keep running after its context ended before the
+// connection is closed under it.
+var stuckGrace = time.Second
+
+// guard closes the connection when ctx ends and the transfer has not stopped on its own
+// within a few seconds (it checks ctx between chunks, so a healthy one stops at once).
+func (c *Client) guard(ctx context.Context) (release func()) {
+	if ctx == nil {
+		return func() {}
+	}
+	finished := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		select {
+		case <-finished:
+		case <-time.After(3 * stuckGrace):
+			c.Close()
+		}
+	})
+	return func() {
+		close(finished)
+		stop()
 	}
 }
 
@@ -203,16 +284,14 @@ func (c *Client) alive() bool {
 	}
 }
 
-// Close ends the connection.
+// Close ends the connection. It is safe to call more than once and from several
+// goroutines (the keepalive, a timed-out call, and a canceled transfer may all close it).
 func (c *Client) Close() {
-	select {
-	case <-c.done:
-		return
-	default:
+	c.closeOnce.Do(func() {
 		close(c.done)
-	}
-	c.sftp.Close()
-	c.ssh.Close()
+		c.sftp.Close()
+		c.ssh.Close()
+	})
 }
 
 // Home is the remote login directory.
@@ -232,7 +311,12 @@ func (c *Client) Resolve(p string) string {
 // List returns the entries of dir with metadata; symlinks to folders are navigable.
 func (c *Client) List(ctx context.Context, dir string) (string, []Entry, error) {
 	dir = c.Resolve(dir)
-	infos, err := c.sftp.ReadDirContext(ctx, dir)
+	var infos []os.FileInfo
+	err := c.do(ctx, func() error {
+		var err error
+		infos, err = c.sftp.ReadDirContext(ctx, dir)
+		return err
+	})
 	if err != nil {
 		return dir, nil, err
 	}
@@ -251,15 +335,20 @@ func (c *Client) List(ctx context.Context, dir string) (string, []Entry, error) 
 }
 
 // Exists reports whether p exists (without following a final symlink).
-func (c *Client) Exists(p string) (bool, error) {
-	_, err := c.sftp.Lstat(c.Resolve(p))
-	if err == nil {
-		return true, nil
-	}
-	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
-	}
-	return false, err
+func (c *Client) Exists(ctx context.Context, p string) (bool, error) {
+	var ok bool
+	err := c.do(ctx, func() error {
+		_, err := c.sftp.Lstat(c.Resolve(p))
+		switch {
+		case err == nil:
+			ok = true
+		case errors.Is(err, os.ErrNotExist):
+		default:
+			return err
+		}
+		return nil
+	})
+	return ok, err
 }
 
 // IsDir reports whether p is a folder (following symlinks).
@@ -269,39 +358,48 @@ func (c *Client) IsDir(p string) bool {
 }
 
 // ReadHead returns up to n bytes from the start of a file.
-func (c *Client) ReadHead(p string, n int64) ([]byte, error) {
-	f, err := c.sftp.Open(c.Resolve(p))
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	return io.ReadAll(io.LimitReader(f, n))
+func (c *Client) ReadHead(ctx context.Context, p string, n int64) ([]byte, error) {
+	var out []byte
+	err := c.do(ctx, func() error {
+		f, err := c.sftp.Open(c.Resolve(p))
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		out, err = io.ReadAll(io.LimitReader(f, n))
+		return err
+	})
+	return out, err
 }
 
 // RemoveAll deletes a file or folder tree.
-func (c *Client) RemoveAll(p string) error {
+func (c *Client) RemoveAll(ctx context.Context, p string) error {
 	p = c.Resolve(p)
 	if p == "/" || p == c.home {
 		return fmt.Errorf("refusing to delete %s", p)
 	}
-	return c.sftp.RemoveAll(p)
+	return c.do(ctx, func() error { return c.sftp.RemoveAll(p) })
 }
 
 // Rename renames old to new, refusing to replace an existing item.
-func (c *Client) Rename(oldPath, newPath string) error {
+func (c *Client) Rename(ctx context.Context, oldPath, newPath string) error {
 	oldPath, newPath = c.Resolve(oldPath), c.Resolve(newPath)
-	if ok, err := c.Exists(newPath); err != nil {
+	if ok, err := c.Exists(ctx, newPath); err != nil {
 		return err
 	} else if ok {
 		return fmt.Errorf("destination already exists: %s", newPath)
 	}
-	return c.sftp.Rename(oldPath, newPath)
+	return c.do(ctx, func() error { return c.sftp.Rename(oldPath, newPath) })
 }
 
 // Replace moves staged over dst (used for safe overwrites). A file is replaced in one
 // atomic step when the server supports POSIX renames; otherwise dst is moved aside first
 // and restored if the swap fails, so it is never lost.
-func (c *Client) Replace(staged, dst string) error {
+func (c *Client) Replace(ctx context.Context, staged, dst string) error {
+	return c.do(ctx, func() error { return c.replace(staged, dst) })
+}
+
+func (c *Client) replace(staged, dst string) error {
 	staged, dst = c.Resolve(staged), c.Resolve(dst)
 	if fi, err := c.sftp.Lstat(dst); err == nil && !fi.IsDir() {
 		if err := c.sftp.PosixRename(staged, dst); err == nil {
@@ -332,21 +430,30 @@ const (
 )
 
 // Kind reports whether p is missing, a file, or a folder (a final symlink counts as a file).
-func (c *Client) Kind(p string) (EntryKind, error) {
-	fi, err := c.sftp.Lstat(c.Resolve(p))
-	switch {
-	case errors.Is(err, os.ErrNotExist):
-		return KindNone, nil
-	case err != nil:
-		return KindNone, err
-	case fi.IsDir():
-		return KindDir, nil
-	}
-	return KindFile, nil
+func (c *Client) Kind(ctx context.Context, p string) (EntryKind, error) {
+	kind := KindNone
+	err := c.do(ctx, func() error {
+		fi, err := c.sftp.Lstat(c.Resolve(p))
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+		case err != nil:
+			return err
+		case fi.IsDir():
+			kind = KindDir
+		default:
+			kind = KindFile
+		}
+		return nil
+	})
+	return kind, err
 }
 
 // Create makes an empty file (or a folder tree when dir is true); files are never truncated.
-func (c *Client) Create(p string, dir bool) error {
+func (c *Client) Create(ctx context.Context, p string, dir bool) error {
+	return c.do(ctx, func() error { return c.create(p, dir) })
+}
+
+func (c *Client) create(p string, dir bool) error {
 	p = c.Resolve(p)
 	if dir {
 		return c.sftp.MkdirAll(p)
@@ -361,15 +468,21 @@ func (c *Client) Create(p string, dir bool) error {
 	return f.Close()
 }
 
-// TreeSize sums file sizes under p.
-func (c *Client) TreeSize(p string) int64 {
+// TreeSize sums file sizes under p (0 when ctx ends first).
+func (c *Client) TreeSize(ctx context.Context, p string) int64 {
 	var total int64
-	w := c.sftp.Walk(c.Resolve(p))
-	for w.Step() {
-		if w.Err() == nil && !w.Stat().IsDir() {
-			total += w.Stat().Size()
+	_ = c.do(ctx, func() error {
+		w := c.sftp.Walk(c.Resolve(p))
+		for w.Step() {
+			if ctx != nil && ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if w.Err() == nil && !w.Stat().IsDir() {
+				total += w.Stat().Size()
+			}
 		}
-	}
+		return nil
+	})
 	return total
 }
 
@@ -417,7 +530,13 @@ func (t Transfer) copy(dst io.Writer, src io.Reader) error {
 }
 
 // Upload copies a local file or folder tree to remote path dst (which must not exist).
+// A transfer stuck in a stalled write after t.Ctx ends closes the connection.
 func (c *Client) Upload(t Transfer, src, dst string) error {
+	defer c.guard(t.Ctx)()
+	return c.upload(t, src, dst)
+}
+
+func (c *Client) upload(t Transfer, src, dst string) error {
 	dst = c.Resolve(dst)
 	info, err := os.Stat(src)
 	if err != nil {
@@ -432,7 +551,7 @@ func (c *Client) Upload(t Transfer, src, dst string) error {
 			return err
 		}
 		for _, e := range entries {
-			if err := c.Upload(t, filepath.Join(src, e.Name()), path.Join(dst, e.Name())); err != nil {
+			if err := c.upload(t, filepath.Join(src, e.Name()), path.Join(dst, e.Name())); err != nil {
 				return err
 			}
 		}
@@ -463,7 +582,13 @@ func (c *Client) Upload(t Transfer, src, dst string) error {
 }
 
 // Download copies a remote file or folder tree to local path dst (which must not exist).
+// A transfer stuck in a stalled read after t.Ctx ends closes the connection.
 func (c *Client) Download(t Transfer, src, dst string) error {
+	defer c.guard(t.Ctx)()
+	return c.download(t, src, dst)
+}
+
+func (c *Client) download(t Transfer, src, dst string) error {
 	src = c.Resolve(src)
 	info, err := c.sftp.Stat(src)
 	if err != nil {
@@ -478,7 +603,7 @@ func (c *Client) Download(t Transfer, src, dst string) error {
 			return err
 		}
 		for _, fi := range infos {
-			if err := c.Download(t, path.Join(src, fi.Name()), filepath.Join(dst, fi.Name())); err != nil {
+			if err := c.download(t, path.Join(src, fi.Name()), filepath.Join(dst, fi.Name())); err != nil {
 				return err
 			}
 		}
