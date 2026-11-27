@@ -134,10 +134,10 @@ func (m *model) openPolicyMenu(selected int) {
 		current = "Ask Me Anytime"
 	}
 	m.openConfirm(prompt.KindPrefs, "File Already Exist Policy (Current: "+current+")", []string{
-		"Skip - Ignore incoming item when destination exists",
-		"Overwrite - Replace destination with incoming item",
-		"Keep Both - Keep destination and rename incoming item",
-		"Ask Me Anytime - Prompt every conflict (UI-level)",
+		"Skip - Keep existing files; folders still merge in new files",
+		"Overwrite - Replace existing files; folders merge, extra files stay",
+		"Keep Both - Rename the incoming item (\"name (1)\")",
+		"Ask Me Anytime - Ask for each existing file",
 		"Back",
 	}, selected)
 }

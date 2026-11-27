@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -46,6 +47,11 @@ func ExecuteTask(task Task) error {
 }
 
 // ExecuteTaskWithControl executes a task honoring cancellation, pause, progress, and ask hooks.
+//
+// Conflicts follow file-manager conventions: when a folder already exists at the
+// destination, the two folders are merged and the conflict policy applies to each
+// colliding file. Items that exist only at the destination are never removed. "Keep both"
+// on a top-level item creates a numbered sibling ("photos (1)") instead of merging.
 func ExecuteTaskWithControl(task Task, ctl Control) error {
 	if ctl.Ctx == nil {
 		ctl.Ctx = context.Background()
@@ -70,43 +76,17 @@ func ExecuteTaskWithControl(task Task, ctl Control) error {
 			return err
 		}
 		dst := filepath.Join(task.Target, filepath.Base(src))
-		itemPolicy := policy
 		if SamePath(src, dst) {
 			// Copying into the same folder with "keep both" makes a numbered duplicate.
-			if task.Type != TaskCopy || itemPolicy != ConflictRename {
+			if task.Type != TaskCopy || policy != ConflictRename {
 				return fmt.Errorf("source and destination are the same: %s", src)
 			}
 		} else if IsWithin(src, task.Target) {
 			return fmt.Errorf("cannot %s %s into itself", task.Type, src)
 		}
-		if itemPolicy == ConflictAsk && exists(dst) {
-			itemPolicy = ConflictSkip
-			if ctl.Ask != nil {
-				p, err := ctl.Ask(src, dst)
-				if err != nil {
-					return err
-				}
-				if p != "" && p != ConflictAsk {
-					itemPolicy = p
-				}
-			}
-		}
-		if itemPolicy == ConflictOverwrite && exists(dst) && IsWithin(dst, src) {
-			return fmt.Errorf("refusing to overwrite %s: it contains the source %s", dst, src)
-		}
-		resolvedDst, skip, err := resolveConflict(dst, itemPolicy)
-		if err != nil {
-			return err
-		}
-		if skip {
-			r.progress.DoneItems++
-			r.progress.DoneBytes += treeSize(src)
-			r.emit(true)
-			continue
-		}
 		r.progress.Current = src
 		r.emit(true)
-		if err := r.transfer(task.Type, src, resolvedDst); err != nil {
+		if err := r.place(task.Type, src, dst, policy, true); err != nil {
 			return err
 		}
 		r.progress.DoneItems++
@@ -115,39 +95,145 @@ func ExecuteTaskWithControl(task Task, ctl Control) error {
 	return nil
 }
 
-// transfer places src at dst. When dst already exists (overwrite), the new content is
-// staged next to it and swapped in only after it has been fully written.
-func (r *runner) transfer(kind TaskType, src, dst string) error {
-	if !lexists(dst) {
+// place puts src at dst. An existing dst is resolved with policy: folders merge, and
+// files are skipped, renamed, or overwritten. top marks a task's own source items, the
+// only level where "keep both" renames a folder instead of merging into it.
+func (r *runner) place(kind TaskType, src, dst string, policy ConflictPolicy, top bool) error {
+	if err := r.checkpoint(); err != nil {
+		return err
+	}
+	dstInfo, err := os.Lstat(dst)
+	if errors.Is(err, fs.ErrNotExist) {
 		if kind == TaskMove {
 			return r.movePath(src, dst)
 		}
 		return r.copyPath(src, dst)
 	}
-	staged := tempSibling(dst, "bc-new")
-	var err error
-	if kind == TaskMove {
-		err = r.movePath(src, staged)
-	} else {
-		err = r.copyPath(src, staged)
-	}
 	if err != nil {
+		return fmt.Errorf("stat %s: %w", dst, err)
+	}
+	srcInfo, err := os.Lstat(src)
+	if err != nil {
+		return fmt.Errorf("stat %s: %w", src, err)
+	}
+	same := SamePath(src, dst)
+	if srcInfo.IsDir() && dstInfo.IsDir() && !same && !(top && policy == ConflictRename) {
+		if IsWithin(dst, src) {
+			return fmt.Errorf("refusing to merge %s into %s: it contains the source", src, dst)
+		}
+		return r.mergeDir(kind, src, dst, policy)
+	}
+	p := policy
+	if p == ConflictAsk {
+		p = ConflictSkip
+		if r.ctl.Ask != nil {
+			ans, err := r.ctl.Ask(src, dst)
+			if err != nil {
+				return err
+			}
+			if ans != "" && ans != ConflictAsk {
+				p = ans
+			}
+		}
+	}
+	switch p {
+	case ConflictSkip:
+		r.progress.DoneBytes += treeSize(src)
+		r.emit(true)
+		return nil
+	case ConflictRename:
+		renamed := nextAvailableName(dst)
+		if kind == TaskMove {
+			return r.movePath(src, renamed)
+		}
+		return r.copyPath(src, renamed)
+	case ConflictOverwrite:
+		switch {
+		case same:
+			return fmt.Errorf("source and destination are the same: %s", src)
+		case dstInfo.IsDir() && !srcInfo.IsDir():
+			return fmt.Errorf("cannot overwrite the folder %s with a file", dst)
+		case IsWithin(dst, src):
+			return fmt.Errorf("refusing to overwrite %s: it contains the source %s", dst, src)
+		}
+		return r.replace(kind, src, dst)
+	default:
+		return fmt.Errorf("unknown conflict policy %q", p)
+	}
+}
+
+// mergeDir merges the folder src into the existing folder dst, resolving each colliding
+// item with policy. A move removes src afterwards unless something was left behind
+// (skipped items stay in the source, as in other file managers).
+func (r *runner) mergeDir(kind TaskType, src, dst string, policy ConflictPolicy) error {
+	entries, err := os.ReadDir(src)
+	if err != nil {
+		return fmt.Errorf("read dir %s: %w", src, err)
+	}
+	for _, e := range entries {
+		if err := r.place(kind, filepath.Join(src, e.Name()), filepath.Join(dst, e.Name()), policy, false); err != nil {
+			return err
+		}
+	}
+	if kind == TaskMove {
+		if left, err := os.ReadDir(src); err == nil && len(left) == 0 {
+			if err := os.Remove(src); err != nil {
+				return fmt.Errorf("remove moved folder %s: %w", src, err)
+			}
+		}
+	}
+	return nil
+}
+
+// replace puts src over the existing dst. The new content is staged next to dst and
+// swapped in only once it is complete, so a failed transfer never loses dst. A move
+// deletes its source only after the swap succeeded.
+func (r *runner) replace(kind TaskType, src, dst string) error {
+	staged := tempSibling(dst, "bc-new")
+	if kind == TaskMove {
+		err := os.Rename(src, staged)
+		if err == nil {
+			r.progress.DoneBytes += treeSize(staged)
+			if err := swapIn(staged, dst); err != nil {
+				// staged *is* the source: put it back rather than delete it.
+				if rerr := os.Rename(staged, src); rerr != nil {
+					return fmt.Errorf("%w (the source is now at %s)", err, staged)
+				}
+				return err
+			}
+			return nil
+		}
+		if !isCrossDevice(err) {
+			return fmt.Errorf("move %s to %s: %w", src, dst, err)
+		}
+	}
+	if err := r.copyPath(src, staged); err != nil {
 		_ = os.RemoveAll(staged)
 		return err
 	}
-	return replacePath(staged, dst)
+	if err := swapIn(staged, dst); err != nil {
+		_ = os.RemoveAll(staged) // a copy; the source is untouched
+		return err
+	}
+	if kind == TaskMove {
+		if err := os.RemoveAll(src); err != nil {
+			return fmt.Errorf("copied but could not remove source %s: %w", src, err)
+		}
+	}
+	return nil
 }
 
-// replacePath atomically-as-possible swaps staged into dst, restoring dst on failure.
-func replacePath(staged, dst string) error {
+// ReplaceWith replaces dst with the already-written staged item, restoring dst when the
+// swap fails. staged is left in place on failure; the caller decides what happens to it.
+func ReplaceWith(staged, dst string) error { return swapIn(staged, dst) }
+
+func swapIn(staged, dst string) error {
 	backup := tempSibling(dst, "bc-old")
 	if err := os.Rename(dst, backup); err != nil {
-		_ = os.RemoveAll(staged)
 		return fmt.Errorf("prepare overwrite of %s: %w", dst, err)
 	}
 	if err := os.Rename(staged, dst); err != nil {
 		_ = os.Rename(backup, dst)
-		_ = os.RemoveAll(staged)
 		return fmt.Errorf("overwrite %s: %w", dst, err)
 	}
 	if err := os.RemoveAll(backup); err != nil {
@@ -481,23 +567,6 @@ func exists(path string) bool {
 func lexists(path string) bool {
 	_, err := os.Lstat(path)
 	return err == nil
-}
-
-func resolveConflict(dst string, policy ConflictPolicy) (resolved string, skip bool, err error) {
-	if !lexists(dst) {
-		return dst, false, nil
-	}
-	switch policy {
-	case ConflictSkip, ConflictAsk:
-		return "", true, nil
-	case ConflictOverwrite:
-		// The existing destination is replaced only after the new content is staged.
-		return dst, false, nil
-	case ConflictRename:
-		return nextAvailableName(dst), false, nil
-	default:
-		return "", false, fmt.Errorf("unknown conflict policy %q", policy)
-	}
 }
 
 func nextAvailableName(path string) string {

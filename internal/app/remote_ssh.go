@@ -301,6 +301,70 @@ func (s side) size(p string) int64 {
 	return total
 }
 
+// at returns the side positioned at p (a path on the same host).
+func (s side) at(p string) side {
+	s.path = p
+	return s
+}
+
+func (s side) joinAt(dir, name string) string {
+	if s.remote {
+		return path.Join(s.fsys.resolve(dir), name)
+	}
+	return filepath.Join(dir, name)
+}
+
+// kind reports whether p is missing, a file, or a folder (a final symlink is a file).
+func (s side) kind(ctx context.Context, p string) (remote.EntryKind, error) {
+	if s.remote {
+		return s.fsys.kind(ctx, p)
+	}
+	fi, err := os.Lstat(p)
+	switch {
+	case errors.Is(err, stdfs.ErrNotExist):
+		return remote.KindNone, nil
+	case err != nil:
+		return remote.KindNone, err
+	case fi.IsDir():
+		return remote.KindDir, nil
+	}
+	return remote.KindFile, nil
+}
+
+// children lists the names inside the folder p.
+func (s side) children(ctx context.Context, p string) ([]string, error) {
+	if s.remote {
+		_, entries, err := s.fsys.list(ctx, p)
+		if err != nil {
+			return nil, err
+		}
+		names := make([]string, 0, len(entries))
+		for _, e := range entries {
+			names = append(names, e.Name)
+		}
+		return names, nil
+	}
+	entries, err := os.ReadDir(p)
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(entries))
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	return names, nil
+}
+
+// sibling returns an unused hidden name next to p for staging ("." + base + "." + tag + "-n").
+func (s side) sibling(p, tag string) string {
+	stamp := strconv.FormatInt(time.Now().UnixNano(), 36)
+	if s.remote {
+		rp := s.fsys.resolve(p)
+		return path.Join(path.Dir(rp), "."+path.Base(rp)+"."+tag+"-"+stamp)
+	}
+	return filepath.Join(filepath.Dir(p), "."+filepath.Base(p)+"."+tag+"-"+stamp)
+}
+
 func (s side) removeAll(ctx context.Context, p string) error {
 	if s.remote {
 		return s.fsys.removeAll(ctx, p)
@@ -392,6 +456,7 @@ func (m *model) executeSCPTask(t ops.Task, ctl ops.Control) error {
 			emit()
 		}
 	}}
+	x := &remoteXfer{ctx: ctx, ctl: ctl, tr: tr, target: target, kind: t.Type, prog: &prog, emit: emit, checkpoint: checkpoint}
 	for i, src := range sources {
 		if err := checkpoint(); err != nil {
 			return err
@@ -404,60 +469,135 @@ func (m *model) executeSCPTask(t ops.Task, ctl ops.Control) error {
 		}
 		prog.Current = t.Sources[i]
 		emit()
-		dst := target.join(src.base())
 		policy := t.ConflictPolicy
-		exists, err := target.exists(ctx, dst)
-		if err != nil {
-			return err
-		}
-		if exists && policy == ops.ConflictAsk {
+		if policy == "" {
 			policy = ops.ConflictSkip
-			if ctl.Ask != nil {
-				p, err := ctl.Ask(t.Sources[i], dst)
-				if err != nil {
-					return err
-				}
-				if p != "" && p != ops.ConflictAsk {
-					policy = p
-				}
-			}
 		}
-		final := dst
-		if exists {
-			switch policy {
-			case ops.ConflictOverwrite:
-				// Stage next to the destination and swap only once the copy is complete.
-				final = target.join("." + src.base() + fmt.Sprintf(".bc-new-%d", time.Now().UnixNano()))
-			case ops.ConflictRename:
-				if final, err = target.nextFree(ctx, dst); err != nil {
-					return err
-				}
-			default:
-				prog.DoneItems++
-				prog.DoneBytes += src.size(src.path)
-				emit()
-				continue
-			}
-		}
-		if err := transferBetween(ctx, tr, src, target, final); err != nil {
-			_ = target.removeAll(context.Background(), final)
+		if err := x.place(src, src.path, target.join(src.base()), policy, true); err != nil {
 			return err
-		}
-		if final != dst && policy == ops.ConflictOverwrite {
-			if err := replaceOn(ctx, target, final, dst); err != nil {
-				return err
-			}
-		}
-		if t.Type == ops.TaskMove {
-			if ok, err := target.exists(ctx, dst); err != nil || !ok {
-				return fmt.Errorf("move verification failed for %s -> %s", t.Sources[i], dst)
-			}
-			if err := src.removeAll(ctx, src.path); err != nil {
-				return fmt.Errorf("copied but could not remove source %s: %w", t.Sources[i], err)
-			}
 		}
 		prog.DoneItems++
 		emit()
+	}
+	return nil
+}
+
+// remoteXfer places items on the target side of a transfer with the same conflict rules
+// as the local executor: existing folders are merged, and the policy applies per file.
+type remoteXfer struct {
+	ctx        context.Context
+	ctl        ops.Control
+	tr         remote.Transfer
+	target     side
+	kind       ops.TaskType
+	prog       *ops.Progress
+	emit       func()
+	checkpoint func() error
+}
+
+func (x *remoteXfer) place(src side, sp, dst string, policy ops.ConflictPolicy, top bool) error {
+	if err := x.checkpoint(); err != nil {
+		return err
+	}
+	dk, err := x.target.kind(x.ctx, dst)
+	if err != nil {
+		return err
+	}
+	if dk == remote.KindNone {
+		return x.transferNew(src, sp, dst)
+	}
+	sk, err := src.kind(x.ctx, sp)
+	if err != nil {
+		return err
+	}
+	if sk == remote.KindDir && dk == remote.KindDir && !(top && policy == ops.ConflictRename) {
+		return x.merge(src, sp, dst, policy)
+	}
+	p := policy
+	if p == ops.ConflictAsk {
+		p = ops.ConflictSkip
+		if x.ctl.Ask != nil {
+			ans, err := x.ctl.Ask(sp, dst)
+			if err != nil {
+				return err
+			}
+			if ans != "" && ans != ops.ConflictAsk {
+				p = ans
+			}
+		}
+	}
+	switch p {
+	case ops.ConflictSkip:
+		x.prog.DoneBytes += src.size(sp)
+		x.emit()
+		return nil
+	case ops.ConflictRename:
+		final, err := x.target.nextFree(x.ctx, dst)
+		if err != nil {
+			return err
+		}
+		return x.transferNew(src, sp, final)
+	case ops.ConflictOverwrite:
+		if dk == remote.KindDir {
+			return fmt.Errorf("cannot overwrite the folder %s with a file", dst)
+		}
+		// Stage next to the destination and swap only once the copy is complete.
+		staged := x.target.sibling(dst, "bc-new")
+		if err := transferBetween(x.ctx, x.tr, src.at(sp), x.target, staged); err != nil {
+			_ = x.target.removeAll(context.Background(), staged)
+			return err
+		}
+		if err := replaceOn(x.ctx, x.target, staged, dst); err != nil {
+			_ = x.target.removeAll(context.Background(), staged)
+			return err
+		}
+		return x.finishMove(src, sp, dst)
+	default:
+		return fmt.Errorf("unknown conflict policy %q", p)
+	}
+}
+
+// transferNew copies src to dst, which does not exist yet; a failed copy is removed again.
+func (x *remoteXfer) transferNew(src side, sp, dst string) error {
+	if err := transferBetween(x.ctx, x.tr, src.at(sp), x.target, dst); err != nil {
+		_ = x.target.removeAll(context.Background(), dst)
+		return err
+	}
+	return x.finishMove(src, sp, dst)
+}
+
+// finishMove deletes a moved source once its copy is verified at dst.
+func (x *remoteXfer) finishMove(src side, sp, dst string) error {
+	if x.kind != ops.TaskMove {
+		return nil
+	}
+	if ok, err := x.target.exists(x.ctx, dst); err != nil || !ok {
+		return fmt.Errorf("move verification failed for %s -> %s", sp, dst)
+	}
+	if err := src.removeAll(x.ctx, sp); err != nil {
+		return fmt.Errorf("copied but could not remove source %s: %w", sp, err)
+	}
+	return nil
+}
+
+// merge places each child of the folder sp inside the existing folder dst. A move removes
+// the source folder afterwards unless skipped items were left in it.
+func (x *remoteXfer) merge(src side, sp, dst string, policy ops.ConflictPolicy) error {
+	names, err := src.children(x.ctx, sp)
+	if err != nil {
+		return err
+	}
+	for _, name := range names {
+		if err := x.place(src, src.joinAt(sp, name), x.target.joinAt(dst, name), policy, false); err != nil {
+			return err
+		}
+	}
+	if x.kind == ops.TaskMove {
+		if left, err := src.children(x.ctx, sp); err == nil && len(left) == 0 {
+			if err := src.removeAll(x.ctx, sp); err != nil {
+				return fmt.Errorf("remove moved folder %s: %w", sp, err)
+			}
+		}
 	}
 	return nil
 }
@@ -489,14 +629,12 @@ func transferBetween(ctx context.Context, tr remote.Transfer, src, target side, 
 	return errors.New("local-to-local transfer routed to remote executor")
 }
 
+// replaceOn swaps staged in for dst on s; dst is restored if the swap fails.
 func replaceOn(ctx context.Context, s side, staged, dst string) error {
 	if s.remote {
 		return s.fsys.replace(ctx, staged, dst)
 	}
-	if err := os.RemoveAll(dst); err != nil {
-		return err
-	}
-	return os.Rename(staged, dst)
+	return ops.ReplaceWith(staged, dst)
 }
 
 // scpTransfer copies src to the exact destination path dst (one side must be remote).

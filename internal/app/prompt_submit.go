@@ -471,27 +471,10 @@ func (m *model) submitConfirmPrompt() {
 			}
 		case "policy":
 			sel := m.prompts.Selected
-			switch choice {
-			case "Skip - Ignore incoming item when destination exists":
-				m.queuePolicy = ops.ConflictSkip
-				m.saveUserData()
-				m.status = uiText("st_applied_new_preferences_config", nil, "Applied new Preferences config")
-				m.openPolicyMenu(sel)
-				return
-			case "Overwrite - Replace destination with incoming item":
-				m.queuePolicy = ops.ConflictOverwrite
-				m.saveUserData()
-				m.status = uiText("st_applied_new_preferences_config", nil, "Applied new Preferences config")
-				m.openPolicyMenu(sel)
-				return
-			case "Keep Both - Keep destination and rename incoming item":
-				m.queuePolicy = ops.ConflictRename
-				m.saveUserData()
-				m.status = uiText("st_applied_new_preferences_config", nil, "Applied new Preferences config")
-				m.openPolicyMenu(sel)
-				return
-			case "Ask Me Anytime - Prompt every conflict (UI-level)":
-				m.queuePolicy = ops.ConflictAsk
+			policies := []ops.ConflictPolicy{ops.ConflictSkip, ops.ConflictOverwrite, ops.ConflictRename, ops.ConflictAsk}
+			switch {
+			case sel >= 0 && sel < len(policies):
+				m.queuePolicy = policies[sel]
 				m.saveUserData()
 				m.status = uiText("st_applied_new_preferences_config", nil, "Applied new Preferences config")
 				m.openPolicyMenu(sel)

@@ -1081,6 +1081,7 @@ Re-baselined 2026-10-04 after the platform upgrade and RFC feature pass.
 Data safety:
 * `..`, drive roots, and connection launchers are excluded from every file operation (select, copy, move, rename, delete).
 * Overwrite stages the new content next to the destination and swaps it in only after it is complete; overwriting a folder that contains the source is refused.
+* (2026-11) Existing folders are **merged**: the conflict policy applies per file, and files that exist only at the destination are kept (previously "Overwrite" replaced the whole folder). A move swaps a staged file in before deleting its source, and a failed swap puts the source back.
 * Copying a folder into itself is refused; Windows/macOS paths compare case-insensitively.
 * Rename never replaces an existing item and rejects separators/`..`; delete confirmation lists the items.
 * Case-insensitive replace uses offsets from the original text (lowercasing changed byte lengths and corrupted files); replace-all needs a second Ctrl+A.

@@ -306,8 +306,11 @@ Background execution:
 Conflict policy:
 - File-exists behavior is controlled under Preferences -> File Already Exist Policy.
 - Policy options include skip/overwrite/keep-both/ask.
-- "Ask Me Anytime" prompts per item: Skip, Overwrite, Keep both, Skip all, Overwrite all, Cancel.
-- Overwrite replaces the destination only after the new copy is complete.
+- Folders that already exist are merged: the policy applies to each file that exists in
+  both places, and files that exist only at the destination are always kept.
+- "Ask Me Anytime" asks per file: Skip, Overwrite, Keep both, Skip all, Overwrite all, Cancel.
+- Overwrite replaces a file only after the new copy is complete.
+- A move leaves skipped files in the source folder.
 
 Safety:
 - The ".." entry, drives, and connection launchers can never be selected, renamed, copied, or deleted.

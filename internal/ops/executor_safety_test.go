@@ -88,28 +88,21 @@ func TestExecuteTask_OverwriteKeepsOriginalOnFailure(t *testing.T) {
 	}
 }
 
-func TestExecuteTask_OverwriteDirectoryReplacesContent(t *testing.T) {
+func TestExecuteTask_OverwriteDirectoryMergesAndLeavesNoTemporaries(t *testing.T) {
 	root := t.TempDir()
 	src := filepath.Join(root, "src", "d")
 	dst := filepath.Join(root, "dst")
 	mustMkdir(t, src)
 	mustMkdir(t, filepath.Join(dst, "d"))
 	mustWrite(t, filepath.Join(src, "new.txt"), "n")
+	mustWrite(t, filepath.Join(src, "same.txt"), "new")
 	mustWrite(t, filepath.Join(dst, "d", "old.txt"), "o")
+	mustWrite(t, filepath.Join(dst, "d", "same.txt"), "old")
 
 	if err := ExecuteTask(Task{Type: TaskCopy, Sources: []string{src}, Target: dst, ConflictPolicy: ConflictOverwrite}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(dst, "d", "new.txt")); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(dst, "d", "old.txt")); !os.IsNotExist(err) {
-		t.Fatalf("old content should be replaced, err=%v", err)
-	}
-	entries, _ := os.ReadDir(dst)
-	if len(entries) != 1 {
-		t.Fatalf("temporary files left behind: %v", entries)
-	}
+	wantTree(t, dst, "d/", "d/new.txt=n", "d/old.txt=o", "d/same.txt=new")
 }
 
 func TestExecuteTask_CopySameFolderKeepBoth(t *testing.T) {

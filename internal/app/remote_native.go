@@ -6,6 +6,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -21,6 +22,7 @@ import (
 type remoteFS interface {
 	list(ctx context.Context, rp string) (dir string, entries []remote.Entry, err error)
 	exists(ctx context.Context, rp string) (bool, error)
+	kind(ctx context.Context, rp string) (remote.EntryKind, error)
 	readHead(ctx context.Context, rp string, n int64) ([]byte, error)
 	removeAll(ctx context.Context, rp string) error
 	rename(ctx context.Context, oldPath, newPath string) error
@@ -79,6 +81,9 @@ func (n nativeFS) list(ctx context.Context, rp string) (string, []remote.Entry, 
 	return n.c.List(ctx, rp)
 }
 func (n nativeFS) exists(_ context.Context, rp string) (bool, error) { return n.c.Exists(rp) }
+func (n nativeFS) kind(_ context.Context, rp string) (remote.EntryKind, error) {
+	return n.c.Kind(rp)
+}
 func (n nativeFS) readHead(_ context.Context, rp string, max int64) ([]byte, error) {
 	return n.c.ReadHead(rp, max)
 }
@@ -111,6 +116,20 @@ func (c cliFS) list(ctx context.Context, rp string) (string, []remote.Entry, err
 func (c cliFS) exists(ctx context.Context, rp string) (bool, error) {
 	return remoteExists(ctx, c.prof, rp)
 }
+func (c cliFS) kind(ctx context.Context, rp string) (remote.EntryKind, error) {
+	q := remoteShellPath(rp)
+	out, err := runSSH(ctx, c.prof, "if [ -L "+q+" ]; then echo f; elif [ -d "+q+" ]; then echo d; elif [ -e "+q+" ]; then echo f; else echo n; fi")
+	if err != nil {
+		return remote.KindNone, err
+	}
+	switch strings.TrimSpace(string(out)) {
+	case "d":
+		return remote.KindDir, nil
+	case "f":
+		return remote.KindFile, nil
+	}
+	return remote.KindNone, nil
+}
 func (c cliFS) readHead(ctx context.Context, rp string, n int64) ([]byte, error) {
 	return sshReadFileHead(c.prof, rp, int(n))
 }
@@ -138,9 +157,12 @@ func (c cliFS) upload(t remote.Transfer, local, rp string) error {
 func (c cliFS) download(t remote.Transfer, rp, local string) error {
 	return scpTransfer(transferCtx(t), endpoint{remote: true, prof: c.prof, path: rp}, endpoint{path: local})
 }
+
+// replace swaps staged in for dst; dst is moved aside first and restored if the swap fails.
 func (c cliFS) replace(ctx context.Context, staged, dst string) error {
 	q, s := remoteShellPath(dst), remoteShellPath(staged)
-	_, err := runSSH(ctx, c.prof, "rm -rf -- "+q+" && mv -- "+s+" "+q)
+	b := remoteShellPath(path.Join(path.Dir(dst), "."+path.Base(dst)+".bc-old-"+strconv.FormatInt(time.Now().UnixNano(), 36)))
+	_, err := runSSH(ctx, c.prof, "mv -- "+q+" "+b+" || exit 1; if mv -- "+s+" "+q+"; then rm -rf -- "+b+"; else mv -- "+b+" "+q+"; exit 1; fi")
 	return err
 }
 func (c cliFS) treeSize(string) int64    { return 0 }

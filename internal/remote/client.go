@@ -298,16 +298,51 @@ func (c *Client) Rename(oldPath, newPath string) error {
 	return c.sftp.Rename(oldPath, newPath)
 }
 
-// Replace moves staged over dst (used for safe overwrites).
+// Replace moves staged over dst (used for safe overwrites). A file is replaced in one
+// atomic step when the server supports POSIX renames; otherwise dst is moved aside first
+// and restored if the swap fails, so it is never lost.
 func (c *Client) Replace(staged, dst string) error {
 	staged, dst = c.Resolve(staged), c.Resolve(dst)
-	if err := c.sftp.PosixRename(staged, dst); err == nil {
-		return nil
+	if fi, err := c.sftp.Lstat(dst); err == nil && !fi.IsDir() {
+		if err := c.sftp.PosixRename(staged, dst); err == nil {
+			return nil
+		}
 	}
-	if err := c.sftp.RemoveAll(dst); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
+	backup := path.Join(path.Dir(dst), "."+path.Base(dst)+".bc-old-"+strconv.FormatInt(time.Now().UnixNano(), 36))
+	if err := c.sftp.Rename(dst, backup); err != nil {
+		return fmt.Errorf("prepare overwrite of %s: %w", dst, err)
 	}
-	return c.sftp.Rename(staged, dst)
+	if err := c.sftp.Rename(staged, dst); err != nil {
+		_ = c.sftp.Rename(backup, dst)
+		return fmt.Errorf("overwrite %s: %w", dst, err)
+	}
+	if err := c.sftp.RemoveAll(backup); err != nil {
+		return fmt.Errorf("remove previous %s: %w", dst, err)
+	}
+	return nil
+}
+
+// EntryKind classifies a path without following a final symlink.
+type EntryKind int
+
+const (
+	KindNone EntryKind = iota // does not exist
+	KindFile                  // a file, symlink, or other non-folder
+	KindDir
+)
+
+// Kind reports whether p is missing, a file, or a folder (a final symlink counts as a file).
+func (c *Client) Kind(p string) (EntryKind, error) {
+	fi, err := c.sftp.Lstat(c.Resolve(p))
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return KindNone, nil
+	case err != nil:
+		return KindNone, err
+	case fi.IsDir():
+		return KindDir, nil
+	}
+	return KindFile, nil
 }
 
 // Create makes an empty file (or a folder tree when dir is true); files are never truncated.
