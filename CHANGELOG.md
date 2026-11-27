@@ -106,10 +106,10 @@ Fixes and features from the [2026-11 audit](docs/AUDIT-2026-11.md).
 ### Engineering
 
 - Dependencies: Bubble Tea 2.2.0, Lip Gloss 2.1.1, ultraviolet 2026-11-25, x/ansi 0.12.0,
-  x/vt 0.1.0 (the Anthropic SDK stays at 1.78.0: 1.84 adds 2.3 MB of OpenTelemetry).
+  x/vt 0.1.0, Anthropic SDK 1.84.0 (it brings OpenTelemetry: +2.2 MB in the full build).
   New: chroma 2.27, glamour 2 (goldmark 1.8.7), x/image 0.48.
 - staticcheck is clean on Linux, macOS and Windows and runs in CI.
 - Build tags `noai` (no AI chat) and `norich` (no highlighting or rendered Markdown);
-  the lean build uses both: about 14 MB instead of 37 MB on windows/amd64.
+  the lean build uses both: about 14 MB instead of 39 MB on windows/amd64.
 - Fuzz tests for the hand-written parsers; release archives carry SBOMs and a keyless
   signature; GitHub Actions are pinned by SHA.

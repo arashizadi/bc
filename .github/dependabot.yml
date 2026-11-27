@@ -8,9 +8,6 @@ updates:
     groups:
       go-minor-and-patch:
         update-types: [minor, patch]
-    ignore:
-      # Held back on purpose: 1.84 adds OpenTelemetry (+2.3 MB) for nothing bc uses.
-      - dependency-name: github.com/anthropics/anthropic-sdk-go
   - package-ecosystem: github-actions
     directory: /
     schedule:

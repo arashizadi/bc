@@ -22,7 +22,7 @@ builds:
       - -s -w
   # Same program without AI chat (leaves the Anthropic SDK and the AWS/GCP SDKs it pulls
   # in out) and without syntax highlighting / rendered Markdown (chroma, glamour): about
-  # 14 MB instead of 37 MB on windows/amd64.
+  # 14 MB instead of 39 MB on windows/amd64.
   - id: bc-lean
     main: ./cmd/bc
     binary: bc
