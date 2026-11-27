@@ -1,0 +1,117 @@
+package app
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/arash/bc/internal/prompt"
+	"github.com/arash/bc/internal/trash"
+)
+
+// fakeTrash records MoveAll calls and removes the items, like a real trash would.
+func fakeTrash(t *testing.T, unrecyclable ...string) *[][]string {
+	t.Helper()
+	var calls [][]string
+	prevCheck, prevMove := trashCheck, trashMoveAll
+	t.Cleanup(func() { trashCheck, trashMoveAll = prevCheck, prevMove })
+	trashCheck = func(paths []string) []trash.Problem {
+		var out []trash.Problem
+		for _, p := range paths {
+			if slices.Contains(unrecyclable, filepath.Base(p)) {
+				out = append(out, trash.Problem{Path: p, Reason: "network drive (no Recycle Bin)"})
+			}
+		}
+		return out
+	}
+	trashMoveAll = func(paths []string) error {
+		calls = append(calls, append([]string(nil), paths...))
+		for _, p := range paths {
+			if err := os.RemoveAll(p); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	return &calls
+}
+
+func selectAll(m *model, names ...string) {
+	p := m.active()
+	for _, e := range p.Entries {
+		if slices.Contains(names, e.Name) {
+			p.LocalSelection[e.Path] = struct{}{}
+		}
+	}
+}
+
+func trashDialog(t *testing.T, names []string, unrecyclable []string, choice int) (dir string, calls [][]string, m model) {
+	t.Helper()
+	dir = t.TempDir()
+	for _, n := range names {
+		writeFile(t, filepath.Join(dir, n), n)
+	}
+	c := fakeTrash(t, unrecyclable...)
+	m = newTestModel(t, dir, t.TempDir())
+	selectAll(&m, names...)
+	m.requestDelete(false)
+	m.confirmTrash()
+	if len(unrecyclable) > 0 {
+		if m.prompts.Kind != prompt.KindTrashFallback {
+			t.Fatalf("expected the can't-trash dialog, got %q", m.prompts.Kind)
+		}
+		if !strings.Contains(m.prompts.Title, "network drive") {
+			t.Fatalf("dialog should give the reason: %q", m.prompts.Title)
+		}
+		m.submitTrashFallback(choice)
+	}
+	return dir, *c, m
+}
+
+func TestTrash_AllRecyclableGoInOneCall(t *testing.T) {
+	dir, calls, m := trashDialog(t, []string{"a.txt", "b.txt", "c.txt"}, nil, 0)
+	if len(calls) != 1 || len(calls[0]) != 3 {
+		t.Fatalf("want one batched trash call with 3 items, got %v", calls)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Fatalf("items left: %v (%s)", entries, m.status)
+	}
+}
+
+func TestTrash_UnrecyclableKeptWhenChosen(t *testing.T) {
+	dir, calls, m := trashDialog(t, []string{"a.txt", "net.txt"}, []string{"net.txt"}, 1)
+	if len(calls) != 1 || len(calls[0]) != 1 || filepath.Base(calls[0][0]) != "a.txt" {
+		t.Fatalf("only the recyclable item should be trashed: %v", calls)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "net.txt")); err != nil {
+		t.Fatalf("the unrecyclable item must be kept: %v", err)
+	}
+	if !strings.Contains(m.status, "kept 1") {
+		t.Fatalf("status should mention the kept item: %q", m.status)
+	}
+}
+
+func TestTrash_UnrecyclableDeletedPermanentlyWhenChosen(t *testing.T) {
+	dir, calls, _ := trashDialog(t, []string{"a.txt", "net.txt"}, []string{"net.txt"}, 2)
+	if len(calls) != 1 || len(calls[0]) != 1 {
+		t.Fatalf("trash calls: %v", calls)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Fatalf("both items should be gone: %v", entries)
+	}
+}
+
+func TestTrash_CancelLeavesEverything(t *testing.T) {
+	dir, calls, m := trashDialog(t, []string{"a.txt", "net.txt"}, []string{"net.txt"}, 0)
+	if len(calls) != 0 {
+		t.Fatalf("nothing should be trashed: %v", calls)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 2 {
+		t.Fatalf("items changed: %v", entries)
+	}
+	if m.deletePending {
+		t.Fatal("delete should be reset after cancel")
+	}
+}

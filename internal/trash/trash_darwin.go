@@ -10,8 +10,20 @@ import (
 	"time"
 )
 
-// moveToTrash renames abs into ~/.Trash, choosing a unique name like Finder does.
-func moveToTrash(abs string) error {
+// unrecyclable explains why abs cannot be moved into ~/.Trash, or returns "".
+func unrecyclable(abs string) string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "no home folder: " + err.Error()
+	}
+	if !sameDevice(filepath.Dir(abs), filepath.Join(home, ".Trash")) {
+		return "on a different drive than the Trash"
+	}
+	return ""
+}
+
+// moveOne renames abs into ~/.Trash, choosing a unique name like Finder does.
+func moveOne(abs string) error {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return err

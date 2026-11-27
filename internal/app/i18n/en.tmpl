@@ -88,7 +88,7 @@ Use: shadow=on | shadow=off | shadow=toggle{{end}}
 {{define "m_status_refreshed_at"}}Refreshed {{.Time}}{{end}}
 {{define "m_status_sort"}}Sort: {{.Sort}}{{end}}
 {{define "m_status_queued"}}Queued {{.Type}} {{.Count}} item(s) policy:{{.Policy}}{{end}}
-{{define "m_status_deleted_count"}}Deleted {{.Count}} item(s){{end}}
+{{define "m_status_deleted_count"}}Deleted {{.Count}} item(s){{if .Kept}}; kept {{.Kept}} that could not be trashed{{end}}{{end}}
 {{define "m_status_quick_finder_matched"}}Quick finder matched {{.Count}}{{end}}
 {{define "m_status_search_matched_partial"}}Search matched {{.Count}} (partial){{end}}
 {{define "m_status_search_matched"}}Search matched {{.Count}}{{end}}
@@ -317,6 +317,9 @@ Safety:
 - The ".." entry, drives, and connection launchers can never be selected, renamed, copied, or deleted.
 - Rename never replaces an existing item and rejects names containing path separators.
 - Delete confirmation lists the items that will be removed.
+- Move to Trash first checks that each item can be recovered; items on network or
+  removable drives, or too large for the Recycle Bin, are listed with a choice to keep them
+  or delete them permanently. All items go to the trash in one operation.
 
 Exit safety:
 - Fast exit warns when operations are pending.
@@ -888,3 +891,6 @@ namespaces → deployments → pods; Enter on a pod shows kubectl describe.{{end
 {{define "wm_k_remove_column"}}remove column{{end}}
 {{define "wm_templates_summary"}}{{.Name}} · {{.Count}} templates{{end}}
 {{define "wm_panes_summary"}}{{.Count}} panes{{end}}
+{{define "m_title_trash_unavailable"}}{{.Count}} of {{.Total}} item(s) can't be moved to the trash and would be deleted permanently{{end}}
+{{define "m_opt_trash_skip_unrecyclable"}}Trash the others, keep these{{end}}
+{{define "m_opt_trash_delete_unrecyclable"}}Trash the others, delete these permanently{{end}}

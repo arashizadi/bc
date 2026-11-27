@@ -314,39 +314,164 @@ func deleteSummary(paths []string, limit int) string {
 	return strings.Join(lines, "\n")
 }
 
+// confirmTrash checks that every item can go to the trash before trashing anything. Items
+// the platform would delete permanently (network drives, removable drives, a disabled or
+// too-small Recycle Bin) are listed in a second dialog instead of being destroyed silently.
+func (m *model) confirmTrash() {
+	m.deleteToTrash = true
+	items, err := m.deleteItems()
+	if err != nil {
+		m.status = uiText("m_status_delete_failed", map[string]any{"Error": err.Error(), "Count": 0}, "Delete failed: "+err.Error())
+		m.resetDelete()
+		return
+	}
+	problems := trashCheck(items)
+	if len(problems) == 0 {
+		m.confirmDelete()
+		return
+	}
+	m.trashProblems = problems
+	lines := make([]string, 0, 9)
+	for i, pr := range problems {
+		if i == 8 {
+			lines = append(lines, uiText("m_delete_more", map[string]any{"Count": len(problems) - 8}, fmt.Sprintf("... and %d more", len(problems)-8)))
+			break
+		}
+		lines = append(lines, "  "+pr.Path+"  ("+pr.Reason+")")
+	}
+	title := uiText("m_title_trash_unavailable", map[string]any{"Count": len(problems), "Total": len(items)},
+		"These items can't be moved to the trash") + "\n\n" + strings.Join(lines, "\n")
+	opts := []string{
+		uiText("m_opt_cancel", nil, "Cancel"),
+		uiText("m_opt_trash_skip_unrecyclable", nil, "Trash the others, keep these"),
+		uiText("m_opt_trash_delete_unrecyclable", nil, "Trash the others, delete these permanently"),
+	}
+	m.openConfirm(prompt.KindTrashFallback, title, opts, 0)
+}
+
+// submitTrashFallback applies the choice made for items that cannot be trashed.
+func (m *model) submitTrashFallback(choice int) {
+	problems := m.trashProblems
+	m.trashProblems = nil
+	m.prompts.Close()
+	if choice != 1 && choice != 2 {
+		m.cancelDelete()
+		return
+	}
+	bad := make(map[string]bool, len(problems))
+	for _, pr := range problems {
+		bad[pr.Path] = true
+	}
+	if choice == 2 {
+		m.deleteForce = bad
+	} else {
+		m.deleteSkip = bad
+	}
+	m.confirmDelete()
+}
+
+// deleteItems lists what a delete acts on: the chosen paths, or for "files only" the
+// files directly inside each chosen folder.
+func (m *model) deleteItems() ([]string, error) {
+	if !m.deleteFilesOnly {
+		return m.deletePaths, nil
+	}
+	var out []string
+	for _, p := range m.deletePaths {
+		if strings.HasPrefix(p, "ssh://") {
+			out = append(out, p)
+			continue
+		}
+		if err := ops.ValidateSource(p); err != nil {
+			return nil, err
+		}
+		info, err := os.Stat(p)
+		if err != nil {
+			return nil, err
+		}
+		if !info.IsDir() {
+			out = append(out, p)
+			continue
+		}
+		entries, err := os.ReadDir(p)
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range entries {
+			if !e.IsDir() {
+				out = append(out, filepath.Join(p, e.Name()))
+			}
+		}
+	}
+	return out, nil
+}
+
 func (m *model) confirmDelete() {
 	if !m.deletePending {
 		return
 	}
 	paths := m.deletePaths
-	deleted := 0
-	for _, p := range paths {
-		var err error
-		switch {
-		case strings.HasPrefix(p, "ssh://"):
-			err = m.deleteRemotePath(p)
-		case m.deleteFilesOnly:
-			err = deleteDirectFilesOnly(p, m.deleteToTrash)
-		case m.deleteToTrash:
-			err = trash.Move(p)
-		default:
-			err = ops.DeletePath(p)
-		}
-		if err != nil {
-			m.status = uiText("m_status_delete_failed", map[string]any{"Error": err.Error(), "Count": deleted}, "Delete failed: "+err.Error())
-			m.record(journal.Entry{Kind: m.deleteKind(), Status: journal.StatusFailed, Error: err.Error(), Done: deleted, Total: len(paths), Paths: paths})
-			m.resetDelete()
-			m.refreshAll()
-			return
-		}
+	items, err := m.deleteItems()
+	fail := func(err error, done int) {
+		m.status = uiText("m_status_delete_failed", map[string]any{"Error": err.Error(), "Count": done}, "Delete failed: "+err.Error())
+		m.record(journal.Entry{Kind: m.deleteKind(), Status: journal.StatusFailed, Error: err.Error(), Done: done, Total: len(items), Paths: paths})
+		m.resetDelete()
+		m.refreshAll()
+	}
+	if err != nil {
+		fail(err, 0)
+		return
+	}
+	deleted, kept := 0, 0
+	forget := func(p string) {
 		deleted++
 		delete(m.active().LocalSelection, p)
 		delete(m.globalSelection, p)
 	}
-	m.record(journal.Entry{Kind: m.deleteKind(), Status: journal.StatusOK, Done: deleted, Total: len(paths), Paths: paths})
+	// Everything bound for the trash goes in one call (one shell operation on Windows).
+	var toTrash []string
+	for _, p := range items {
+		switch {
+		case m.deleteSkip[p]:
+			kept++
+			continue
+		case strings.HasPrefix(p, "ssh://"):
+			err = m.deleteRemotePath(p)
+		case m.deleteToTrash && !m.deleteForce[p]:
+			toTrash = append(toTrash, p)
+			continue
+		default:
+			err = ops.DeletePath(p)
+		}
+		if err != nil {
+			fail(err, deleted)
+			return
+		}
+		forget(p)
+	}
+	if len(toTrash) > 0 {
+		err := trashMoveAll(toTrash)
+		failed := map[string]bool{}
+		if be, ok := errors.AsType[*trash.BatchError](err); ok {
+			for _, f := range be.Failed {
+				failed[f] = true
+			}
+		}
+		for _, p := range toTrash {
+			abs, _ := filepath.Abs(p)
+			if err == nil || (!failed[p] && !failed[abs]) {
+				forget(p)
+			}
+		}
+		if err != nil {
+			fail(err, deleted)
+			return
+		}
+	}
+	m.record(journal.Entry{Kind: m.deleteKind(), Status: journal.StatusOK, Done: deleted, Total: len(items), Paths: paths})
 	m.resetDelete()
 	m.refreshAll()
-	m.status = uiText("m_status_deleted_count", map[string]any{"Count": deleted}, "Deleted")
+	m.status = uiText("m_status_deleted_count", map[string]any{"Count": deleted, "Kept": kept}, "Deleted")
 }
 
 func (m *model) resetDelete() {
@@ -354,6 +479,9 @@ func (m *model) resetDelete() {
 	m.deleteFilesOnly = false
 	m.deleteToTrash = false
 	m.deletePaths = nil
+	m.deleteForce = nil
+	m.deleteSkip = nil
+	m.trashProblems = nil
 }
 
 func (m *model) deleteKind() string {
@@ -400,40 +528,6 @@ func (m *model) deleteDryRun(paths []string, filesOnly bool) string {
 		})
 	}
 	return uiText("m_delete_dry_run", map[string]any{"Files": files, "Dirs": dirs, "Size": humanSize(size), "Partial": partial}, "")
-}
-
-func deleteDirectFilesOnly(path string, toTrash bool) error {
-	if err := ops.ValidateSource(path); err != nil {
-		return err
-	}
-	info, err := os.Stat(path)
-	if err != nil {
-		return err
-	}
-	if !info.IsDir() {
-		if toTrash {
-			return trash.Move(path)
-		}
-		return os.Remove(path)
-	}
-	entries, err := os.ReadDir(path)
-	if err != nil {
-		return err
-	}
-	for _, e := range entries {
-		if e.IsDir() {
-			continue
-		}
-		f := filepath.Join(path, e.Name())
-		if toTrash {
-			if err := trash.Move(f); err != nil {
-				return err
-			}
-		} else if err := os.Remove(f); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 func (m *model) cancelDelete() {
@@ -569,3 +663,9 @@ func (m *model) createInPane(name string, dir bool) error {
 	}
 	return ops.CreateIn(p.Path, name, dir)
 }
+
+// Trash hooks, replaced in tests so they never touch the real Recycle Bin.
+var (
+	trashCheck   = trash.Check
+	trashMoveAll = trash.MoveAll
+)

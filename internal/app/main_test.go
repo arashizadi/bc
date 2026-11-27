@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/arash/bc/internal/monitor"
+	"github.com/arash/bc/internal/trash"
 )
 
 // TestMain isolates the test binary from the real user configuration: anything that
@@ -22,6 +23,17 @@ func TestMain(m *testing.M) {
 	// Opening the monitor must not start a real nvidia-smi in tests (GPU tests opt in).
 	startGPUStreamFunc = func(string, time.Duration) (*monitor.GPUStream, error) {
 		return nil, errors.New("GPU stream disabled in tests")
+	}
+	// Nothing in the tests may reach the real Recycle Bin: deletes "to the trash" remove
+	// the items instead (trash_flow_test.go installs recording fakes per test).
+	trashCheck = func([]string) []trash.Problem { return nil }
+	trashMoveAll = func(paths []string) error {
+		for _, p := range paths {
+			if err := os.RemoveAll(p); err != nil {
+				return err
+			}
+		}
+		return nil
 	}
 	code := m.Run()
 	os.RemoveAll(dir)

@@ -410,13 +410,14 @@ func (m *model) submitConfirmPrompt() {
 	case prompt.KindDelete:
 		switch choice {
 		case uiText("m_opt_move_to_trash", nil, "Move to Trash"):
-			m.deleteToTrash = true
-			m.confirmDelete()
+			m.confirmTrash()
 		case uiText("m_opt_delete_permanently", nil, "Delete permanently"):
 			m.confirmDelete()
 		default:
 			m.cancelDelete()
 		}
+	case prompt.KindTrashFallback:
+		m.submitTrashFallback(m.prompts.Selected)
 	case prompt.KindExit:
 		if choice == "Yes" && m.job != nil {
 			// Cancel first so the worker removes partial files; quit once it reports back.

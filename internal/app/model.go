@@ -20,6 +20,7 @@ import (
 	"github.com/arash/bc/internal/session"
 	"github.com/arash/bc/internal/tabs"
 	"github.com/arash/bc/internal/termpane"
+	"github.com/arash/bc/internal/trash"
 	"github.com/arash/bc/internal/userdata"
 )
 
@@ -57,41 +58,46 @@ const (
 func (p *pane) isInfo() bool { return p.Mode == paneModeInfo }
 
 type model struct {
-	cfg                config.Config
-	panes              []pane
-	activePane         int
-	prevPane           int // previously focused navigator: the copy/move target
-	paneStart          int // first visible pane in the accordion layout
-	panesPerScreen     int // accordion: minimum panes shown side by side
-	infoCache          infoView
-	infoScroll         int
-	kubeItems          map[string]kubeItem // details of listed kube objects, by pane path
-	wmSel              int                 // pane selected in the pane manager
-	wmSection          int                 // focused pane manager section (wmSec*)
-	wmLayoutSel        int                 // layout chip selected in the pane manager
-	wmTplSel           int                 // grid template selected in the pane manager
-	wmCol              int                 // grid column selected in the editor
-	wmPending          int                 // pane or template awaiting a confirmation
-	grid               config.GridLayout   // the grid used by the grid layout
-	rc                 *renderCache        // shared render caches (see fastui.go)
-	listMemo           map[string]listing  // directory reads shared within one refreshAll
-	reuseFrame         bool                // the last message changed nothing visible
-	width              int
-	height             int
-	sortModes          []fs.SortMode
-	sortIndex          int
-	status             string
-	globalSelection    map[string]struct{}
-	queue              ops.Queue
-	shiftQueue         ops.Queue
-	opHistory          []string
-	deletePending      bool
-	deleteFilesOnly    bool
-	deletePaths        []string
-	exportGlobal       bool
-	exportFormat       string
-	deleteToTrash      bool
-	deleteCanTrash     bool
+	cfg             config.Config
+	panes           []pane
+	activePane      int
+	prevPane        int // previously focused navigator: the copy/move target
+	paneStart       int // first visible pane in the accordion layout
+	panesPerScreen  int // accordion: minimum panes shown side by side
+	infoCache       infoView
+	infoScroll      int
+	kubeItems       map[string]kubeItem // details of listed kube objects, by pane path
+	wmSel           int                 // pane selected in the pane manager
+	wmSection       int                 // focused pane manager section (wmSec*)
+	wmLayoutSel     int                 // layout chip selected in the pane manager
+	wmTplSel        int                 // grid template selected in the pane manager
+	wmCol           int                 // grid column selected in the editor
+	wmPending       int                 // pane or template awaiting a confirmation
+	grid            config.GridLayout   // the grid used by the grid layout
+	rc              *renderCache        // shared render caches (see fastui.go)
+	listMemo        map[string]listing  // directory reads shared within one refreshAll
+	reuseFrame      bool                // the last message changed nothing visible
+	width           int
+	height          int
+	sortModes       []fs.SortMode
+	sortIndex       int
+	status          string
+	globalSelection map[string]struct{}
+	queue           ops.Queue
+	shiftQueue      ops.Queue
+	opHistory       []string
+	deletePending   bool
+	deleteFilesOnly bool
+	deletePaths     []string
+	exportGlobal    bool
+	exportFormat    string
+	deleteToTrash   bool
+	deleteCanTrash  bool
+	// deleteForce lists items the user chose to delete permanently because they cannot
+	// go to the trash; deleteSkip lists those left in place instead.
+	deleteForce        map[string]bool
+	deleteSkip         map[string]bool
+	trashProblems      []trash.Problem
 	prompts            prompt.Manager
 	navTabs            tabs.Manager
 	utilityVisible     bool

@@ -25,9 +25,21 @@ func trashDir() (string, error) {
 	return filepath.Join(data, "Trash"), nil
 }
 
-// moveToTrash writes the .trashinfo record first (as the spec requires), then renames
+// unrecyclable explains why abs cannot be moved into the home trash, or returns "".
+func unrecyclable(abs string) string {
+	dir, err := trashDir()
+	if err != nil {
+		return "no trash folder: " + err.Error()
+	}
+	if !sameDevice(filepath.Dir(abs), dir) {
+		return "on a different drive than the trash"
+	}
+	return ""
+}
+
+// moveOne writes the .trashinfo record first (as the spec requires), then renames
 // the item into Trash/files. Items on another file system are reported as unavailable.
-func moveToTrash(abs string) error {
+func moveOne(abs string) error {
 	dir, err := trashDir()
 	if err != nil {
 		return err
