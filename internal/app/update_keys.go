@@ -804,6 +804,8 @@ func (m *model) handleAction(msg tea.KeyPressMsg, action KeyAction) (tea.Cmd, bo
 		return nil, true
 	case ActionFolderSize:
 		return m.calcFolderSizes(), true
+	case ActionChecksum:
+		return m.checksumCmd(), true
 	case ActionPrintItem:
 		m.openExportMenu(false)
 	case ActionPrintGlobal:

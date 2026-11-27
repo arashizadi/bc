@@ -123,3 +123,22 @@ func TestDelete_RefusesRoots(t *testing.T) {
 		t.Fatal("deleting a root must be refused")
 	}
 }
+
+func TestVerifyCopies_ComparesEveryFile(t *testing.T) {
+	root := t.TempDir()
+	src := filepath.Join(root, "src", "d")
+	mustMkdir(t, filepath.Join(src, "sub"))
+	mustWrite(t, filepath.Join(src, "a.bin"), "aaaa")
+	mustWrite(t, filepath.Join(src, "sub", "b.bin"), "bbbb")
+	dst := filepath.Join(root, "dst")
+	mustMkdir(t, dst)
+	if err := ExecuteTaskWithControl(Task{Type: TaskCopy, Sources: []string{src}, Target: dst}, Control{Verify: true}); err != nil {
+		t.Fatal(err)
+	}
+	r := newRunner(Control{})
+	mustWrite(t, filepath.Join(root, "x"), "one")
+	mustWrite(t, filepath.Join(root, "y"), "two")
+	if err := r.verifyCopy(filepath.Join(root, "x"), filepath.Join(root, "y")); err == nil {
+		t.Fatal("different contents must fail verification")
+	}
+}

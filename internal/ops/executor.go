@@ -38,6 +38,8 @@ type Control struct {
 	// Done is called after each of the task's own sources has been placed or skipped, so a
 	// failed task can be retried for the sources that did not finish.
 	Done func(src string)
+	// Verify re-reads every copied file and compares SHA-256 hashes of source and copy.
+	Verify bool
 }
 
 type runner struct {
@@ -329,7 +331,16 @@ func (r *runner) copyPath(src, dst string) error {
 	if info.IsDir() {
 		return r.copyDir(src, dst, info)
 	}
-	return r.copyFile(src, dst, info)
+	if err := r.copyFile(src, dst, info); err != nil {
+		return err
+	}
+	if r.ctl.Verify {
+		if err := r.verifyCopy(src, dst); err != nil {
+			_ = os.Remove(dst)
+			return err
+		}
+	}
+	return nil
 }
 
 func (r *runner) copySymlink(src, dst string) error {

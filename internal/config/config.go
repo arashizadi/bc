@@ -39,6 +39,8 @@ type Config struct {
 	ReducedMotion bool          `yaml:"reduced_motion,omitempty"`
 	Monitors      MonitorConfig `yaml:"monitors,omitempty"`
 	AI            AIConfig      `yaml:"ai,omitempty"`
+	// VerifyCopies re-reads each copied file and compares it with its source (slower).
+	VerifyCopies bool `yaml:"verify_copies,omitempty"`
 	// ProtectedPaths are extra folders that need their name typed before they are deleted
 	// and are never moved or renamed (system folders and the home folder always are).
 	ProtectedPaths []string `yaml:"protected_paths,omitempty"`

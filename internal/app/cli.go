@@ -65,6 +65,9 @@ ai:
   # model: claude-opus-5-5
   # share_folder: false    # don't send the active folder's path (Ctrl+F in the chat toggles it)
 
+# Re-read every copied file and compare it with its source (slower, catches bad media).
+# verify_copies: false
+
 # Tell the terminal bc's folder (OSC 7) so new tabs and splits open there.
 # report_cwd: true
 

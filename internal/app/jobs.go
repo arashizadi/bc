@@ -146,7 +146,7 @@ func (m *model) startJob(source string, tasks []ops.Task) {
 	m.job = job
 	// The worker resolves ssh endpoints from a snapshot so it never reads live UI state.
 	worker := &model{
-		cfg:        config.Config{Connections: append([]remote.Profile(nil), m.cfg.Connections...)},
+		cfg:        config.Config{Connections: append([]remote.Profile(nil), m.cfg.Connections...), VerifyCopies: m.cfg.VerifyCopies},
 		remotePool: m.remotePool, // the pool is safe for concurrent use
 		authEvents: m.authEvents, // worker connections may prompt through the UI
 	}
@@ -164,6 +164,7 @@ func (w *model) runJob(ctx context.Context, job *opJob) {
 		idx := i
 		var finished []string
 		ctl := ops.Control{
+			Verify: w.cfg.VerifyCopies,
 			Done: func(src string) {
 				finished = append(finished, src)
 				all = append(all, src)
