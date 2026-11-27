@@ -172,3 +172,24 @@ func TestRemoteMerge_AskPerFileAndOverwriteFile(t *testing.T) {
 		t.Fatalf("remote: %q", got)
 	}
 }
+
+func TestRemote_CreateRunsInBackground(t *testing.T) {
+	m, prof, c := remoteFixture(t)
+	putRemote(t, c, "/w/keep.txt", "k")
+	m.panes[m.activePane].Path = buildSSHPanePath(connectionKey(prof), "/w")
+	cmd, err := m.createInPane("new.txt", false)
+	if err != nil || cmd == nil {
+		t.Fatalf("remote create should return a background command: %v", err)
+	}
+	msg, ok := cmd().(remoteDoneMsg)
+	if !ok || msg.Err != nil || msg.Op != "create" {
+		t.Fatalf("msg = %#v", msg)
+	}
+	if ok, _ := c.Exists(context.Background(), "/w/new.txt"); !ok {
+		t.Fatal("file was not created")
+	}
+	m.handleRemoteDone(msg)
+	if !strings.Contains(m.status, "Created new.txt") {
+		t.Fatalf("status = %q", m.status)
+	}
+}

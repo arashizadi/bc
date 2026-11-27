@@ -111,12 +111,21 @@ func TestRemote_NativeBrowseCopyRenameDelete(t *testing.T) {
 	cursorTo(t, &m, "hello.txt")
 
 	// Rename and preview on the remote side use the pooled connection (no prompts).
+	// Both run in the background and report back through a message.
 	m.beginRename()
 	m.prompts.Input = "renamed.txt"
+	m.pendingCmds = nil
 	m.submitPrompt()
+	if len(m.pendingCmds) != 1 || !strings.Contains(m.status, "Renaming") {
+		t.Fatalf("remote rename should run in the background: %q", m.status)
+	}
+	drive(t, &m, m.pendingCmds[0], answer)
+	if !strings.Contains(m.status, "Renamed to renamed.txt") {
+		t.Fatalf("rename result: %q", m.status)
+	}
 	drive(t, &m, relist(&m), answer)
 	cursorTo(t, &m, "renamed.txt")
-	m.openRemoteFilePreview(m.panes[1].Entries[m.panes[1].Cursor].Path)
+	drive(t, &m, m.openRemoteFilePreview(m.panes[1].Entries[m.panes[1].Cursor].Path), answer)
 	if !strings.Contains(strings.Join(m.previewLines, "\n"), "hi there") {
 		t.Fatalf("remote preview: %v", m.previewLines)
 	}

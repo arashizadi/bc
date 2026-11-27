@@ -63,16 +63,28 @@ func openRemoteFS(ctx context.Context, pool *remote.Pool, c remote.Profile, ask 
 	return nativeFS{c: client}, nil
 }
 
-// syncRemoteFS opens a backend from the UI goroutine: no prompts, short timeout. The async
-// listing that displayed the pane has normally established the pooled connection already.
-func (m *model) syncRemoteFS(c remote.Profile) (remoteFS, context.Context, context.CancelFunc, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), sshQuickTimeout)
-	fsys, err := openRemoteFS(ctx, m.remotePool, c, nil)
-	if err != nil {
-		cancel()
-		return nil, nil, nil, err
+// remoteDoneMsg reports a background remote operation (rename, create) that finished.
+type remoteDoneMsg struct {
+	Op   string // "rename" or "create"
+	Name string
+	Err  error
+}
+
+// remoteCmd runs fn against c in the background. Connecting may prompt through the UI (and
+// waits for the answer); the operation itself is bounded by sshQuickTimeout.
+func (m *model) remoteCmd(c remote.Profile, fn func(ctx context.Context, fsys remoteFS) error) func() error {
+	pool, ask := m.remotePool, m.prompter()
+	return func() error {
+		dialCtx, cancelDial := context.WithTimeout(context.Background(), 3*time.Minute)
+		defer cancelDial()
+		fsys, err := openRemoteFS(dialCtx, pool, c, ask)
+		if err != nil {
+			return err
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), sshQuickTimeout)
+		defer cancel()
+		return fn(ctx, fsys)
 	}
-	return fsys, ctx, cancel, nil
 }
 
 type nativeFS struct{ c *remote.Client }

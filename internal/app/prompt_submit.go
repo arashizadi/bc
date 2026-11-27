@@ -42,9 +42,13 @@ func (m *model) submitPrompt() {
 		}
 		dir := strings.HasSuffix(input, "/") || strings.HasSuffix(input, "\\")
 		name := strings.TrimRight(input, "/\\")
-		if err := m.createInPane(name, dir); err != nil {
+		switch cmd, err := m.createInPane(name, dir); {
+		case err != nil:
 			m.status = uiText("st_create_failed", map[string]any{"Value": err.Error()}, "Create failed: "+err.Error())
-		} else {
+		case cmd != nil:
+			m.status = uiText("st_creating", map[string]any{"Value": name}, "Creating "+name+"...")
+			m.pendingCmds = append(m.pendingCmds, cmd)
+		default:
 			m.status = uiText("st_created", map[string]any{"Value": name}, "Created "+name)
 			m.refreshAll()
 		}
@@ -54,9 +58,13 @@ func (m *model) submitPrompt() {
 			m.status = uiText("st_rename_canceled", nil, "Rename canceled")
 			break
 		}
-		if err := m.renameEntry(e, input); err != nil {
+		switch cmd, err := m.renameEntry(e, input); {
+		case err != nil:
 			m.status = uiText("st_rename_failed", map[string]any{"Value": err.Error()}, "Rename failed: "+err.Error())
-		} else {
+		case cmd != nil:
+			m.status = uiText("st_renaming", map[string]any{"Value": input}, "Renaming to "+input+"...")
+			m.pendingCmds = append(m.pendingCmds, cmd)
+		default:
 			m.status = uiText("st_renamed_to", map[string]any{"Value": input}, "Renamed to "+input)
 			m.refreshAll()
 		}

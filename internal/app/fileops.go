@@ -1,6 +1,7 @@
 package app
 
 import (
+	tea "charm.land/bubbletea/v2"
 	"context"
 	"errors"
 	"fmt"
@@ -153,24 +154,23 @@ func validateNewName(name string) error {
 	return nil
 }
 
-// renameEntry renames e within its own folder without replacing an existing item.
-func (m *model) renameEntry(e fs.Entry, newName string) error {
+// renameEntry renames e within its own folder without replacing an existing item. A remote
+// rename runs in the background: the returned command reports a remoteDoneMsg.
+func (m *model) renameEntry(e fs.Entry, newName string) (tea.Cmd, error) {
 	if err := validateNewName(newName); err != nil {
-		return err
+		return nil, err
 	}
 	if strings.HasPrefix(e.Path, "ssh://") {
 		c, rp, ok := m.resolveSSHPanePath(e.Path)
 		if !ok {
-			return fmt.Errorf("invalid ssh path: %s", e.Path)
+			return nil, fmt.Errorf("invalid ssh path: %s", e.Path)
 		}
-		fsys, ctx, cancel, err := m.syncRemoteFS(c)
-		if err != nil {
-			return err
-		}
-		defer cancel()
-		return fsys.rename(ctx, rp, path.Join(path.Dir(rp), newName))
+		run := m.remoteCmd(c, func(ctx context.Context, fsys remoteFS) error {
+			return fsys.rename(ctx, rp, path.Join(path.Dir(rp), newName))
+		})
+		return func() tea.Msg { return remoteDoneMsg{Op: "rename", Name: newName, Err: run()} }, nil
 	}
-	return ops.RenameIn(filepath.Dir(e.Path), filepath.Base(e.Path), newName)
+	return nil, ops.RenameIn(filepath.Dir(e.Path), filepath.Base(e.Path), newName)
 }
 
 func (m *model) selectedOrCursorPaths() []string {
@@ -689,25 +689,41 @@ func exportDir() string {
 	return filepath.Join(os.TempDir(), "bc-exports")
 }
 
-// createInPane creates name (a file, or a folder when dir is true) in the active pane.
-func (m *model) createInPane(name string, dir bool) error {
+// createInPane creates name (a file, or a folder when dir is true) in the active pane. On a
+// remote pane it runs in the background: the returned command reports a remoteDoneMsg.
+func (m *model) createInPane(name string, dir bool) (tea.Cmd, error) {
 	p := m.active()
 	switch {
 	case p.Path == myComputerPath || strings.HasPrefix(p.Path, "remote://"):
-		return errors.New(uiText("m_err_create_here", nil, "Cannot create items here"))
+		return nil, errors.New(uiText("m_err_create_here", nil, "Cannot create items here"))
 	case strings.HasPrefix(p.Path, "ssh://"):
 		c, rp, ok := m.resolveSSHPanePath(p.Path)
 		if !ok {
-			return fmt.Errorf("invalid ssh path: %s", p.Path)
+			return nil, fmt.Errorf("invalid ssh path: %s", p.Path)
 		}
-		fsys, ctx, cancel, err := m.syncRemoteFS(c)
-		if err != nil {
-			return err
-		}
-		defer cancel()
-		return fsys.create(ctx, path.Join(fsys.resolve(rp), filepath.ToSlash(name)), dir)
+		run := m.remoteCmd(c, func(ctx context.Context, fsys remoteFS) error {
+			return fsys.create(ctx, path.Join(fsys.resolve(rp), filepath.ToSlash(name)), dir)
+		})
+		return func() tea.Msg { return remoteDoneMsg{Op: "create", Name: name, Err: run()} }, nil
 	}
-	return ops.CreateIn(p.Path, name, dir)
+	return nil, ops.CreateIn(p.Path, name, dir)
+}
+
+// handleRemoteDone reports a finished background rename/create.
+func (m *model) handleRemoteDone(msg remoteDoneMsg) {
+	switch {
+	case msg.Op == "rename" && msg.Err != nil:
+		m.status = uiText("st_rename_failed", map[string]any{"Value": msg.Err.Error()}, "Rename failed: "+msg.Err.Error())
+	case msg.Op == "rename":
+		m.status = uiText("st_renamed_to", map[string]any{"Value": msg.Name}, "Renamed to "+msg.Name)
+	case msg.Err != nil:
+		m.status = uiText("st_create_failed", map[string]any{"Value": msg.Err.Error()}, "Create failed: "+msg.Err.Error())
+	default:
+		m.status = uiText("st_created", map[string]any{"Value": msg.Name}, "Created "+msg.Name)
+	}
+	if msg.Err == nil {
+		m.refreshAll()
+	}
 }
 
 // Trash hooks, replaced in tests so they never touch the real Recycle Bin.

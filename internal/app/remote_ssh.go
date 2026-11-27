@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	tea "charm.land/bubbletea/v2"
 	"context"
 	"errors"
 	"fmt"
@@ -208,23 +209,6 @@ func (m *model) validateSSHProfile(c remote.Profile) error {
 		}
 	}
 	return nil
-}
-
-// deleteRemotePath removes a remote file or directory. Home and root are never deletable.
-func (m *model) deleteRemotePath(p string) error {
-	c, rp, ok := m.resolveSSHPanePath(p)
-	if !ok {
-		return fmt.Errorf("invalid ssh path: %s", p)
-	}
-	if !m.isOperablePath(p) {
-		return fmt.Errorf("refusing to delete %s", rp)
-	}
-	fsys, ctx, cancel, err := m.syncRemoteFS(c)
-	if err != nil {
-		return err
-	}
-	defer cancel()
-	return fsys.removeAll(ctx, rp)
 }
 
 // remoteExists reports whether rp exists on the host.
@@ -681,15 +665,28 @@ func scpTransfer(ctx context.Context, src, dst endpoint) error {
 	return nil
 }
 
-func (m *model) downloadRemoteToTemp(remotePath string) (string, error) {
+// remoteDownloadedMsg reports a remote file copied to a private temp folder for viewing.
+type remoteDownloadedMsg struct {
+	Remote, Local string
+	Err           error
+}
+
+// downloadForViewCmd copies a remote file to a temp folder in the background; the file is
+// opened read-only when it arrives.
+func (m *model) downloadForViewCmd(remotePath string) (tea.Cmd, error) {
 	c, rp, ok := m.resolveSSHPanePath(remotePath)
 	if !ok {
-		return "", fmt.Errorf("invalid ssh path: %s", remotePath)
+		return nil, fmt.Errorf("invalid ssh path: %s", remotePath)
 	}
-	fsys, ctx, cancel, err := m.syncRemoteFS(c)
-	if err != nil {
-		return "", err
-	}
-	defer cancel()
-	return remoteDownloadTemp(ctx, fsys, rp)
+	pool, ask := m.remotePool, m.prompter()
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+		defer cancel()
+		fsys, err := openRemoteFS(ctx, pool, c, ask)
+		if err != nil {
+			return remoteDownloadedMsg{Remote: remotePath, Err: err}
+		}
+		local, err := remoteDownloadTemp(ctx, fsys, rp)
+		return remoteDownloadedMsg{Remote: remotePath, Local: local, Err: err}
+	}, nil
 }

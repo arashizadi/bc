@@ -102,23 +102,52 @@ func (m model) previewIsText() bool {
 	return strings.HasPrefix(m.previewPath, kubeScheme)
 }
 
+// remotePreviewMsg carries the head of a remote file read in the background.
+type remotePreviewMsg struct {
+	Seq  int
+	Path string
+	Data []byte
+	Err  error
+}
+
+// openRemoteFilePreview reads the start of a remote file in the background; the preview
+// opens when the data arrives (a newer preview request supersedes it).
 func (m *model) openRemoteFilePreview(path string) tea.Cmd {
 	c, rp, ok := m.resolveSSHPanePath(path)
 	if !ok {
 		m.status = uiText("st_preview_failed_invalid_remote_path", nil, "Preview failed: invalid remote path")
 		return nil
 	}
-	fsys, ctx, cancel, err := m.syncRemoteFS(c)
-	if err != nil {
-		m.status = uiText("st_preview_failed", map[string]any{"Value": err.Error()}, "Preview failed: "+err.Error())
+	m.previewReqSeq++
+	seq := m.previewReqSeq
+	m.status = uiText("st_preview_loading", nil, "Loading preview...")
+	var data []byte
+	run := m.remoteCmd(c, func(ctx context.Context, fsys remoteFS) error {
+		var err error
+		data, err = fsys.readHead(ctx, rp, 256*1024)
+		return err
+	})
+	return func() tea.Msg {
+		err := run()
+		return remotePreviewMsg{Seq: seq, Path: path, Data: data, Err: err}
+	}
+}
+
+// showRemotePreview opens the preview for a finished remote read.
+func (m *model) showRemotePreview(msg remotePreviewMsg) tea.Cmd {
+	if msg.Seq != m.previewReqSeq {
+		return nil // superseded
+	}
+	if msg.Err != nil {
+		m.status = uiText("st_preview_failed", map[string]any{"Value": msg.Err.Error()}, "Preview failed: "+msg.Err.Error())
 		return nil
 	}
-	defer cancel()
-	out, err := fsys.readHead(ctx, rp, 256*1024)
-	if err != nil {
-		m.status = uiText("st_preview_failed", map[string]any{"Value": err.Error()}, "Preview failed: "+err.Error())
+	path := msg.Path
+	c, rp, ok := m.resolveSSHPanePath(path)
+	if !ok {
 		return nil
 	}
+	out := msg.Data
 	content := uiText("preview_binary_hint", nil, "(binary file preview not available)")
 	if isLikelyText(out) {
 		content = string(bytes.ReplaceAll(out, []byte("\r\n"), []byte("\n")))
@@ -492,11 +521,7 @@ type editorDoneMsg struct {
 func (m *model) openInEditor(path string, readOnly bool) (tea.Cmd, error) {
 	if strings.HasPrefix(path, "ssh://") {
 		if readOnly {
-			tmp, err := m.downloadRemoteToTemp(path)
-			if err != nil {
-				return nil, err
-			}
-			return m.openInEditor(tmp, true)
+			return m.downloadForViewCmd(path)
 		}
 		c, rp, ok := m.resolveSSHPanePath(path)
 		if !ok {

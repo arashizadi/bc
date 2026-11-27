@@ -91,6 +91,21 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.shiftHintUntil = time.Now().Add(300 * time.Millisecond)
 		}
 		return m, m.trackModifiers(msg.Code, msg.Mod, true)
+	case remoteDoneMsg:
+		m.handleRemoteDone(msg)
+		return m, nil
+	case remotePreviewMsg:
+		return m, m.showRemotePreview(msg)
+	case remoteDownloadedMsg:
+		if msg.Err != nil {
+			m.status = uiText("st_read_only_open_failed", map[string]any{"Value": msg.Err.Error()}, "Read-only open failed: "+msg.Err.Error())
+			return m, nil
+		}
+		cmd, err := m.openInEditor(msg.Local, true)
+		if err != nil {
+			m.status = uiText("st_read_only_open_failed", map[string]any{"Value": err.Error()}, "Read-only open failed: "+err.Error())
+		}
+		return m, cmd
 	case wtKeyHintMsg:
 		if msg.bound {
 			m.status = uiText("m_status_wt_f11", nil, "Windows Terminal uses F11 for fullscreen: open the Pane Manager with Ctrl+G, or run \"bc setup windows-terminal\"")
