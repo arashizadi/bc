@@ -1,0 +1,165 @@
+package app
+
+import (
+	"strings"
+
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+)
+
+// Visual vocabulary shared by the footer, menus, and dialogs:
+//   - controls (buttons, key caps) sit on a filled background, so they read as pressable;
+//   - information (stats, labels, hints) is plain text in text/muted colors.
+
+// keyCap renders a key name ("F5", "Enter") as a small filled cap.
+func keyCap(k string) string {
+	return lipgloss.NewStyle().Background(colKeyCap).Foreground(colKeyCapText).Bold(true).Render(k)
+}
+
+// buttonChip renders a clickable control. A pressed (selected) button uses the key-cap
+// colors so the current choice stands out among its neighbours.
+func buttonChip(label string, pressed bool) string {
+	st := lipgloss.NewStyle().Background(colButton).Foreground(colButtonText).Padding(0, 1)
+	if pressed {
+		st = st.Background(colKeyCap).Foreground(colKeyCapText).Bold(true)
+	}
+	return st.Render(label)
+}
+
+// fnButton is one function-key button of width w: the key cap followed by its label on a
+// button background. A blank label draws a dimmed, inactive slot.
+func fnButton(key, label string, w int) string {
+	capW := ansi.StringWidth(key)
+	labelW := max(0, w-capW)
+	kc := keyCap(key)
+	if label == "" {
+		return lipgloss.NewStyle().Foreground(colMuted).Render(key) + strings.Repeat(" ", labelW)
+	}
+	text := " " + ansi.Truncate(label, max(0, labelW-2), "…")
+	pad := max(0, labelW-ansi.StringWidth(text)-1)
+	body := lipgloss.NewStyle().Background(colButton).Foreground(colButtonText).Render(text + strings.Repeat(" ", pad))
+	if labelW == 0 {
+		return kc
+	}
+	return kc + body + " "
+}
+
+// keyHints renders "key, description" pairs as key caps with plain descriptions, wrapped
+// to width w.
+func keyHints(w int, pairs ...string) string {
+	var lines []string
+	line, lineW := "", 0
+	for i := 0; i+1 < len(pairs); i += 2 {
+		item := keyCap(" "+pairs[i]+" ") + " " + mutedText(pairs[i+1])
+		if pairs[i] == "" {
+			item = mutedText(pairs[i+1])
+		}
+		itemW := ansi.StringWidth(item)
+		if lineW > 0 && lineW+3+itemW > w {
+			lines = append(lines, line)
+			line, lineW = "", 0
+		}
+		if lineW > 0 {
+			line += "   "
+			lineW += 3
+		}
+		line += item
+		lineW += itemW
+	}
+	if line != "" {
+		lines = append(lines, line)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// hintBar turns a template hint such as "Enter: confirm  Esc: close" into key hints.
+// Text that does not follow the "key: description" pattern is shown as-is.
+func hintBar(hint string, w int) string {
+	var pairs []string
+	for part := range strings.SplitSeq(hint, "  ") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		k, d, ok := strings.Cut(part, ": ")
+		if !ok || ansi.StringWidth(k) > 24 {
+			pairs = append(pairs, "", part)
+			continue
+		}
+		pairs = append(pairs, k, d)
+	}
+	return keyHints(w, pairs...)
+}
+
+func mutedText(s string) string {
+	return lipgloss.NewStyle().Foreground(colMuted).Render(s)
+}
+
+// fieldLabel is a fixed-width muted label in front of a control.
+func fieldLabel(s string) string {
+	return lipgloss.NewStyle().Foreground(colMuted).Width(12).Render(s)
+}
+
+// stepper shows a value that can be decreased/increased.
+func stepper(v string) string {
+	arrow := lipgloss.NewStyle().Foreground(colAccent).Bold(true)
+	return arrow.Render("◂") + buttonChip(v, true) + arrow.Render("▸")
+}
+
+// modalTitle is a dialog's heading: the title in the accent color over a thin rule.
+func modalTitle(title string, w int) string {
+	t := lipgloss.NewStyle().Bold(true).Foreground(colAccent).Render(ansi.Truncate(title, w, "…"))
+	rule := lipgloss.NewStyle().Foreground(colBorderUnfocused).Render(strings.Repeat("─", max(1, w)))
+	return t + "\n" + rule
+}
+
+// frame is a box style for drawBox with the small part of the Lip Gloss style API the UI
+// uses (Padding, Render), so frames are drawn by concatenation instead of re-measuring.
+type frame struct {
+	spec boxSpec
+	w    int
+}
+
+func (f frame) Padding(y, x int) frame {
+	f.spec.padY, f.spec.padX = y, x
+	return f
+}
+
+func (f frame) Render(s string) string { return drawBox(s, f.w, f.spec) }
+
+// modalFrame is the frame shared by dialogs; w is the total width including the border.
+func modalFrame(w int) frame {
+	return frame{spec: boxSpec{border: lipgloss.RoundedBorder(), fg: colAccent, bg: colModalBg, padX: 2, padY: 1}, w: w}
+}
+
+// sectionFrame is the thin frame used inside dialogs (monitor cards, help columns).
+func sectionFrame(w int) frame {
+	return frame{spec: boxSpec{border: lipgloss.NormalBorder(), fg: colBorderUnfocused, padX: 1}, w: w}
+}
+
+// menuRow renders one option in a vertical menu. The selected option is a full-width
+// highlighted bar with a marker, so the choice is obvious at a glance.
+func menuRow(text string, selected bool, w int) string {
+	text = ansi.Truncate(text, max(1, w-3), "…")
+	if selected {
+		pad := max(0, w-3-ansi.StringWidth(text))
+		return lipgloss.NewStyle().Background(colHighlight).Foreground(colHighlightText).Bold(true).
+			Render(" ▸ " + text + strings.Repeat(" ", pad))
+	}
+	return "   " + text
+}
+
+// withRightStatus appends a short status, right-aligned within w cells, to an entry line.
+func withRightStatus(line, status string, warn bool, w int) string {
+	st := lipgloss.NewStyle().Foreground(colMuted)
+	if warn {
+		st = st.Foreground(colWarning)
+	}
+	sw := cellWidth(status)
+	lw := cellWidth(line)
+	if lw+sw+2 > w {
+		line = ansi.Truncate(line, max(1, w-sw-2), "…")
+		lw = cellWidth(line)
+	}
+	return line + strings.Repeat(" ", max(1, w-lw-sw)) + st.Render(status)
+}

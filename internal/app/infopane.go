@@ -1,0 +1,261 @@
+package app
+
+import (
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"charm.land/lipgloss/v2"
+	"github.com/arash/bc/internal/fs"
+	"github.com/charmbracelet/x/ansi"
+)
+
+// infoView is what an info pane shows for one item. It is rebuilt only when the item
+// under the source navigator's cursor changes, never on every frame.
+type infoView struct {
+	Path  string
+	Title string
+	Meta  [][2]string // label, value
+	Body  []string    // file head, folder listing, or kube details
+	Note  string      // e.g. "binary file"
+}
+
+// infoMaxRead bounds how much of a file the info pane reads.
+const infoMaxRead = 32 << 10
+
+// infoTarget is the entry the info pane describes.
+func (m model) infoTarget() (fs.Entry, bool) {
+	src := m.panes[m.infoSourceIndex()]
+	if src.Cursor < 0 || src.Cursor >= len(src.Entries) {
+		return fs.Entry{}, false
+	}
+	return src.Entries[src.Cursor], true
+}
+
+func (m model) hasInfoPane() bool {
+	return slices.ContainsFunc(m.panes, func(p pane) bool { return p.isInfo() })
+}
+
+// syncInfoPane refreshes the cached info view after the cursor moved to another item.
+func (m *model) syncInfoPane() {
+	if !m.hasInfoPane() {
+		return
+	}
+	e, ok := m.infoTarget()
+	if !ok {
+		m.infoCache = infoView{}
+		return
+	}
+	if m.infoCache.Path == e.Path && m.infoCache.Title != "" {
+		return
+	}
+	m.infoCache = m.buildInfoView(e)
+	m.infoScroll = 0
+}
+
+func (m model) buildInfoView(e fs.Entry) infoView {
+	v := infoView{Path: e.Path, Title: e.Name}
+	switch {
+	case e.Name == "..":
+		v.Title = ".."
+		v.Note = uiText("info_parent", nil, "Parent folder")
+		return v
+	case strings.HasPrefix(e.Path, kubeScheme):
+		return m.kubeInfoView(e)
+	case strings.HasPrefix(e.Path, "remote://"):
+		v.Meta = append(v.Meta, [2]string{uiText("info_type", nil, "Type"), uiText("info_connection", nil, "Connection")})
+		v.Note = uiText("info_connection_hint", nil, "Enter opens the connection")
+		return v
+	case strings.HasPrefix(e.Path, "ssh://"):
+		v.Meta = append(v.Meta, [2]string{uiText("info_type", nil, "Type"), kindLabel(e)})
+		if !e.IsDir {
+			v.Meta = append(v.Meta, [2]string{uiText("info_size", nil, "Size"), humanSize(e.Size)})
+		}
+		if !e.ModTime.IsZero() {
+			v.Meta = append(v.Meta, [2]string{uiText("info_modified", nil, "Modified"), e.ModTime.Format("2006-01-02 15:04")})
+		}
+		v.Note = uiText("info_remote_hint", nil, "Remote item — Enter opens a full preview")
+		return v
+	}
+	v.Meta = append(v.Meta, [2]string{uiText("info_type", nil, "Type"), kindLabel(e)})
+	info, err := os.Lstat(e.Path)
+	if err != nil {
+		v.Note = err.Error()
+		return v
+	}
+	if !e.IsDir {
+		size := humanSize(info.Size())
+		if info.Size() >= 1024 {
+			size += " (" + strconv.FormatInt(info.Size(), 10) + " B)"
+		}
+		v.Meta = append(v.Meta, [2]string{uiText("info_size", nil, "Size"), size})
+	}
+	v.Meta = append(v.Meta,
+		[2]string{uiText("info_modified", nil, "Modified"), info.ModTime().Format("2006-01-02 15:04:05")},
+		[2]string{uiText("info_mode", nil, "Mode"), info.Mode().String()},
+	)
+	if e.IsLink {
+		if target, err := os.Readlink(e.Path); err == nil {
+			v.Meta = append(v.Meta, [2]string{uiText("info_target", nil, "Target"), target})
+		}
+	}
+	if e.IsDir {
+		entries, err := fs.ReadDir(e.Path, m.cfg.ShowHidden, fs.SortName, true)
+		if err != nil {
+			v.Note = err.Error()
+			return v
+		}
+		dirs, files := 0, 0
+		var total int64
+		for _, c := range entries {
+			if c.IsDir {
+				dirs++
+			} else {
+				files++
+				total += c.Size
+			}
+		}
+		v.Meta = append(v.Meta, [2]string{uiText("info_contains", nil, "Contains"),
+			uiText("info_contains_value", map[string]any{"Dirs": dirs, "Files": files, "Size": humanSize(total)},
+				strconv.Itoa(dirs)+" folders, "+strconv.Itoa(files)+" files")})
+		for _, c := range entries {
+			name := c.Name
+			if c.IsDir {
+				name += "/"
+			}
+			icon := ""
+			if m.renderIcons {
+				icon = iconForEntry(c.Name, c.IsDir) + " "
+			}
+			v.Body = append(v.Body, icon+name)
+		}
+		if len(entries) == 0 {
+			v.Note = uiText("info_empty_folder", nil, "Empty folder")
+		}
+		return v
+	}
+	v.Body, v.Note = fileHead(e.Path)
+	return v
+}
+
+// fileHead returns the first lines of a text file, or a note for binary/unreadable files.
+func fileHead(path string) ([]string, string) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err.Error()
+	}
+	defer f.Close()
+	buf := make([]byte, infoMaxRead)
+	n, err := io.ReadFull(f, buf)
+	if err != nil && err != io.ErrUnexpectedEOF && err != io.EOF {
+		return nil, err.Error()
+	}
+	b := buf[:n]
+	// A read that stopped mid-character is still text.
+	for i := 0; i < 3 && len(b) > 0 && !utf8.Valid(b) && n == infoMaxRead; i++ {
+		b = b[:len(b)-1]
+	}
+	if !isLikelyText(b) {
+		return nil, uiText("info_binary", nil, "Binary file — Enter opens a full preview")
+	}
+	if len(b) == 0 {
+		return nil, uiText("preview_empty", nil, "(empty file)")
+	}
+	var lines []string
+	for l := range strings.Lines(string(b)) {
+		l = strings.TrimRight(l, "\r\n")
+		lines = append(lines, sanitizeLine(strings.ReplaceAll(l, "\t", "    ")))
+	}
+	return lines, ""
+}
+
+// sanitizeLine replaces control characters so file content cannot drive the terminal.
+func sanitizeLine(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0) {
+			return '·'
+		}
+		return r
+	}, s)
+}
+
+func kindLabel(e fs.Entry) string {
+	switch {
+	case e.IsLink && e.IsDir:
+		return uiText("info_kind_link_dir", nil, "Folder link")
+	case e.IsLink:
+		return uiText("info_kind_link", nil, "File link")
+	case e.IsDir:
+		return uiText("info_kind_dir", nil, "Folder")
+	}
+	if ext := strings.TrimPrefix(filepath.Ext(e.Name), "."); ext != "" {
+		return uiText("info_kind_file_ext", map[string]any{"Ext": strings.ToUpper(ext)}, strings.ToUpper(ext)+" file")
+	}
+	return uiText("info_kind_file", nil, "File")
+}
+
+// renderInfoPane draws the info pane in rect r with the same frame and height as a
+// navigator, so panes line up regardless of their mode.
+func (m model) renderInfoPane(r paneRect, focused bool) string {
+	width := max(r.w, minPaneWidth)
+	textW := max(1, width-4)
+	v := m.infoCache
+	e, ok := m.infoTarget()
+	if ok && v.Path != e.Path {
+		// Rendering without a preceding Update (e.g. the first frame): build directly.
+		v = m.buildInfoView(e)
+	}
+	srcLabel := uiText("info_pane_title", map[string]any{"Pane": m.infoSourceIndex() + 1}, "Info")
+	lines := []string{headerStyle.Render(ansi.Truncate("ⓘ "+srcLabel, textW, "…"))}
+	body := make([]string, 0, r.rows)
+	if !ok {
+		body = append(body, mutedText(uiText("info_nothing", nil, "Nothing selected")))
+	} else {
+		title := v.Title
+		if m.renderIcons {
+			title = iconForEntry(e.Name, e.IsDir) + " " + title
+		}
+		body = append(body, lipgloss.NewStyle().Bold(true).Foreground(colText).Render(ansi.Truncate(title, textW, "…")))
+		labelW := 0
+		for _, kv := range v.Meta {
+			labelW = max(labelW, ansi.StringWidth(kv[0]))
+		}
+		for _, kv := range v.Meta {
+			label := mutedText(kv[0] + strings.Repeat(" ", labelW-ansi.StringWidth(kv[0])))
+			body = append(body, ansi.Truncate(label+"  "+kv[1], textW, "…"))
+		}
+		if len(v.Body) > 0 || v.Note != "" {
+			body = append(body, lipgloss.NewStyle().Foreground(colBorderUnfocused).Render(strings.Repeat("─", textW)))
+		}
+		if v.Note != "" {
+			body = append(body, mutedText(ansi.Truncate(v.Note, textW, "…")))
+		}
+		scroll := min(max(m.infoScroll, 0), max(0, len(v.Body)-1))
+		for _, l := range v.Body[scroll:] {
+			if len(body) >= r.rows {
+				break
+			}
+			body = append(body, ansi.Truncate(l, textW, "…"))
+		}
+	}
+	if len(body) > r.rows {
+		body = body[:r.rows]
+	}
+	lines = append(lines, body...)
+	for len(lines) < 1+r.rows {
+		lines = append(lines, "")
+	}
+	footer := uiText("info_pane_footer", nil, "peek · F11 pane manager")
+	lines = append(lines, mutedText(ansi.Truncate(footer, textW, "…")))
+	return drawBox(strings.Join(lines, "\n"), width, paneBox(focused, true))
+}
+
+// infoBorder is dashed so an info pane is distinguishable from a navigator at a glance.
+var infoBorder = lipgloss.Border{
+	Top: "╌", Bottom: "╌", Left: "┆", Right: "┆",
+	TopLeft: "╭", TopRight: "╮", BottomLeft: "╰", BottomRight: "╯",
+}

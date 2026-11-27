@@ -1,0 +1,688 @@
+package app
+
+import (
+	"fmt"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strings"
+	"time"
+	"unicode"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/arash/bc/internal/fs"
+	"github.com/arash/bc/internal/prompt"
+	"github.com/arash/bc/internal/remote"
+)
+
+func (m *model) loadPane(p *pane) {
+	if strings.HasPrefix(p.Path, "ssh:/") && !strings.HasPrefix(p.Path, "ssh://") {
+		p.Path = strings.Replace(p.Path, "ssh:/", "ssh://", 1)
+	}
+	if p.Path == myComputerPath {
+		p.Error = ""
+		p.Entries = m.myComputerEntries()
+		if p.Cursor >= len(p.Entries) {
+			p.Cursor = max(0, len(p.Entries)-1)
+		}
+		return
+	}
+	if strings.HasPrefix(p.Path, "ssh://") {
+		m.loadRemotePane(p)
+		return
+	}
+	if strings.HasPrefix(p.Path, kubeScheme) {
+		m.loadKubePane(p)
+		return
+	}
+	l, ok := m.listMemo[p.Path]
+	if !ok {
+		l.entries, l.err = fs.ReadDir(p.Path, m.cfg.ShowHidden, m.sortModes[m.sortIndex], m.cfg.SortAsc)
+		if m.listMemo != nil {
+			m.listMemo[p.Path] = l
+		}
+	}
+	entries, err := l.entries, l.err
+	if err != nil {
+		p.Error = err.Error()
+		p.Entries = nil
+		p.Cursor = 0
+		return
+	}
+	p.Error = ""
+	filtered := make([]fs.Entry, 0, len(entries))
+	for _, e := range entries {
+		if !matchFilterExpr(e.Name, p.Filter) || !matchFilterExpr(e.Name, m.globalFilter) {
+			continue
+		}
+		if !matchExtFilter(e.Name, e.IsDir, p.ExtFilter) {
+			continue
+		}
+		if !matchExtFilter(e.Name, e.IsDir, m.globalExtFilter) {
+			continue
+		}
+		filtered = append(filtered, e)
+	}
+	if !isRootPath(p.Path) {
+		parent := filepath.Dir(p.Path)
+		filtered = append([]fs.Entry{{
+			Name:  "..",
+			Path:  parent,
+			IsDir: true,
+		}}, filtered...)
+	}
+	p.Entries = filtered
+	if p.Cursor >= len(p.Entries) {
+		p.Cursor = max(0, len(p.Entries)-1)
+	}
+	m.pruneSelections(p)
+}
+
+// loadRemotePane starts a background listing; the pane shows a loading state until the
+// remoteListedMsg arrives, so slow hosts (or credential prompts) never freeze the UI.
+func (m *model) loadRemotePane(p *pane) {
+	if _, _, ok := m.resolveSSHPanePath(p.Path); !ok {
+		p.Error = uiText("m_err_invalid_ssh_pane_path", nil, "invalid ssh pane path")
+		p.Entries = nil
+		p.Cursor = 0
+		return
+	}
+	p.Loading = true
+	p.Error = ""
+	if cmd := m.remoteListCmd(p.Path); cmd != nil {
+		m.pendingCmds = append(m.pendingCmds, cmd)
+	}
+}
+
+func isRegex(s string) bool {
+	return strings.ContainsAny(s, "[](){}*+?|\\^$")
+}
+
+// isGlob reports whether s looks like a shell glob ("*.go", "img_??.png") rather than a regex.
+func isGlob(s string) bool {
+	return strings.ContainsAny(s, "*?") && !strings.ContainsAny(s, "()+|\\^${}")
+}
+
+var filterRegexCache = map[string]*regexp.Regexp{}
+
+// matchFilterExpr matches name case-insensitively against a glob, a regex, or plain text.
+// An invalid regex falls back to a literal substring match instead of matching everything.
+func matchFilterExpr(name, expr string) bool {
+	if expr == "" {
+		return true
+	}
+	lname := strings.ToLower(name)
+	if isGlob(expr) {
+		ok, err := path.Match(strings.ToLower(expr), lname)
+		if err == nil {
+			return ok
+		}
+	}
+	if isRegex(expr) {
+		re, cached := filterRegexCache[expr]
+		if !cached {
+			re, _ = regexp.Compile("(?i)" + expr)
+			filterRegexCache[expr] = re
+		}
+		if re != nil {
+			return re.MatchString(name)
+		}
+	}
+	return strings.Contains(lname, strings.ToLower(expr))
+}
+
+func matchExtFilter(name string, isDir bool, spec string) bool {
+	if isDir || strings.TrimSpace(spec) == "" {
+		return true
+	}
+	ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(name), "."))
+	if ext == "" {
+		ext = strings.ToLower(name)
+	}
+	parts := strings.Split(spec, ",")
+	includes := make([]string, 0, len(parts))
+	excludes := make([]string, 0, len(parts))
+	for _, p := range parts {
+		t := strings.ToLower(strings.TrimSpace(p))
+		if t == "" {
+			continue
+		}
+		neg := strings.HasPrefix(t, "!")
+		if neg {
+			t = strings.TrimSpace(strings.TrimPrefix(t, "!"))
+		}
+		t = strings.TrimPrefix(t, "*.")
+		t = strings.TrimPrefix(t, ".")
+		if t == "" {
+			continue
+		}
+		if neg {
+			excludes = append(excludes, t)
+		} else {
+			includes = append(includes, t)
+		}
+	}
+	for _, x := range excludes {
+		if ext == x || strings.HasSuffix(strings.ToLower(name), "."+x) {
+			return false
+		}
+	}
+	if len(includes) == 0 {
+		return true
+	}
+	for _, in := range includes {
+		if ext == in || strings.HasSuffix(strings.ToLower(name), "."+in) {
+			return true
+		}
+	}
+	return false
+}
+
+func (m *model) pruneSelections(p *pane) {
+	valid := map[string]struct{}{}
+	for _, e := range p.Entries {
+		valid[e.Path] = struct{}{}
+	}
+	for k := range p.LocalSelection {
+		if _, ok := valid[k]; !ok {
+			delete(p.LocalSelection, k)
+		}
+	}
+}
+
+func (m *model) moveCursor(delta int) {
+	p := m.active()
+	if len(p.Entries) == 0 {
+		return
+	}
+	p.Cursor += delta
+	if p.Cursor < 0 {
+		p.Cursor = 0
+	}
+	if p.Cursor >= len(p.Entries) {
+		p.Cursor = len(p.Entries) - 1
+	}
+}
+
+func (m *model) jumpToFirst() {
+	if len(m.active().Entries) > 0 {
+		m.active().Cursor = 0
+	}
+}
+
+func (m *model) jumpToLast() {
+	p := m.active()
+	if len(p.Entries) > 0 {
+		p.Cursor = len(p.Entries) - 1
+	}
+}
+
+func (m *model) page(delta int) {
+	rows := m.paneRows()
+	m.moveCursor(delta * rows)
+}
+
+func (m *model) handleTypedJump(runes []rune) {
+	if len(runes) == 0 {
+		return
+	}
+	clean := make([]rune, 0, len(runes))
+	for _, r := range runes {
+		if unicode.IsPrint(r) && !unicode.IsControl(r) {
+			clean = append(clean, r)
+		}
+	}
+	if len(clean) == 0 {
+		return
+	}
+	now := time.Now()
+	if now.After(m.jumpUntil) {
+		m.jumpBuffer = ""
+	}
+	m.jumpBuffer += strings.ToLower(string(clean))
+	m.jumpUntil = now.Add(3 * time.Second)
+	m.pendingCmds = append(m.pendingCmds, jumpExpiryCmd(m.jumpUntil))
+	p := m.active()
+	if len(p.Entries) == 0 {
+		return
+	}
+	start := p.Cursor + 1
+	for range 2 {
+		for i := start; i < len(p.Entries); i++ {
+			if strings.HasPrefix(strings.ToLower(p.Entries[i].Name), m.jumpBuffer) {
+				p.Cursor = i
+				m.status = uiText("m_status_jump", map[string]any{"Jump": m.jumpBuffer}, "Jump: "+m.jumpBuffer)
+				return
+			}
+		}
+		start = 0
+	}
+	m.jumpUntil = time.Now().Add(1 * time.Second)
+	m.pendingCmds = append(m.pendingCmds, jumpExpiryCmd(m.jumpUntil))
+	m.status = uiText("m_status_no_match", map[string]any{"Jump": m.jumpBuffer}, "No match for: "+m.jumpBuffer)
+}
+
+func (m *model) backspaceTypedJump() bool {
+	if m.jumpBuffer == "" {
+		return false
+	}
+	if time.Now().After(m.jumpUntil) {
+		m.jumpBuffer = ""
+		return false
+	}
+	m.jumpBuffer = m.jumpBuffer[:len(m.jumpBuffer)-1]
+	if m.jumpBuffer == "" {
+		m.status = uiText("st_jump_cleared", nil, "Jump cleared")
+		return true
+	}
+	m.jumpUntil = time.Now().Add(3 * time.Second)
+	m.pendingCmds = append(m.pendingCmds, jumpExpiryCmd(m.jumpUntil))
+	p := m.active()
+	for i := 0; i < len(p.Entries); i++ {
+		if strings.HasPrefix(strings.ToLower(p.Entries[i].Name), m.jumpBuffer) {
+			p.Cursor = i
+			m.status = uiText("m_status_jump", map[string]any{"Jump": m.jumpBuffer}, "Jump: "+m.jumpBuffer)
+			return true
+		}
+	}
+	m.jumpUntil = time.Now().Add(1 * time.Second)
+	m.pendingCmds = append(m.pendingCmds, jumpExpiryCmd(m.jumpUntil))
+	m.status = uiText("m_status_no_match", map[string]any{"Jump": m.jumpBuffer}, "No match for: "+m.jumpBuffer)
+	return true
+}
+
+func (m *model) clearLocalTransientFilters() {
+	p := m.active()
+	p.Filter = ""
+	p.ExtFilter = ""
+	m.clearTypedJump()
+}
+
+// clearTypedJump drops the type-to-filter text. It belongs to the folder it was typed in,
+// so entering or leaving a folder (or switching pane/tab) clears it at once.
+func (m *model) clearTypedJump() {
+	m.jumpBuffer = ""
+	m.jumpUntil = time.Time{}
+}
+
+// jumpExpiredMsg redraws the pane once the type-to-filter text times out, so the full
+// listing comes back without waiting for another key.
+type jumpExpiredMsg struct{ until time.Time }
+
+func jumpExpiryCmd(until time.Time) tea.Cmd {
+	return tea.Tick(time.Until(until)+20*time.Millisecond, func(time.Time) tea.Msg { return jumpExpiredMsg{until: until} })
+}
+
+func (m *model) navigateTo(p *pane, path string, addHistory bool) {
+	next := path
+	if strings.HasPrefix(path, "ssh://") || strings.HasPrefix(path, "remote://") || strings.HasPrefix(path, kubeScheme) || path == myComputerPath {
+		// Keep virtual/scheme paths intact; filepath.Clean breaks URI-like prefixes (e.g. ssh:// -> ssh:/).
+		next = path
+	} else {
+		next = filepath.Clean(path)
+	}
+	if p.Path == next {
+		return
+	}
+	if addHistory {
+		p.HistoryBack = append(p.HistoryBack, p.Path)
+		p.HistoryForward = nil
+	}
+	p.Path = next
+	p.Cursor = 0
+	m.clearLocalTransientFilters()
+	m.loadPane(p)
+}
+
+func (m *model) enter(forcePreview bool) tea.Cmd {
+	paths := m.selectedOrCursorPaths()
+	if len(paths) == 0 {
+		return nil
+	}
+	dirs := make([]string, 0)
+	files := make([]string, 0)
+	for _, p := range paths {
+		if strings.HasPrefix(p, kubeScheme) {
+			if e, ok := m.entryByPath(p); ok && e.IsDir {
+				dirs = append(dirs, p)
+			} else if len(paths) == 1 {
+				return m.describeKubePod(p)
+			}
+			continue
+		}
+		if strings.HasPrefix(p, "ssh://") {
+			if e, ok := m.entryByPath(p); ok && e.IsDir {
+				dirs = append(dirs, p)
+			} else {
+				files = append(files, p)
+			}
+			continue
+		}
+		if strings.HasPrefix(p, "remote://") {
+			continue
+		}
+		info, err := os.Stat(p)
+		if err != nil {
+			continue
+		}
+		if info.IsDir() {
+			dirs = append(dirs, p)
+		} else {
+			files = append(files, p)
+		}
+	}
+	if len(files) > 0 && (forcePreview || (m.previewOnEnter && len(paths) == 1 && len(files) == 1 && len(dirs) == 0)) {
+		return m.openFilePreview(files[0])
+	}
+
+	local := make([]string, 0, len(files))
+	for _, f := range files {
+		if !strings.HasPrefix(f, "ssh://") {
+			local = append(local, f)
+		}
+	}
+	openCmd := m.openFiles(local)
+	for _, p := range paths {
+		if strings.HasPrefix(p, "remote://") {
+			if c, kind, ok := m.resolveRemotePathProfile(p); ok {
+				if c.Type == "kube" {
+					m.connLastUsed[connectionKey(c)] = time.Now()
+					return m.openKubeContext(c, forcePreview)
+				}
+				if kind == "discovered" {
+					m.importDiscoveredConnection(c)
+					m.connLastUsed[connectionKey(c)] = time.Now()
+					if c.Type == "ssh" || c.Type == "sftp" {
+						if !m.navigateToSSHProfile(c, true) {
+							return nil
+						}
+						return nil
+					}
+					m.openConnectionsRoot()
+					return nil
+				}
+				if c.Type == "ssh" || c.Type == "sftp" {
+					m.connLastUsed[connectionKey(c)] = time.Now()
+					if !m.navigateToSSHProfile(c, true) {
+						return nil
+					}
+					return nil
+				}
+				m.connLastUsed[connectionKey(c)] = time.Now()
+				m.openConnectionsRoot()
+				name := c.Name
+				if name == "" {
+					name = c.User + "@" + c.Host
+				}
+				m.status = uiText("st_selected_connection", map[string]any{"Value": name}, "Selected connection: "+name)
+				return nil
+			}
+			m.status = uiText("m_status_remote_placeholder", map[string]any{"Name": strings.TrimPrefix(p, "remote://")}, "Remote browser placeholder: "+strings.TrimPrefix(p, "remote://"))
+			return nil
+		}
+	}
+	if len(dirs) == 1 {
+		m.navigateTo(m.active(), dirs[0], true)
+	} else if len(dirs) > 1 {
+		cur := m.navTabs.Current()
+		for i, d := range dirs {
+			if i == 0 {
+				m.navigateTo(m.active(), d, true)
+				continue
+			}
+			if cur != nil {
+				paths := cur.AllPaths()
+				if i := m.activeNavIndex(); i < len(paths) {
+					paths[i] = d
+				}
+				m.navTabs.AddPaths(paths)
+			}
+		}
+	}
+	m.status = uiText("m_status_opened_counts", map[string]any{"Files": len(files), "Dirs": len(dirs)}, fmt.Sprintf("Opened files:%d dirs:%d", len(files), len(dirs)))
+	if m.openErr != "" {
+		m.status = m.openErr
+	}
+	return openCmd
+}
+
+func (m *model) entryByPath(p string) (fs.Entry, bool) {
+	for _, e := range m.active().Entries {
+		if e.Path == p {
+			return e, true
+		}
+	}
+	return fs.Entry{}, false
+}
+
+func (m *model) back() {
+	p := m.active()
+	if loc, ok := parseKubePath(p.Path); ok {
+		child := p.Path
+		m.navigateTo(p, loc.parent(), true)
+		if strings.HasPrefix(p.Path, kubeScheme) {
+			p.SelectPath = child // the listing arrives later
+		}
+		m.status = uiText("m_status_moved_to", map[string]any{"Path": displayPath(p.Path)}, "Moved to "+displayPath(p.Path))
+		return
+	}
+	if strings.HasPrefix(p.Path, "ssh://") {
+		prof, remotePath, ok := m.resolveSSHPanePath(p.Path)
+		if !ok {
+			return
+		}
+		if remotePath == "/" || remotePath == "~" {
+			m.navigateTo(p, myComputerPath, true)
+			m.status = uiText("m_status_my_computer", nil, "My Computer")
+			return
+		}
+		parent := path.Dir(remotePath)
+		if parent == "." {
+			parent = "/"
+		}
+		child := p.Path
+		m.navigateTo(p, buildSSHPanePath(connectionKey(prof), parent), true)
+		p.SelectPath = child // the listing arrives later
+		m.status = uiText("m_status_moved_to", map[string]any{"Path": p.Path}, "Moved to "+p.Path)
+		return
+	}
+	if p.Path == myComputerPath {
+		return
+	}
+	if isRootPath(p.Path) {
+		m.navigateTo(p, myComputerPath, true)
+		m.status = uiText("m_status_my_computer", nil, "My Computer")
+		return
+	}
+	childName := filepath.Base(p.Path)
+	parent := filepath.Dir(p.Path)
+	if parent == p.Path {
+		return
+	}
+	m.navigateTo(p, parent, true)
+	// Keep cursor on the directory we just came from.
+	for i, e := range p.Entries {
+		if e.Name == childName {
+			p.Cursor = i
+			break
+		}
+	}
+	m.status = uiText("m_status_moved_to", map[string]any{"Path": p.Path}, "Moved to "+p.Path)
+}
+
+func (m *model) historyBack() {
+	p := m.active()
+	if len(p.HistoryBack) == 0 {
+		m.status = uiText("m_status_no_history_back", nil, "No history back")
+		return
+	}
+	last := p.HistoryBack[len(p.HistoryBack)-1]
+	p.HistoryBack = p.HistoryBack[:len(p.HistoryBack)-1]
+	p.HistoryForward = append(p.HistoryForward, p.Path)
+	p.Path = last
+	p.Cursor = 0
+	m.clearLocalTransientFilters()
+	m.loadPane(p)
+	m.status = uiText("m_status_history_back", map[string]any{"Path": p.Path}, "History back: "+p.Path)
+}
+
+func (m *model) historyForward() {
+	p := m.active()
+	if len(p.HistoryForward) == 0 {
+		m.status = uiText("m_status_no_history_forward", nil, "No history forward")
+		return
+	}
+	next := p.HistoryForward[len(p.HistoryForward)-1]
+	p.HistoryForward = p.HistoryForward[:len(p.HistoryForward)-1]
+	p.HistoryBack = append(p.HistoryBack, p.Path)
+	p.Path = next
+	p.Cursor = 0
+	m.clearLocalTransientFilters()
+	m.loadPane(p)
+	m.status = uiText("m_status_history_forward", map[string]any{"Path": p.Path}, "History forward: "+p.Path)
+}
+
+func isRootPath(path string) bool {
+	clean := filepath.Clean(path)
+	if runtime.GOOS == "windows" {
+		vol := filepath.VolumeName(clean)
+		if vol == "" {
+			return false
+		}
+		root := vol + string(os.PathSeparator)
+		return strings.EqualFold(clean, root)
+	}
+	return clean == string(os.PathSeparator)
+}
+
+func (m *model) myComputerEntries() []fs.Entry {
+	out := make([]fs.Entry, 0)
+	seenRemote := map[string]struct{}{}
+	for _, d := range localDrives() {
+		out = append(out, fs.Entry{
+			Name:  d,
+			Path:  d,
+			IsDir: true,
+		})
+	}
+	for _, c := range m.cfg.Connections {
+		name := c.Name
+		if name == "" {
+			name = c.User + "@" + c.Host
+		}
+		key := connectionKey(c)
+		seenRemote[key] = struct{}{}
+		out = append(out, fs.Entry{Name: "[" + strings.ToUpper(c.Type) + "] " + name, Path: "remote://saved|" + key, IsDir: true})
+	}
+	for _, d := range discoverDefaultConnections() {
+		c := d.profile
+		key := connectionKey(c)
+		if _, exists := seenRemote[key]; exists {
+			continue
+		}
+		name := c.Name
+		if name == "" {
+			name = c.User + "@" + c.Host
+		}
+		out = append(out, fs.Entry{Name: "[" + strings.ToUpper(c.Type) + " " + d.source + "] " + name, Path: "remote://discovered|" + key, IsDir: true})
+	}
+	return out
+}
+
+func (m *model) resolveRemotePathProfile(path string) (remote.Profile, string, bool) {
+	raw := strings.TrimPrefix(path, "remote://")
+	parts := strings.SplitN(raw, "|", 2)
+	if len(parts) != 2 {
+		return remote.Profile{}, "", false
+	}
+	kind := parts[0]
+	key := parts[1]
+	if kind == "saved" {
+		for _, c := range m.cfg.Connections {
+			if connectionKey(c) == key {
+				return c, "saved", true
+			}
+		}
+		return remote.Profile{}, "", false
+	}
+	if kind == "discovered" {
+		for _, d := range discoverDefaultConnections() {
+			if connectionKey(d.profile) == key {
+				return d.profile, "discovered", true
+			}
+		}
+	}
+	return remote.Profile{}, "", false
+}
+
+func localDrives() []string {
+	if runtime.GOOS != "windows" {
+		return []string{string(os.PathSeparator)}
+	}
+	drives := make([]string, 0, 8)
+	for c := 'A'; c <= 'Z'; c++ {
+		d := fmt.Sprintf("%c:\\", c)
+		if _, err := os.Stat(d); err == nil {
+			drives = append(drives, d)
+		}
+	}
+	return drives
+}
+
+func (m *model) toggleSort() {
+	m.sortIndex = (m.sortIndex + 1) % len(m.sortModes)
+	m.refreshAll()
+	m.status = uiText("m_status_sort", map[string]any{"Sort": m.sortModes[m.sortIndex]}, "Sort: "+string(m.sortModes[m.sortIndex]))
+}
+
+func (m *model) refresh() {
+	m.refreshAll()
+	m.status = uiText("m_status_refreshed_at", map[string]any{"Time": time.Now().Format("15:04:05")}, "Refreshed "+time.Now().Format("15:04:05"))
+}
+
+func (m *model) switchToTab(index int) {
+	if index < 0 || index >= len(m.navTabs.Items) {
+		return
+	}
+	if index != m.navTabs.Active {
+		m.syncCurrentPathsToTab() // keep where the old tab was before leaving it
+	}
+	m.navTabs.Active = index
+	m.clearTypedJump()
+	cur := m.navTabs.Current()
+	if cur == nil {
+		return
+	}
+	paths := cur.AllPaths()
+	for i := range m.panes {
+		m.panes[i].Path = paths[min(i, len(paths)-1)]
+	}
+	m.refreshAll()
+	m.status = uiText("st_tab", map[string]any{"Value": cur.Name}, "Tab: "+cur.Name)
+}
+
+func (m *model) syncCurrentPathsToTab() {
+	cur := m.navTabs.Current()
+	if cur == nil {
+		return
+	}
+	cur.SetPaths(m.panePaths())
+}
+
+func (m *model) openDriveSwitchMenu() {
+	drives := localDrives()
+	opts := make([]string, 0, len(drives))
+	paths := make([]string, 0, len(drives))
+	for _, d := range drives {
+		opts = append(opts, d)
+		paths = append(paths, d)
+	}
+	if len(opts) == 0 {
+		m.status = uiText("st_no_drives_found", nil, "No drives found")
+		return
+	}
+	m.driveOptionPaths = paths
+	m.openConfirm(prompt.KindDrive, "Switch Drive", opts, 0)
+}

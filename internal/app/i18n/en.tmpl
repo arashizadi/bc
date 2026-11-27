@@ -1,0 +1,886 @@
+{{define "header"}}bc | tab:{{.TabName}} ({{.TabCount}}) | hidden:{{.Hidden}} | sort:{{.Sort}} | local:{{.LocalLeft}}/{{.LocalRight}} | global:{{.Global}}{{.GlobalMarks}} | queue:{{.Queue}} | policy:{{.Policy}} | util:{{.Utility}} | block:{{.Blocking}}{{end}}
+{{define "footer"}}F1 Help | F2 Rename | F3 Search | F4 Monitor modal | F5 Refresh | F6 Connections | F7 Move | F8 Copy | F9 Paste | F10 Quit | F11 Tabs | F12 Prefs | Ins Create | Del Delete | Home/End PgUp/PgDn | Tab/Shift+Tab panes | Ctrl+U util | : quick find | ` quick cd | Shift+` cmd history{{end}}
+{{define "footer_shift"}}Shift+F1..F12 custom/user actions | Shift+F4 toggle monitor bar | Shift+D drive switch | Shift+/ global filter | Shift+, global ext filter | Shift+Space global select | Shift+Clear global clear | Shift+Tab reverse pane focus | Shift+PrintScreen global export | Shift+Pause pause/resume all | Ctrl+C fast exit{{end}}
+{{define "starting"}}Starting bc...{{end}}
+{{define "jump_status"}}{{.Status}} | jump:{{.Jump}}{{end}}
+{{define "pane_path"}}{{.Path}}  [/:{{.Filter}} ,:{{.Ext}}]{{end}}
+{{define "entry_line"}}{{.Icon}} {{.Name}}{{end}}
+{{define "entry_line_no_icon"}}{{.Name}}{{end}}
+{{define "my_computer"}}My Computer{{end}}
+{{define "pane_error"}}error: {{.Error}}{{end}}
+{{define "pane_empty"}}(empty){{end}}
+{{define "prompt_default"}}{{.Title}}: {{.Input}}{{end}}
+{{define "prompt_confirm_line"}}{{.Prefix}} {{.Option}}{{end}}
+{{define "prompt_confirm"}}{{.Title}}
+
+{{.Options}}{{end}}
+{{define "prompt_prefs"}}{{.Title}}: {{.Input}}
+
+{{.Checkbox}} Render prompt/menu shadow
+Use: shadow=on | shadow=off | shadow=toggle{{end}}
+{{define "prompt_with_hint"}}{{.Body}}
+
+{{.Hint}}{{end}}
+{{define "utility_panel"}}{{.Summary}}{{end}}
+{{define "hint_default"}}Enter: confirm  Esc: cancel{{end}}
+{{define "hint_confirm"}}↑↓ ←→: choose  Enter: confirm  Backspace: back  Esc: close{{end}}
+{{define "hint_connections_existing"}}Up/Down: choose  Type: jump  E: edit saved connection  Delete: remove selected connection  Enter: open/select  Esc: cancel{{end}}
+{{define "hint_cmd_history"}}Up/Down: choose  Type: filter  Backspace: remove filter char  Enter: go directory  Esc: cancel{{end}}
+{{define "search_header"}}Search / Find / Replace  [Mode: {{.Mode}}]  [Scope: {{if .Names}}file names{{else}}file contents{{end}}]{{if .Regex}}  [regex]{{end}}{{end}}
+{{define "search_input"}}{{.Prefix}} {{.Label}}: {{.Value}}{{end}}
+{{define "search_mode_find"}}Find{{end}}
+{{define "search_mode_replace"}}Replace{{end}}
+{{define "search_label_find"}}Find{{end}}
+{{define "search_label_replace"}}Replace{{end}}
+{{define "search_count"}}Matches: {{.Count}}{{end}}
+{{define "search_result_line"}}{{.Prefix}} {{.Path}}:{{.Line}}:{{.Col}}{{end}}
+{{define "search_no_results"}}(no results){{end}}
+{{define "search_preview_title"}}Preview (selected text in [brackets]):{{end}}
+{{define "search_preview_empty"}}(no preview){{end}}
+{{define "hint_search"}}Scope: current folder + children  Left/Right: focus fields  Up/Down: select result  Type: update field  Ctrl+R: toggle replace mode  Enter: open/replace selected  Ctrl+A: replace all  Esc: cancel | Ctrl+N: names/contents | Ctrl+G: regex{{end}}
+{{define "hint_quick_cd"}}Type path  Tab: autocomplete/cycle  Enter: go directory  Esc: cancel{{end}}
+{{define "hint_preview"}}Enter: open read-only  Shift/Ctrl/Alt+Enter: open writable  Up/Down/PgUp/PgDn/Home/End: scroll  Esc: close{{end}}
+{{define "preview_title"}}File Preview{{end}}
+{{define "preview_empty"}}(empty file){{end}}
+{{define "preview_info_title"}}File Info{{end}}
+{{define "preview_binary_hint"}}(binary file preview not available){{end}}
+{{define "preview_meta_path"}}Path: {{.Value}}{{end}}
+{{define "preview_meta_size"}}Size: {{.Value}}{{end}}
+{{define "preview_meta_permissions"}}Permissions: {{.Value}}{{end}}
+{{define "preview_meta_modified"}}Modified: {{.Value}}{{end}}
+{{define "preview_status_opened"}}Opened file preview{{end}}
+{{define "preview_meta_probe_pending"}}Media metadata: loading...{{end}}
+{{define "preview_meta_probe_ready"}}Media metadata:{{end}}
+{{define "preview_meta_probe_none"}}Media metadata: not applicable{{end}}
+{{define "preview_meta_probe_failed"}}Media metadata: unavailable{{end}}
+{{define "preview_meta_probe_unavailable"}}Media metadata: ffprobe not installed{{end}}
+{{define "preview_image_render_unavailable"}}Image render: chafa not installed{{end}}
+{{define "preview_image_render_failed"}}Image render: unavailable{{end}}
+{{define "preview_meta_probe_disabled"}}Media metadata: disabled in Preferences{{end}}
+{{define "preview_image_disabled"}}Image preview: disabled in Preferences{{end}}
+{{define "preview_video_disabled"}}Video metadata: disabled in Preferences{{end}}
+{{define "preview_audio_disabled"}}Audio metadata: disabled in Preferences{{end}}
+{{define "preview_meta_backend_builtin"}}Media backend: builtin-fallback (external probing disabled){{end}}
+{{define "preview_media_text_title"}}Media Preview{{end}}
+{{define "preview_pdf_title"}}PDF Preview (page 1){{end}}
+{{define "preview_pdf_empty"}}(no extractable text on page 1){{end}}
+{{define "preview_pdf_unavailable"}}PDF preview: pdftotext not installed{{end}}
+{{define "preview_pdf_failed"}}PDF preview: unavailable{{end}}
+{{define "preview_pdf_backend_builtin"}}PDF preview: builtin fallback active (external parser disabled){{end}}
+{{define "preview_pdf_disabled"}}PDF preview: disabled in Preferences{{end}}
+{{define "monitor_modal_title"}}Resource Monitor{{end}}
+{{define "monitor_modal_opened"}}Open Resource Monitor{{end}}
+{{define "monitor_bar_toggled"}}Monitor bar={{.On}}{{end}}
+{{define "hint_monitor_modal"}}Esc: close monitor  Shift+F4: toggle monitor bar{{end}}
+{{define "monitor_bar"}}CPU:{{.CPU}} | RAM:{{.RAM}} | Net Rx:{{.Rx}} Tx:{{.Tx}} | Pkt Rx:{{.RxPkt}} Tx:{{.TxPkt}} | Goroutines:{{.Goroutines}} Queue:{{.Queue}} Paused:{{.Paused}}{{end}}
+{{define "m_status_ready"}}Ready{{end}}
+{{define "m_status_session_restored"}}Session restored{{end}}
+{{define "m_status_jump"}}Jump: {{.Jump}}{{end}}
+{{define "m_status_no_match"}}No match for: {{.Jump}}{{end}}
+{{define "m_status_remote_placeholder"}}Remote browser placeholder: {{.Name}}{{end}}
+{{define "m_status_opened_counts"}}Opened files:{{.Files}} dirs:{{.Dirs}}{{end}}
+{{define "m_status_my_computer"}}My Computer{{end}}
+{{define "m_status_moved_to"}}Moved to {{.Path}}{{end}}
+{{define "m_status_no_history_back"}}No history back{{end}}
+{{define "m_status_history_back"}}History back: {{.Path}}{{end}}
+{{define "m_status_no_history_forward"}}No history forward{{end}}
+{{define "m_status_history_forward"}}History forward: {{.Path}}{{end}}
+{{define "m_status_refreshed_at"}}Refreshed {{.Time}}{{end}}
+{{define "m_status_sort"}}Sort: {{.Sort}}{{end}}
+{{define "m_status_queued"}}Queued {{.Type}} {{.Count}} item(s) policy:{{.Policy}}{{end}}
+{{define "m_status_deleted_count"}}Deleted {{.Count}} item(s){{end}}
+{{define "m_status_quick_finder_matched"}}Quick finder matched {{.Count}}{{end}}
+{{define "m_status_search_matched_partial"}}Search matched {{.Count}} (partial){{end}}
+{{define "m_status_search_matched"}}Search matched {{.Count}}{{end}}
+{{define "m_status_replaced"}}Replaced {{.Matches}} match(es) in {{.Files}} file(s){{if .Failed}}; {{.Failed}} file(s) failed{{end}}{{end}}
+{{define "m_status_unselected"}}Unselected {{.Name}}{{end}}
+{{define "m_status_selected"}}Selected {{.Name}}{{end}}
+{{define "m_status_global_unselect"}}Global unselect {{.Name}}{{end}}
+{{define "m_status_global_select"}}Global select {{.Name}}{{end}}
+{{define "m_status_cleared_local_selection"}}Cleared local selection{{end}}
+{{define "m_status_cleared_global_selection"}}Cleared global selection{{end}}
+{{define "m_status_cleared_all_filters"}}Cleared all filters{{end}}
+{{define "m_status_nothing_to_queue"}}Nothing to queue{{end}}
+{{define "m_status_queue_empty"}}Queue empty{{end}}
+{{define "m_status_operations_paused"}}Operations are paused{{end}}
+{{define "m_status_queue_failed"}}Queue failed{{end}}
+{{define "m_status_queue_executed"}}Queue executed{{end}}
+{{define "m_status_shift_queue_empty"}}Shift queue empty{{end}}
+{{define "m_status_shift_queue_failed"}}Shift queue failed{{end}}
+{{define "m_status_shift_queue_executed"}}Shift queue executed{{end}}
+{{define "m_status_nothing_to_delete"}}Nothing to delete{{end}}
+{{define "m_err_invalid_ssh_pane_path"}}invalid ssh pane path{{end}}
+{{define "m_err_invalid_ssh_connection"}}Invalid SSH connection: {{.Error}}{{end}}
+{{define "m_err_ssh_preflight_failed"}}SSH preflight failed: {{.Error}}{{end}}
+{{define "m_err_ssh_key_not_found"}}SSH private key not found{{end}}
+{{define "m_title_add_ssh_name"}}Add SSH - Name{{end}}
+{{define "m_title_add_ssh_user"}}Add SSH - User{{end}}
+{{define "m_title_add_ssh_host"}}Add SSH - Host{{end}}
+{{define "m_title_add_ssh_port"}}Add SSH - Port{{end}}
+{{define "m_title_add_ssh_key"}}Add SSH - Key Path (optional, Enter to skip){{end}}
+{{define "m_title_add_sftp_syntax"}}Add SFTP | Syntax: name,user,host,port[,keyPath]{{end}}
+{{define "m_hint_known_keys"}}Known{{end}}
+{{define "m_err_ssh_name_required"}}SSH name is required{{end}}
+{{define "m_err_ssh_user_required"}}SSH user is required{{end}}
+{{define "m_err_ssh_host_required"}}SSH host is required{{end}}
+{{define "m_err_invalid_ssh_port"}}Invalid SSH port. Use a number between 1 and 65535{{end}}
+{{define "m_err_invalid_connection_syntax"}}Invalid connection syntax. Required: name,user,host,port[,keyPath]{{end}}
+{{define "m_err_invalid_connection_fields"}}Invalid connection syntax. All fields are required: name,user,host,port{{end}}
+{{define "m_err_invalid_connection_port"}}Invalid connection port. Use a number between 1 and 65535{{end}}
+{{define "m_status_connection_added_typed"}}Connection added: {{.Name}} ({{.Type}}){{end}}
+{{define "m_status_opened_ssh"}}Opened SSH: {{.Name}}{{end}}
+{{define "m_status_mouse_toggle_restart"}}Mouse setting updated (restart app to fully apply terminal capture mode){{end}}
+{{define "m_status_edit_known_saved_only"}}Editing is available only for saved connections{{end}}
+{{define "m_status_connection_edit_failed"}}Connection edit failed: invalid selection{{end}}
+{{define "m_status_connection_edited"}}Connection updated: {{.Name}}{{end}}
+{{define "m_status_connection_edit_canceled"}}Connection edit canceled{{end}}
+{{define "m_title_delete_connection_in_use"}}Connection is active in a pane. Delete anyway?{{end}}
+{{define "m_title_edit_connection_in_use"}}Connection is active, edit anyway?{{end}}
+{{define "m_title_edit_connection_syntax"}}Edit Connection | Syntax: name,user,host,port[,keyPath]{{end}}
+{{define "m_status_delete_connection_canceled"}}Delete canceled{{end}}
+{{define "m_status_delete_discovered_failed"}}Delete discovered failed: {{.Error}}{{end}}
+{{define "m_title_confirm_delete"}}Delete {{.Count}} item(s)?{{end}}
+{{define "m_title_confirm_delete_files_only"}}Delete direct files only (no recursive) in {{.Count}} item(s)?{{end}}
+{{define "m_opt_no"}}No{{end}}
+{{define "m_opt_yes"}}Yes{{end}}
+{{define "m_status_delete_canceled"}}Delete canceled{{end}}
+{{define "m_delete_more"}}... and {{.Count}} more{{end}}
+{{define "m_status_delete_failed"}}Delete failed after {{.Count}} item(s): {{.Error}}{{end}}
+{{define "m_status_not_selectable"}}Cannot select {{.Name}}{{end}}
+{{define "m_title_preferences"}}Preferences{{end}}
+{{define "m_opt_toggle_shadow"}}Toggle shadow{{end}}
+{{define "m_opt_toggle_icons"}}Toggle icons{{end}}
+{{define "m_opt_toggle_mouse_on"}}Enable mouse: [ON]{{end}}
+{{define "m_opt_toggle_mouse_off"}}Enable mouse: [OFF]{{end}}
+{{define "m_opt_toggle_shadow_on"}}Render shadow: [ON]{{end}}
+{{define "m_opt_toggle_shadow_off"}}Render shadow: [OFF]{{end}}
+{{define "m_opt_toggle_icons_on"}}Render icons: [ON]{{end}}
+{{define "m_opt_toggle_icons_off"}}Render icons: [OFF]{{end}}
+{{define "m_opt_toggle_preview_on"}}Preview on Enter: [ON]{{end}}
+{{define "m_opt_toggle_preview_off"}}Preview on Enter: [OFF]{{end}}
+{{define "m_opt_toggle_rename_select_on"}}Rename select name-only: [ON]{{end}}
+{{define "m_opt_toggle_rename_select_off"}}Rename select name-only: [OFF]{{end}}
+{{define "m_opt_media_preview_support"}}Media Preview Support{{end}}
+{{define "m_title_media_preview_support"}}Media Preview Support{{end}}
+{{define "m_opt_media_master_on"}}Media support: [ON]{{end}}
+{{define "m_opt_media_master_off"}}Media support: [OFF]{{end}}
+{{define "m_opt_media_image_on"}}Image preview: [ON]{{end}}
+{{define "m_opt_media_image_off"}}Image preview: [OFF]{{end}}
+{{define "m_opt_media_video_on"}}Video metadata: [ON]{{end}}
+{{define "m_opt_media_video_off"}}Video metadata: [OFF]{{end}}
+{{define "m_opt_media_audio_on"}}Audio metadata: [ON]{{end}}
+{{define "m_opt_media_audio_off"}}Audio metadata: [OFF]{{end}}
+{{define "m_opt_media_pdf_on"}}PDF preview: [ON]{{end}}
+{{define "m_opt_media_pdf_off"}}PDF preview: [OFF]{{end}}
+{{define "m_opt_media_backend"}}Media backend: {{.Value}}{{end}}
+{{define "m_opt_back"}}Back{{end}}
+{{define "m_opt_file_exist_policy"}}File Already Exist Policy{{end}}
+{{define "m_opt_caret"}}Caret{{end}}
+{{define "m_opt_keyboard_mapping"}}Keyboard Mapping{{end}}
+{{define "m_opt_keyboard_diagnostics"}}Keyboard diagnostics{{end}}
+{{define "m_opt_close"}}Close{{end}}
+{{define "m_title_command_history"}}History{{end}}
+{{define "m_connections_summary"}}Connections: {{.Count}} (first={{.User}}@{{.Host}}){{end}}
+{{define "m_utility_summary"}}Utility[{{.Utility}}] goroutines:{{.Goroutines}} platform:{{.GOOS}}/{{.GOARCH}} paused:{{.Paused}} all-paused:{{.AllPaused}} blocking:{{.Blocking}} ops-history:{{.OpsHistory}}{{end}}
+{{define "help_title"}}Help{{end}}
+{{define "help_search_label"}}Search:{{end}}
+{{define "help_no_topics"}}(no help topics matched){{end}}
+{{define "help_hint"}}Type to search  Up/Down select  Home/End jump  PgUp/PgDn page  Esc/F1 close{{end}}
+{{define "help_status_opened"}}Opened Help{{end}}
+{{define "help_status_closed"}}Closed Help{{end}}
+{{define "help_topic_overview_title"}}Overview{{end}}
+{{define "help_topic_overview_content"}}Bold Commander (bc) is a keyboard-first, dual-pane file manager with modal workflows for operations, search, preferences, connections, and monitoring.
+
+High-level interaction model:
+1. Main panes (left/right) are your navigation surfaces.
+2. Prompt modals are task-specific flows (rename, move/copy target selection, search, prefs, etc).
+3. Help overlay can be opened from anywhere and is rendered above all other modals.
+4. Status/header/footer provide live operation context and key hints.
+
+Core workflow patterns:
+- Navigation and selection are independent from operation execution.
+- Move/Copy can execute immediately or queue for later confirmation.
+- Local filters are pane-scoped; global filters affect both panes and persist across directory changes.
+- Jump typing is prefix-based and temporarily narrows what you see in the focused pane.
+
+Primary function keys:
+- F1: open/close Help overlay.
+- F2: rename focused item.
+- F3: recursive search/find/replace workflow.
+- F4: full monitor modal.
+- Shift+F4: monitor status bar toggle.
+- F5: refresh panes.
+- F6: open connections manager.
+- F7/F8/F9: move/copy/paste queue execution flow.
+- F10: quit prompt (safe exit path).
+- F11: pane manager (Shift+F11: tab manager).
+- F12: preferences and policy settings.
+
+Other important defaults:
+- Insert (or Ctrl+N fallback): Create modal.
+- Backspace: edit jump buffer first, then navigate back when jump buffer is empty.
+- Ctrl+C: fast exit (warns when operations are pending).
+- Shift+D: drive switch for focused pane.
+
+If a key does not work in your terminal, use Preferences -> Keyboard Mapping and Keyboard Diagnostics to inspect/remap behavior.{{end}}
+{{define "help_topic_navigation_title"}}Navigation{{end}}
+{{define "help_topic_navigation_content"}}Navigation is centered around the focused pane.
+
+Cursor movement:
+- Up/Down: move item cursor.
+- Home/End: jump to first/last entry in pane.
+- PgUp/PgDn: page movement by viewport chunk.
+
+Open behavior:
+- Enter opens selected cursor item or selected set depending on current selection state.
+- Directories navigate within the pane.
+- Files open through configured integration behavior.
+
+Back behavior:
+- Backspace has dual behavior:
+  1) If jump buffer has active text, Backspace edits jump text.
+  2) If jump buffer is empty/expired, Backspace navigates back (parent/history behavior).
+- Parent entry (`..`) is available in pane lists:
+  - Local panes: shown unless already at filesystem root.
+  - SSH panes: at remote root/home, `..` returns to `My Computer`.
+
+Pane and context switching:
+- Tab/Shift+Tab switches pane focus clockwise/counterclockwise.
+- Shift+D opens drive-switch modal and applies chosen drive to the currently focused pane.
+
+Typed jump behavior:
+- Typing in normal mode creates a short-lived prefix buffer.
+- Matching is prefix-only from item start.
+- While active, pane view is narrowed to matching entries.
+- No-match message expires quickly; expired jump state no longer intercepts back navigation.{{end}}
+{{define "help_topic_selection_title"}}Selections{{end}}
+{{define "help_topic_selection_content"}}Selection has two scopes with different persistence rules.
+
+Local selection (pane-scoped):
+- Space toggles selection on the focused entry.
+- Local selection belongs to a pane context and is used for immediate pane-oriented operations.
+- Clear key clears local selection.
+
+Global selection (cross-pane/cross-navigation):
+- Shift+Space toggles global selection on focused entry.
+- Global selection is designed for multi-step, cross-location batching.
+- Shift+Clear clears global selection.
+
+Interaction with operations:
+- If local selection exists, operations prefer that set.
+- If no local selection exists, current cursor item is used.
+- Global selection is visually indicated and can co-exist with local selection semantics.
+
+Related utility:
+- Ctrl+Shift+Clear clears all filters (local + global), not selections.
+- Header badges indicate active global states (global selection/filter/ext filter).{{end}}
+{{define "help_topic_operations_title"}}Operations{{end}}
+{{define "help_topic_operations_content"}}Operations are prompt-driven and safety-oriented.
+
+Move/Copy/Paste:
+- F7: move flow.
+- F8: copy flow.
+- F9: execute pending queue when allowed.
+
+Queue semantics:
+- Non-shift move/copy supports immediate per-thread operation or queue path depending on flow.
+- Shift+F7 / Shift+F8 are batch-oriented queue paths.
+- F9 can be blocked when shift-queue conditions require explicit processing order.
+
+Delete:
+- Delete opens confirmation modal before removal.
+- Modes may include full delete and constrained delete variants depending on prompt path.
+
+Rename/Create:
+- F2 renames focused item (pre-filled name for editing).
+- Insert opens Create modal (file/folder path creation).
+- Ctrl+N is a fallback for terminals that do not emit Insert sequences.
+
+Background execution:
+- Copy/move runs in the background with a progress line above the status bar.
+- Pause (or Ctrl+P) pauses/resumes the running operation; Shift+Pause pauses all.
+- Ctrl+X cancels the running operation; partially written files are removed.
+- ScreenLock (or Ctrl+B) toggles blocking mode, which shows progress prominently.
+- A failed or canceled queue keeps the unfinished tasks; press F9 to retry.
+
+Conflict policy:
+- File-exists behavior is controlled under Preferences -> File Already Exist Policy.
+- Policy options include skip/overwrite/keep-both/ask.
+- "Ask Me Anytime" prompts per item: Skip, Overwrite, Keep both, Skip all, Overwrite all, Cancel.
+- Overwrite replaces the destination only after the new copy is complete.
+
+Safety:
+- The ".." entry, drives, and connection launchers can never be selected, renamed, copied, or deleted.
+- Rename never replaces an existing item and rejects names containing path separators.
+- Delete confirmation lists the items that will be removed.
+
+Exit safety:
+- Fast exit warns when operations are pending.
+- Standard quit path uses confirmation prompt.{{end}}
+{{define "help_topic_search_title"}}Search / Replace{{end}}
+{{define "help_topic_search_content"}}Search is recursive and modal with live feedback.
+
+Search scope:
+- Focused pane current directory and child files.
+- Content-based matching across files.
+
+Search modal behavior:
+- Live result updates while typing.
+- Result list is navigable and preview updates with selection.
+- Left/right focus fields (find/replace) when applicable.
+
+Replace mechanics:
+- Ctrl+R toggles replace mode.
+- Enter applies replace/open behavior for selected result depending on mode.
+- Ctrl+A performs replace-all across matched result set.
+
+Navigation keys in search:
+- Up/Down: result navigation.
+- Home/End/PgUp/PgDn: faster list movement.
+
+Performance behavior:
+- Search updates are asynchronous to avoid freezing the UI during typing.
+- Partial-result status may be shown for long-running scans.
+
+Modes:
+- Ctrl+N switches between searching file contents and file/folder names.
+- Name search accepts globs such as *.go; Enter jumps to the selected item.
+- Ctrl+G toggles regular expressions; replace in regex mode expands $1, $2...{{end}}
+{{define "help_topic_filters_title"}}Filters{{end}}
+{{define "help_topic_filters_content"}}Filters support both local and global scopes.
+
+Pattern filters:
+- / : local pattern filter (focused pane).
+- ? : global pattern filter (applies to both panes).
+
+Extension filters:
+- , : local extension filter.
+- < : global extension filter.
+- Extension filter supports comma-separated include/exclude syntax:
+  - include examples: go,ts,md
+  - exclude examples: !min.js,!log
+
+Persistence behavior:
+- Local filters stay with pane state.
+- Global filters persist across directory navigation and continue applying to both panes.
+
+Reset behavior:
+- Ctrl+Shift+Clear clears all local/global filters.
+
+Visual indicators:
+- Header shows active global badges for global pattern/ext selections.
+- Focused pane view updates immediately as filters change.{{end}}
+{{define "help_topic_connections_title"}}Connections{{end}}
+{{define "help_topic_connections_content"}}Connections modal manages saved remote endpoints.
+
+Core capabilities:
+- Browse known connections.
+- Add new profiles by supported protocol workflows.
+- Delete existing profiles with confirmation.
+- Edit saved profiles from known list with `E` (prefilled syntax prompt).
+- Type-ahead navigation in known connections lists.
+
+Ordering and usability:
+- Known connections can be sorted by last-used behavior.
+- Selection and delete flows are modal-confirmed.
+- If a profile is currently active in a pane, edit/delete requires an extra confirmation step.
+- Opening a profile performs SSH preflight validation before pane navigation; failures are shown as explicit status/error prompts.
+
+Monitoring integration:
+- Connection health probes appear in monitor-related views.
+- Connection resource section can show reachability/latency and network-layer details when available.
+
+Design scope note:
+- This is profile and connection orchestration in v1-style flow; deep remote orchestration can be extended incrementally.
+
+Native SSH/SFTP:
+- Remote folders list in the background; the pane shows "Loading…" until ready.
+- Authentication tries ssh-agent, then key files (asking for passphrases), then password.
+- Unknown hosts show their SHA256 fingerprint; accepting records the key in known_hosts.
+- A changed host key is always refused (possible man-in-the-middle); fix known_hosts manually.
+- Hosts that need ProxyJump/ProxyCommand (or backend: cli) use the ssh/scp programs instead.{{end}}
+{{define "help_topic_monitor_title"}}Monitor{{end}}
+{{define "help_topic_monitor_content"}}Monitor has two surfaces:
+
+1) Full monitor modal (F4):
+- Multi-section resource cards with separated CPU, memory, network, disk, and connection views.
+- Combined Rx/Tx and Read/Write graphs with distinct color coding.
+- Interface-level network cards (including address metadata when available).
+- Scrollable content with Up/Down/Home/End/PgUp/PgDn.
+
+2) Monitor bar (Shift+F4):
+- Compact always-on summary at bottom area.
+- Shows CPU usage percentage, memory, network throughput, packet rates, queue/paused context.
+- Toggle state persists across restarts.
+
+Performance model:
+- Sampling uses async update flow to reduce UI lag during interaction and scrolling.
+- Render paths use sampled state to avoid expensive collection in hot draw paths.{{end}}
+{{define "help_topic_tabs_title"}}Tabs & Layout{{end}}
+{{define "help_topic_tabs_content"}}Tabs allow parallel navigation contexts.
+
+Tab controls:
+- F11 opens the pane manager; Shift+F11 opens the tab manager.
+- Ctrl+T creates a new navigation tab.
+- Ctrl+W closes active tab.
+
+Pane relationship:
+- Each tab stores pane paths/state context.
+- Switching tabs restores that tab’s pane context.
+
+Switching:
+- Ctrl+PgDn / Ctrl+PgUp switch to the next/previous navigation tab.
+- Ctrl+U shows/hides the utility panel; Ctrl+Right / Ctrl+Left cycle utility tabs.
+- Drive switch (Shift+D) modifies focused pane path inside current tab context.{{end}}
+{{define "help_topic_preview_title"}}File Preview{{end}}
+{{define "help_topic_preview_content"}}File Preview is an intermediate modal that opens before launching a file, so you can inspect content and metadata first.
+
+How to open:
+- Enter on a single file opens Preview when `Preview on Enter` is enabled.
+- Shift+Enter always forces Preview from pane view (even if `Preview on Enter` is disabled).
+
+Inside Preview:
+- Enter: open read-only mode (best effort by editor/opener availability).
+- Shift+Enter / Ctrl+Enter / Alt+Enter: open writable mode.
+- Up/Down/PgUp/PgDn/Home/End: scroll preview content.
+- Esc: close preview.
+
+Previewed content types:
+- Text files: direct content preview.
+- Images: terminal render with metadata when supported (`chafa` + media tooling).
+- Videos: metadata preview and thumbnail-like preview when supported.
+- Audio: structured media preview details in the content area.
+- PDFs: page-1 text extraction when `pdftotext` is available.
+
+Performance and backend behavior:
+- Preview probing is asynchronous and timeout-bounded to avoid UI freezes.
+- Preferences > Media Preview Support controls per-type toggles and backend mode.
+- `ffprobe+ffmpeg+builtin-fallback` uses external tools first, then degrades gracefully.
+- `builtin-fallback` disables external probing/rendering and keeps lightweight fallback behavior.{{end}}
+{{define "help_topic_preferences_title"}}Preferences{{end}}
+{{define "help_topic_preferences_content"}}Preferences centralize behavioral and UX controls.
+
+Primary sections:
+- Rendering toggles (shadow/icons).
+- Preview toggles (`Preview on Enter`) and Media Preview Support submenu.
+- File Already Exist Policy.
+- Caret style.
+- Keyboard diagnostics.
+- Keyboard mapping (view/remap/reset defaults).
+
+Media Preview Support submenu:
+- Master media on/off toggle.
+- Per-type toggles for image, video, audio, and PDF preview.
+- Backend mode toggle:
+  - `ffprobe+ffmpeg+builtin-fallback`
+  - `builtin-fallback`
+- Use this submenu to reduce CPU/process overhead on slower systems.
+
+Keyboard mapping workflow:
+- Open mapping list, choose action, set new combo, save.
+- Reset option restores defaults.
+- Useful for terminal environments where raw key support differs.
+
+Persistence:
+- Preference changes are saved and restored on startup.
+- Includes monitor bar toggle state and key override mappings.
+
+Operational guidance:
+- If a key behaves unexpectedly, use diagnostics first, then remap.
+- Some terminal key combos may not be emitted; fallback combos should be configured explicitly.{{end}}
+{{define "help_topic_help_window_title"}}Help Window Mechanics{{end}}
+{{define "help_topic_help_window_content"}}Help Window Mechanics:
+- Left column is the topic navigator; right column is the full topic preview.
+- Type to search topics and topic content (case-insensitive substring match).
+- Up/Down changes selected topic within current filtered result set.
+- Home/End jumps to first/last topic in current filtered set.
+- PgUp/PgDn jumps by multiple topics for faster long-list navigation.
+- Backspace edits the search query one character at a time.
+- Esc or F1 closes Help and returns to the previous app state.
+- If Help was opened while another modal was active, Help is layered on top and starts on the most relevant topic for that modal.{{end}}
+{{define "m_err_target_not_folder"}}Destination is not a folder{{end}}
+{{define "m_err_remote_to_remote"}}remote-to-remote transfer is not supported{{end}}
+{{define "m_err_ssh_host_invalid"}}SSH host and user must not start with '-'{{end}}
+{{define "m_status_not_renameable"}}Cannot rename {{.Name}}{{end}}
+{{define "m_err_name_empty"}}Name must not be empty{{end}}
+{{define "m_err_name_invalid"}}Invalid name: {{.Name}}{{end}}
+{{define "m_err_name_separator"}}Name must not contain path separators{{end}}
+{{define "m_status_replace_all_confirm"}}Replace {{.Matches}}+ match(es) in {{.Files}} file(s)? Press Ctrl+A again to confirm{{end}}
+{{define "m_title_conflict"}}Destination already exists:
+{{.Path}}{{end}}
+{{define "m_opt_conflict_skip"}}Skip{{end}}
+{{define "m_opt_conflict_overwrite"}}Overwrite{{end}}
+{{define "m_opt_conflict_keep_both"}}Keep both{{end}}
+{{define "m_opt_conflict_skip_all"}}Skip all{{end}}
+{{define "m_opt_conflict_overwrite_all"}}Overwrite all{{end}}
+{{define "m_opt_conflict_cancel"}}Cancel operation{{end}}
+{{define "m_status_job_backlogged"}}Operation queued ({{.Count}} waiting){{end}}
+{{define "m_status_job_started"}}Started {{.Count}} task(s) in background (Pause/Ctrl+P pause, Ctrl+X cancel){{end}}
+{{define "m_status_job_canceled"}}Operation canceled after {{.Done}}/{{.Total}} task(s){{end}}
+{{define "m_status_job_failed"}}Operation failed after {{.Done}}/{{.Total}} task(s): {{.Error}}{{end}}
+{{define "m_status_job_done"}}Completed {{.Total}} task(s) in {{.Elapsed}}{{end}}
+{{define "m_status_no_running_job"}}No running operation{{end}}
+{{define "m_status_job_canceling"}}Canceling operation...{{end}}
+{{define "m_status_ops_paused"}}{{if .All}}All operations{{else}}Operation{{end}} paused{{end}}
+{{define "m_status_ops_resumed"}}{{if .All}}All operations{{else}}Operation{{end}} resumed{{end}}
+{{define "m_job_line_paused_backlog"}}⏸ Operations paused · {{.Count}} waiting{{end}}
+{{define "m_job_line"}}{{if .Paused}}⏸{{else}}▶{{end}} {{.Kind}} {{.Task}}/{{.Tasks}} {{.Bar}} {{.Percent}} {{.Done}}/{{.Total}} {{.Current}}{{end}}
+{{define "blocking_modal"}}Operation in progress (blocking mode)
+
+{{.Line}}
+
+Pause: Pause/Ctrl+P · Cancel: Ctrl+X · Unlock: ScreenLock/Ctrl+B{{end}}
+{{define "m_status_nothing_to_export"}}Nothing to export{{end}}
+{{define "m_status_export_failed"}}Export failed: {{.Error}}{{end}}
+{{define "m_status_exported"}}Exported {{.Count}} item(s) to {{.Path}}{{end}}
+{{define "st_added_tab"}}Added tab{{end}}
+{{define "st_applied_new_keyboard_mapping_config"}}Applied new Keyboard Mapping config{{end}}
+{{define "st_applied_new_preferences_config"}}Applied new Preferences config{{end}}
+{{define "st_autocomplete_path_error"}}Autocomplete path error: {{.Value}}{{end}}
+{{define "st_back_to_connections"}}Back to Connections{{end}}
+{{define "st_back_to_preferences"}}Back to Preferences{{end}}
+{{define "st_blocking_mode"}}Blocking mode={{.Value}}{{end}}
+{{define "st_blocking_mode_enabled_toggle_screenlock"}}Blocking mode enabled; toggle ScreenLock to resume normal input{{end}}
+{{define "st_canceled"}}Canceled {{.Value}}{{end}}
+{{define "st_canceled_2"}}Canceled{{end}}
+{{define "st_canceled_change_directory"}}Canceled Change Directory{{end}}
+{{define "st_canceled_command_history"}}Canceled Command History{{end}}
+{{define "st_canceled_preferences"}}Canceled Preferences{{end}}
+{{define "st_changed_directory"}}Changed directory: {{.Value}}{{end}}
+{{define "st_closed_editor"}}Closed editor: {{.Value}}{{end}}
+{{define "st_closed_tab"}}Closed tab{{end}}
+{{define "st_config_save_failed"}}Config save failed: {{.Value}}{{end}}
+{{define "st_connection_already_managed"}}Connection already managed: {{.Value}}{{end}}
+{{define "st_connections_closed"}}Connections closed{{end}}
+{{define "st_connections_jump"}}Connections jump: {{.Value}}{{end}}
+{{define "st_copied_selection"}}Copied selection{{end}}
+{{define "st_create_canceled"}}Create canceled{{end}}
+{{define "st_create_failed"}}Create failed: {{.Value}}{{end}}
+{{define "st_created"}}Created {{.Value}}{{end}}
+{{define "st_cut_selection"}}Cut selection{{end}}
+{{define "st_delete_canceled"}}Delete canceled{{end}}
+{{define "st_deleted_connection"}}Deleted connection: {{.Value}}{{end}}
+{{define "st_deleted_discovered_source_connection"}}Deleted discovered source connection: {{.Value}}{{end}}
+{{define "st_drive_switch_canceled"}}Drive switch canceled{{end}}
+{{define "st_editor_exited_with_error"}}Editor exited with error: {{.Value}}{{end}}
+{{define "st_enable_replace_mode_first"}}Enable replace mode first{{end}}
+{{define "st_exit_canceled"}}Exit canceled{{end}}
+{{define "st_exiting"}}Exiting...{{end}}
+{{define "st_extension_filter_updated"}}Extension filter updated{{end}}
+{{define "st_f9_blocked_pending_shift_queue_operation"}}F9 blocked: pending Shift queue operations must be processed first{{end}}
+{{define "st_filter_updated"}}Filter updated{{end}}
+{{define "st_global_extension_filter_updated"}}Global extension filter updated{{end}}
+{{define "st_global_filter_updated"}}Global filter updated{{end}}
+{{define "st_help_shown"}}Help shown{{end}}
+{{define "st_history_directory"}}History directory: {{.Value}}{{end}}
+{{define "st_history_filter"}}History filter: {{.Value}}{{end}}
+{{define "st_icon_rendering_disabled"}}Icon rendering disabled{{end}}
+{{define "st_icon_rendering_enabled"}}Icon rendering enabled{{end}}
+{{define "st_imported_connection"}}Imported connection: {{.Value}}{{end}}
+{{define "st_invalid_path"}}Invalid path: {{.Value}}{{end}}
+{{define "st_jump_cleared"}}Jump cleared{{end}}
+{{define "st_key_remap_canceled"}}Key remap canceled{{end}}
+{{define "st_keyboard_diagnostics_opened"}}Keyboard diagnostics opened{{end}}
+{{define "st_no_command_history"}}No command history{{end}}
+{{define "st_no_drives_found"}}No drives found{{end}}
+{{define "st_no_path_completion_matches"}}No path completion matches{{end}}
+{{define "st_no_queued_operations_for_f9"}}No queued operations for F9{{end}}
+{{define "st_no_selected_match"}}No selected match{{end}}
+{{define "st_not_a_directory"}}Not a directory: {{.Value}}{{end}}
+{{define "st_nothing_selected"}}Nothing selected{{end}}
+{{define "st_only_managed_discovered_connections_can"}}Only managed/discovered connections can be deleted here{{end}}
+{{define "st_open_change_directory"}}Open Change Directory{{end}}
+{{define "st_open_history"}}Open history{{end}}
+{{define "st_open_preferences"}}Open Preferences{{end}}
+{{define "st_opened"}}Opened {{.Value}}{{end}}
+{{define "st_opened_read_only"}}Opened read-only: {{.Value}}{{end}}
+{{define "st_opened_writable"}}Opened writable: {{.Value}}{{end}}
+{{define "st_paste_canceled"}}Paste canceled{{end}}
+{{define "st_pasted"}}Pasted{{end}}
+{{define "st_path_completion"}}Path completion{{end}}
+{{define "st_path_not_found"}}Path not found: {{.Value}}{{end}}
+{{define "st_pending_operations_detected_confirm_fast"}}Pending operations detected; confirm fast exit{{end}}
+{{define "st_preferences_updated"}}Preferences updated{{end}}
+{{define "st_preview_failed"}}Preview failed: {{.Value}}{{end}}
+{{define "st_preview_failed_invalid_remote_path"}}Preview failed: invalid remote path{{end}}
+{{define "st_prompt_menu_shadow_disabled"}}Prompt/menu shadow disabled{{end}}
+{{define "st_prompt_menu_shadow_enabled"}}Prompt/menu shadow enabled{{end}}
+{{define "st_queue_conflict_policy"}}Queue conflict policy: {{.Value}}{{end}}
+{{define "st_queue_policy_set_to"}}Queue policy set to {{.Value}}{{end}}
+{{define "st_queued_for_f9"}}Queued for F9{{end}}
+{{define "st_queued_shift_for_later_processing"}}Queued (Shift) for later processing{{end}}
+{{define "st_quick_finder_no_matches"}}Quick finder no matches{{end}}
+{{define "st_read_only_open_failed"}}Read-only open failed: {{.Value}}{{end}}
+{{define "st_rename_canceled"}}Rename canceled{{end}}
+{{define "st_rename_failed"}}Rename failed: {{.Value}}{{end}}
+{{define "st_renamed_to"}}Renamed to {{.Value}}{{end}}
+{{define "st_replace_failed"}}Replace failed: {{.Value}}{{end}}
+{{define "st_replace_failed_stale_result"}}Replace failed: stale result{{end}}
+{{define "st_replace_mode"}}Replace mode={{.Value}}{{end}}
+{{define "st_replace_text_is_empty"}}Replace text is empty{{end}}
+{{define "st_replaced_1_match"}}Replaced 1 match{{end}}
+{{define "st_reset_keyboard_mappings_to_defaults"}}Reset keyboard mappings to defaults{{end}}
+{{define "st_search_closed"}}Search closed{{end}}
+{{define "st_search_failed"}}Search failed: {{.Value}}{{end}}
+{{define "st_search_replace_text_required"}}Search/replace text required{{end}}
+{{define "st_search_scope_current_folder_and_child_fi"}}Search scope: current folder and child files{{end}}
+{{define "st_selected_connection"}}Selected connection: {{.Value}}{{end}}
+{{define "st_switched_to_drive"}}Switched to drive {{.Value}}{{end}}
+{{define "st_tab"}}Tab: {{.Value}}{{end}}
+{{define "st_theme_set_to_terminal_inherited"}}Theme set to terminal inherited{{end}}
+{{define "st_type_new_key_combo_and_press_enter"}}Type new key combo and press Enter{{end}}
+{{define "st_type_to_search"}}Type to search{{end}}
+{{define "st_utility"}}Utility: {{.Value}}{{end}}
+{{define "st_writable_open_failed"}}Writable open failed: {{.Value}}{{end}}
+{{define "monitor_scroll"}}Lines {{.From}}-{{.To}} of {{.Total}} (Up/Down, PgUp/PgDn, Home/End){{end}}
+{{define "m_err_create_here"}}Cannot create items here{{end}}
+{{define "m_status_theme_set"}}Theme: {{.Name}}{{end}}
+{{define "m_opt_theme"}}Theme: {{.Name}} (Enter to cycle){{end}}
+{{define "m_opt_reduced_motion"}}[{{if .On}}x{{else}} {{end}}] Reduced motion (no shadows/animation){{end}}
+{{define "m_err_opener_missing"}}Opener for {{.Rule}} is not installed ({{.Path}}){{end}}
+{{define "m_title_run_command"}}Run "{{.Name}}"?{{end}}
+{{define "m_title_user_commands"}}User commands{{end}}
+{{define "m_status_no_user_commands"}}No user commands configured (add "commands:" to config.yaml){{end}}
+{{define "m_err_user_command_local_only"}}User commands run in local folders only{{end}}
+{{define "m_err_user_command_missing"}}{{.Name}}: {{.Bin}} not found on PATH{{end}}
+{{define "m_status_user_command_started"}}Running {{.Name}}...{{end}}
+{{define "m_status_user_command_failed"}}{{.Name}} failed: {{.Error}}{{if .Output}} — {{.Output}}{{end}}{{end}}
+{{define "m_status_user_command_done"}}{{.Name}} finished{{if .Output}}: {{.Output}}{{end}}{{end}}
+{{define "m_status_canceled"}}Canceled{{end}}
+{{define "search_result_name_line"}}{{.Prefix}} {{if .Dir}}📁{{else}}📄{{end}} {{.Path}}{{end}}
+{{define "m_status_search_mode"}}Search {{if .Names}}file names{{else}}file contents{{end}}{{if .Regex}} (regex){{end}}{{end}}
+{{define "m_status_replace_needs_contents"}}Replace works on file contents (Ctrl+N switches to content search){{end}}
+{{define "m_status_history_empty"}}No operations recorded yet{{end}}
+{{define "m_title_history"}}Operation history — newest first (↻ = Enter queues it for retry){{end}}
+{{define "m_status_history_not_retryable"}}Only failed or canceled copy/move operations can be retried{{end}}
+{{define "m_status_history_requeued"}}Queued {{.Count}} task(s) for retry; press F9 to run{{end}}
+{{define "m_status_layout"}}Layout: {{.Name}}{{end}}
+{{define "m_title_tab_manager"}}Tab Manager{{end}}
+{{define "m_opt_tab_new"}}+ New tab{{end}}
+{{define "m_opt_tab_close"}}- Close current tab{{end}}
+{{define "m_opt_layout"}}Layout: {{.Name}} (Enter to cycle: dual / single / stacked){{end}}
+{{define "pane_loading"}}Loading…{{end}}
+{{define "m_status_connecting"}}Connecting to {{.Host}}...{{end}}
+{{define "m_status_terminal_hidden"}}Terminal hidden — the shell keeps running (Ctrl+O to return){{end}}
+{{define "m_status_terminal_shown"}}Terminal — Ctrl+O returns to the panes{{end}}
+{{define "m_status_terminal_exited"}}Shell exited{{end}}
+{{define "m_err_terminal_start"}}Cannot start terminal: {{.Error}}{{end}}
+{{define "m_title_ai_chat"}}AI chat — Enter sends · Esc closes{{end}}
+{{define "m_ai_empty"}}Ask anything about your files or commands. Enter sends, Esc closes.{{end}}
+{{define "m_ai_busy"}}Replying… (Esc cancels){{end}}
+{{define "m_ai_canceled"}}(canceled){{end}}
+{{define "m_opt_move_to_trash"}}Move to Trash (recoverable){{end}}
+{{define "m_opt_delete_permanently"}}Delete permanently{{end}}
+{{define "m_delete_dry_run"}}Contains {{if .Partial}}at least {{end}}{{.Files}} file(s){{if .Dirs}}, {{.Dirs}} folder(s){{end}} — {{.Size}}{{end}}
+{{define "m_title_export"}}Export {{if .Global}}global selection{{else}}selected items{{end}} as{{end}}
+{{define "m_opt_export_format"}}{{.Name}} ({{.Ext}}){{end}}
+{{define "help_topic_tools_title"}}Tools & Utilities{{end}}
+{{define "help_topic_tools_content"}}Utilities that complement the panes.
+
+- Ctrl+O: embedded terminal running your shell in the current folder; Ctrl+O returns to the panes
+  and the shell keeps running in the background.
+- Ctrl+K: AI chat (configure ai.provider: anthropic); Enter sends, Esc closes or cancels a reply.
+- Ctrl+R: user commands palette (config.yaml "commands"); commands can also bind keys like Shift+F1.
+- Ctrl+Y: operation history from the on-disk journal; Enter on a failed or canceled copy/move
+  queues it again for F9.
+- PrintScreen / Shift+PrintScreen: export selected / globally selected items as Markdown, HTML,
+  JSON, or text into the config folder's exports directory.
+- Delete offers Move to Trash (recoverable) or Delete permanently, after a summary of what is
+  inside (files, folders, total size).
+- F4: monitors, including GPU (nvidia-smi) and load/memory/disk for connected SSH hosts.
+- Folders refresh automatically when their contents change on disk.{{end}}
+{{define "help_topic_config_title"}}Configuration{{end}}
+{{define "help_topic_config_content"}}bc reads $XDG_CONFIG_HOME/bc/config.yaml (or ~/.config/bc/config.yaml).
+
+Command line:
+- bc [left] [right]: open folders in the panes.
+- bc config init: write an annotated example config.  bc config path: show where it lives.
+- bc doctor: check optional tools and terminal support.  bc --version.
+- --cpuprofile / --memprofile / --trace: write profiles for performance investigations.
+
+Config sections: theme (preset, overrides), layout (dual/single/stacked), reduced_motion,
+openers (per extension or file name), commands, keybindings, connections, monitors, ai, tools.
+
+Themes: Preferences cycles minimal-dark, minimal-light, high-contrast, and terminal (inherits
+your terminal palette). Layouts: F11 Pane Manager chooses tiled, accordion, single, or stacked.{{end}}
+{{define "dlg_more"}}{{.Count}} more{{end}}
+{{define "k_close"}}close{{end}}
+{{define "hdr_sort"}}sort{{end}}
+{{define "hdr_hidden"}}hidden{{end}}
+{{define "hdr_on"}}on{{end}}
+{{define "hdr_off"}}off{{end}}
+{{define "hdr_selected"}}sel{{end}}
+{{define "hdr_global"}}global{{end}}
+{{define "hdr_queue"}}queue{{end}}
+{{define "hdr_policy"}}policy{{end}}
+{{define "hdr_panes"}}panes{{end}}
+{{define "hdr_utility"}}util{{end}}
+{{define "hdr_blocking"}}blocking{{end}}
+{{define "hint_preview_text"}}↑↓ PgUp PgDn: scroll  Enter: close  Esc: close{{end}}
+{{define "preview_position"}}lines {{.From}}–{{.To}} of {{.Total}}{{end}}
+{{define "layout_tiled"}}Tiled{{end}}
+{{define "layout_accordion"}}Accordion{{end}}
+{{define "layout_single"}}Single{{end}}
+{{define "layout_stacked"}}Stacked{{end}}
+{{define "m_opt_window_manager"}}Pane manager…{{end}}
+{{define "wm_title"}}Pane Manager{{end}}
+{{define "wm_opened"}}Pane manager{{end}}
+{{define "wm_closed"}}Pane manager closed{{end}}
+{{define "wm_layout"}}Layout{{end}}
+{{define "wm_per_screen"}}Per screen{{end}}
+{{define "wm_per_screen_hint"}}accordion shows at least this many; wide screens show more{{end}}
+{{define "wm_navigator_label"}}Navigator{{end}}
+{{define "wm_info_label"}}Info{{end}}
+{{define "wm_info_peek"}}peeks at the cursor{{end}}
+{{define "wm_added"}}Pane added ({{.Count}} panes){{end}}
+{{define "wm_removed"}}Pane removed ({{.Count}} panes){{end}}
+{{define "wm_max_panes"}}At most {{.Max}} panes{{end}}
+{{define "wm_min_panes"}}At least {{.Min}} panes stay open{{end}}
+{{define "wm_last_navigator"}}The last navigator cannot be removed{{end}}
+{{define "wm_need_navigator"}}At least one navigator is needed{{end}}
+{{define "wm_navigator"}}Pane {{.Pane}} is a navigator{{end}}
+{{define "wm_info"}}Pane {{.Pane}} shows file info{{end}}
+{{define "wm_k_select"}}select{{end}}
+{{define "wm_k_add"}}add pane{{end}}
+{{define "wm_k_remove"}}remove{{end}}
+{{define "wm_k_info"}}info ⇄ navigator{{end}}
+{{define "wm_k_layout"}}layout{{end}}
+{{define "wm_k_per_screen"}}per screen{{end}}
+{{define "wm_k_count"}}pane count{{end}}
+{{define "wm_k_focus"}}focus{{end}}
+{{define "info_pane_title"}}Info for pane {{.Pane}}{{end}}
+{{define "info_pane_footer"}}peek · F11 pane manager{{end}}
+{{define "info_nothing"}}Nothing selected{{end}}
+{{define "info_parent"}}Parent folder{{end}}
+{{define "info_type"}}Type{{end}}
+{{define "info_size"}}Size{{end}}
+{{define "info_modified"}}Modified{{end}}
+{{define "info_mode"}}Mode{{end}}
+{{define "info_target"}}Target{{end}}
+{{define "info_contains"}}Contains{{end}}
+{{define "info_contains_value"}}{{.Dirs}} folders, {{.Files}} files ({{.Size}}){{end}}
+{{define "info_empty_folder"}}Empty folder{{end}}
+{{define "info_binary"}}Binary file — Enter opens a full preview{{end}}
+{{define "info_connection"}}Connection{{end}}
+{{define "info_connection_hint"}}Enter opens the connection{{end}}
+{{define "info_remote_hint"}}Remote item — Enter opens a full preview{{end}}
+{{define "info_kind_dir"}}Folder{{end}}
+{{define "info_kind_file"}}File{{end}}
+{{define "info_kind_file_ext"}}{{.Ext}} file{{end}}
+{{define "info_kind_link"}}File link{{end}}
+{{define "info_kind_link_dir"}}Folder link{{end}}
+{{define "kube_k9s_opening"}}Opening k9s: {{.Context}}{{end}}
+{{define "kube_k9s_returned"}}Back from k9s ({{.Context}}){{end}}
+{{define "kube_k9s_failed"}}k9s exited: {{.Error}}{{end}}
+{{define "kube_explorer_opened"}}Kubernetes: {{.Context}}{{end}}
+{{define "kube_invalid_path"}}invalid kubernetes path{{end}}
+{{define "kube_no_kubectl"}}kubectl not found (install it or set tools.kubectl){{end}}
+{{define "kube_no_selector"}}deployment has no matchLabels selector{{end}}
+{{define "kube_describing"}}Loading kubectl describe…{{end}}
+{{define "kube_pod_hint"}}Enter shows kubectl describe{{end}}
+{{define "fk_help"}}Help{{end}}
+{{define "fk_rename"}}Rename{{end}}
+{{define "fk_search"}}Search{{end}}
+{{define "fk_monitors"}}Monitor{{end}}
+{{define "fk_refresh"}}Refresh{{end}}
+{{define "fk_connections"}}Connect{{end}}
+{{define "fk_move"}}Move{{end}}
+{{define "fk_copy"}}Copy{{end}}
+{{define "fk_execute_queue"}}Paste{{end}}
+{{define "fk_quit_prompt"}}Quit{{end}}
+{{define "fk_tab_manager"}}Tabs{{end}}
+{{define "fk_preferences"}}Prefs{{end}}
+{{define "fk_user_commands"}}Cmds{{end}}
+{{define "fk_create"}}New{{end}}
+{{define "fk_quick_finder"}}Find{{end}}
+{{define "fk_toggle_monitor_bar"}}MonBar{{end}}
+{{define "fk_toggle_hidden"}}Hidden{{end}}
+{{define "fk_drive_switch"}}Drives{{end}}
+{{define "fk_operation_history"}}History{{end}}
+{{define "fk_window_manager"}}Panes{{end}}
+{{define "fk_sort"}}Sort{{end}}
+{{define "fk_terminal"}}Shell{{end}}
+{{define "fk_ai_chat"}}AI chat{{end}}
+{{define "fk_quick_cd"}}Go to{{end}}
+{{define "fk_toggle_utility"}}Utility{{end}}
+{{define "fk_local_filter"}}Filter{{end}}
+{{define "fk_local_ext_filter"}}Ext{{end}}
+{{define "fk_export"}}Export{{end}}
+{{define "fk_global_filter"}}Global{{end}}
+{{define "fk_pause"}}Pause{{end}}
+{{define "fk_cancel_operation"}}Abort{{end}}
+{{define "fk_add_pane"}}+Pane{{end}}
+{{define "fk_remove_pane"}}−Pane{{end}}
+{{define "fk_dir_history"}}DirHist{{end}}
+{{define "fk_clear_all_filters"}}Clear{{end}}
+{{define "fk_global_ext_filter"}}G.ext{{end}}
+{{define "fk_next_utility_tab"}}UtilTab{{end}}
+{{define "fk_toggle_blocking"}}Block{{end}}
+{{define "fk_new_tab"}}New tab{{end}}
+{{define "fk_close_tab"}}Del tab{{end}}
+{{define "fk_export_global"}}Exp. G{{end}}
+{{define "fk_pause_all"}}Freeze{{end}}
+{{define "fk_fast_exit"}}Exit!{{end}}
+{{define "fk_cycle_layout"}}Layout{{end}}
+{{define "fk_toggle_info_pane"}}Info{{end}}
+{{define "fk_delete"}}Delete{{end}}
+{{define "fk_delete_files_only"}}DelFile{{end}}
+{{define "fk_local_select_toggle"}}Select{{end}}
+{{define "help_topic_panes_title"}}Panes, Layouts & Function Keys{{end}}
+{{define "help_topic_panes_content"}}Pane manager (F11) — Tab / Shift+Tab move between its sections:
+- Layout: ←→ switches live between Tiled (all panes side by side), Accordion (a strip that
+  scrolls with focus; +/- sets the minimum per screen, wide screens show more), Grid,
+  Single, and Stacked.
+- Templates: Windows-style snap layouts (Halves, Main + stack, Thirds, Quad, Center
+  focus, ...) plus your saved ones (★). Enter applies; Backspace deletes a saved one.
+- Customize: edit the grid live. ←→ picks a column, ↓/↑ stacks more/fewer panes in it,
+  [ ] makes it narrower/wider, Insert/Backspace adds/removes a column.
+- S (any section): save the current grid as a template in config.yaml (layouts:).
+- Panes: ←→ select, Insert adds a pane, Backspace removes it (after confirming), I turns it
+  into the info pane (peeks at the item under the cursor of the navigator you used last;
+  only one info pane, at least one navigator stays), Enter focuses it.
+- At least 2 and at most 8 panes. Grid layouts with fewer slots than panes scroll like the
+  accordion as focus moves.
+
+Function-key layers: hold Shift, Ctrl, or Ctrl+Shift and the footer shows that layer; the
+⇧ and ^ marks at its left light up white while held.
+- F-keys:      Help Rename Search Monitor Refresh Connect Move Copy Paste Quit Panes Prefs
+- Shift+F:     Cmds New Find MonBar Hidden Drives MoveQ2 CopyQ2 RunQ2 History Tabs Sort
+- Ctrl+F:      Shell AI Go-to Utility Filter Ext Export Global Pause Abort +Pane −Pane
+- Ctrl+Shift+F: DirHist Clear G.ext UtilTab Block NewTab DelTab ExportG Freeze Exit! Layout Info
+Footer buttons and header tabs are clickable. keybindings: in config.yaml overrides any
+of these; the footer always shows what a key currently does.
+
+Kubernetes: selecting a kube context opens k9s when installed (bc resumes exactly where
+it was when you quit k9s). Without k9s, or with Shift+Enter, the built-in explorer lists
+namespaces → deployments → pods; Enter on a pod shows kubectl describe.{{end}}
+{{define "m_opt_cancel"}}Cancel{{end}}
+{{define "m_opt_delete"}}Delete{{end}}
+{{define "layout_grid"}}Grid{{end}}
+{{define "grid_applied"}}Layout: {{.Name}}{{end}}
+{{define "grid_summary"}}{{.Cols}} columns · {{.Panes}} panes{{end}}
+{{define "wm_templates"}}Templates{{end}}
+{{define "wm_customize"}}Customize{{end}}
+{{define "wm_panes"}}Panes{{end}}
+{{define "wm_custom"}}Custom{{end}}
+{{define "wm_column_info"}}column {{.Col}}: width {{.Weight}}, {{.Rows}} panes{{end}}
+{{define "wm_grid_inactive"}}Enter applies the grid{{end}}
+{{define "wm_remove"}}Remove{{end}}
+{{define "wm_remove_title"}}Remove pane {{.Pane}}?{{end}}
+{{define "wm_preset_fixed"}}Built-in templates cannot be deleted{{end}}
+{{define "wm_delete_template"}}Delete template "{{.Name}}"?{{end}}
+{{define "wm_template_deleted"}}Deleted template {{.Name}}{{end}}
+{{define "wm_template_saved"}}Saved template {{.Name}}{{end}}
+{{define "wm_template_default_name"}}My layout {{.N}}{{end}}
+{{define "wm_save_title"}}Save layout as template{{end}}
+{{define "wm_k_section"}}next section{{end}}
+{{define "wm_k_save"}}save template{{end}}
+{{define "wm_k_apply"}}apply{{end}}
+{{define "wm_k_delete_template"}}delete saved{{end}}
+{{define "wm_k_column"}}column{{end}}
+{{define "wm_k_rows"}}more/fewer panes{{end}}
+{{define "wm_k_width"}}width{{end}}
+{{define "wm_k_add_column"}}add column{{end}}
+{{define "wm_k_remove_column"}}remove column{{end}}
+{{define "wm_templates_summary"}}{{.Name}} · {{.Count}} templates{{end}}
+{{define "wm_panes_summary"}}{{.Count}} panes{{end}}

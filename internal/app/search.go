@@ -1,0 +1,710 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	stdfs "io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"slices"
+	"sort"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/arash/bc/internal/ops"
+	"github.com/arash/bc/internal/prompt"
+)
+
+type searchHit struct {
+	Path  string
+	Line  int
+	Col   int
+	Text  string
+	Start int
+	End   int
+	IsDir bool // name-search hit on a folder
+}
+
+var errSearchStop = errors.New("search stop")
+
+type searchResultsMsg struct {
+	Seq     int
+	Results []searchHit
+	Partial bool
+	Err     error
+}
+
+func (m *model) openSearchPrompt() {
+	m.searchFocus = 0
+	m.searchQuery = ""
+	m.searchQueryCur = 0
+	m.searchQuerySel = -1
+	m.searchReplace = ""
+	m.searchReplaceCur = 0
+	m.searchReplaceSel = -1
+	m.searchResults = nil
+	m.searchSelected = 0
+	m.searchPreview = ""
+	m.searchMode = false
+	m.searchReqSeq = 0
+	m.openPrompt(prompt.KindSearch, "Search / Find / Replace", "")
+	m.status = uiText("st_search_scope_current_folder_and_child_fi", nil, "Search scope: current folder and child files")
+}
+
+func (m *model) searchMoveSelection(delta int) {
+	if len(m.searchResults) == 0 {
+		return
+	}
+	m.searchSelected += delta
+	if m.searchSelected < 0 {
+		m.searchSelected = 0
+	}
+	if m.searchSelected >= len(m.searchResults) {
+		m.searchSelected = len(m.searchResults) - 1
+	}
+	m.updateSearchPreview()
+}
+
+func (m *model) searchJumpToFirst() {
+	if len(m.searchResults) == 0 {
+		return
+	}
+	m.searchSelected = 0
+	m.updateSearchPreview()
+}
+
+func (m *model) searchJumpToLast() {
+	if len(m.searchResults) == 0 {
+		return
+	}
+	m.searchSelected = len(m.searchResults) - 1
+	m.updateSearchPreview()
+}
+
+func (m *model) updateSearchPreview() {
+	if len(m.searchResults) == 0 || m.searchSelected < 0 || m.searchSelected >= len(m.searchResults) {
+		m.searchPreview = ""
+		return
+	}
+	h := m.searchResults[m.searchSelected]
+	text := h.Text
+	start := h.Start
+	end := h.End
+	if start < 0 {
+		start = 0
+	}
+	if end < start {
+		end = start
+	}
+	if end > len(text) {
+		end = len(text)
+	}
+	const window = 80
+	left := max(0, start-window)
+	right := min(len(text), end+window)
+	before := text[left:start]
+	match := text[start:end]
+	after := text[end:right]
+	if left > 0 {
+		before = "..." + before
+	}
+	if right < len(text) {
+		after = after + "..."
+	}
+	m.searchPreview = before + "[" + match + "]" + after
+}
+
+func (m *model) addSearchRune(runes []rune) {
+	if len(runes) == 0 {
+		return
+	}
+	switch m.searchFocus {
+	case 1:
+		m.searchReplace += string(runes)
+	default:
+		m.searchQuery += string(runes)
+		m.refreshSearchResults()
+	}
+}
+
+func (m *model) searchBackspace() {
+	switch m.searchFocus {
+	case 1:
+		if len(m.searchReplace) > 0 {
+			m.searchReplace = m.searchReplace[:len(m.searchReplace)-1]
+		}
+	default:
+		if len(m.searchQuery) > 0 {
+			m.searchQuery = m.searchQuery[:len(m.searchQuery)-1]
+			m.refreshSearchResults()
+		}
+	}
+}
+
+func (m *model) refreshSearchResults() {
+	query := strings.TrimSpace(m.searchQuery)
+	m.searchResults = nil
+	m.searchSelected = 0
+	m.searchPreview = ""
+	if query == "" {
+		m.status = uiText("st_type_to_search", nil, "Type to search")
+		return
+	}
+	results, partial, err := runSearch(m.active().Path, query, m.searchOptions())
+	if err != nil {
+		m.status = uiText("st_search_failed", map[string]any{"Value": err.Error()}, "Search failed: "+err.Error())
+		return
+	}
+	m.searchResults = results
+	m.updateSearchPreview()
+	if partial {
+		m.status = uiText("m_status_search_matched_partial", map[string]any{"Count": len(m.searchResults)}, "Search matched")
+		return
+	}
+	m.status = uiText("m_status_search_matched", map[string]any{"Count": len(m.searchResults)}, "Search matched")
+}
+
+// searchOptions selects what F3 searches. Names and contents are separate modes (RFC §8.5).
+type searchOptions struct {
+	Names bool // match file/folder names instead of file contents
+	Regex bool // treat the query as a regular expression
+}
+
+func (m model) searchOptions() searchOptions {
+	return searchOptions{Names: m.searchByName, Regex: m.searchRegex}
+}
+
+// searchMatcher compiles the query: a case-insensitive regex in regex mode, otherwise a
+// case-insensitive literal (or a glob for name searches such as "*.go").
+func searchMatcher(query string, opts searchOptions) (*regexp.Regexp, error) {
+	switch {
+	case opts.Regex:
+		re, err := regexp.Compile("(?i)" + query)
+		if err != nil {
+			return nil, fmt.Errorf("invalid regex: %w", err)
+		}
+		return re, nil
+	case opts.Names && isGlob(query):
+		return regexp.Compile("(?i)^" + globToRegex(query) + "$")
+	}
+	return foldMatcher(query), nil
+}
+
+// globToRegex converts a shell glob (*, ?) into an anchored-ready regex body.
+func globToRegex(g string) string {
+	var b strings.Builder
+	for _, r := range g {
+		switch r {
+		case '*':
+			b.WriteString(".*")
+		case '?':
+			b.WriteString(".")
+		default:
+			b.WriteString(regexp.QuoteMeta(string(r)))
+		}
+	}
+	return b.String()
+}
+
+var skippedSearchDirs = map[string]bool{".git": true, "node_modules": true, ".idea": true, ".vscode": true}
+
+func runSearchResults(root, query string) ([]searchHit, bool, error) {
+	return runSearch(root, query, searchOptions{})
+}
+
+// runSearch walks root recursively. Content mode reports matching lines of text files up to
+// 2 MB; name mode reports matching file and folder names. Both stop at 500 hits or when the
+// time budget runs out, reporting partial=true.
+func runSearch(root, query string, opts searchOptions) ([]searchHit, bool, error) {
+	matcher, err := searchMatcher(query, opts)
+	if err != nil {
+		return nil, false, err
+	}
+	budget := 650 * time.Millisecond
+	if opts.Names {
+		budget = 2 * time.Second
+	}
+	deadline := time.Now().Add(budget)
+	if opts.Names {
+		return searchNames(root, matcher, deadline)
+	}
+	return searchContents(root, matcher, deadline)
+}
+
+const maxSearchHits = 500
+
+func searchNames(root string, matcher *regexp.Regexp, deadline time.Time) ([]searchHit, bool, error) {
+	results := make([]searchHit, 0, 128)
+	partial := false
+	walkErr := filepath.WalkDir(root, func(path string, d stdfs.DirEntry, err error) error {
+		if err != nil || path == root {
+			return nil
+		}
+		if time.Now().After(deadline) || len(results) >= maxSearchHits {
+			partial = true
+			return errSearchStop
+		}
+		if d.IsDir() && skippedSearchDirs[strings.ToLower(d.Name())] {
+			return filepath.SkipDir
+		}
+		if loc := matcher.FindStringIndex(d.Name()); loc != nil {
+			results = append(results, searchHit{Path: path, Text: d.Name(), Start: loc[0], End: loc[1], IsDir: d.IsDir()})
+		}
+		return nil
+	})
+	if walkErr != nil && !errors.Is(walkErr, errSearchStop) {
+		return nil, false, walkErr
+	}
+	return results, partial, nil
+}
+
+// searchContents walks root while a bounded pool of workers reads and scans files in
+// parallel (file opens dominate on Windows). A whole-file match check runs before any
+// per-line work, so non-matching files cost one regex scan. Results are ordered by path
+// and line, so output is deterministic despite the concurrency.
+func searchContents(root string, matcher *regexp.Regexp, deadline time.Time) ([]searchHit, bool, error) {
+	ctx, cancel := context.WithDeadline(context.Background(), deadline)
+	defer cancel()
+	paths := make(chan string, 256)
+	var (
+		mu      sync.Mutex
+		results = make([]searchHit, 0, 128)
+		partial atomic.Bool
+		wg      sync.WaitGroup
+	)
+	full := func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(results) >= maxSearchHits
+	}
+	for range max(2, runtime.GOMAXPROCS(0)) {
+		wg.Go(func() {
+			for path := range paths {
+				if ctx.Err() != nil || full() {
+					partial.Store(true)
+					continue
+				}
+				b, err := os.ReadFile(path)
+				if err != nil || containsNUL(b) || !matcher.Match(b) {
+					continue
+				}
+				var hits []searchHit
+				n := 0
+				for line := range strings.Lines(string(b)) {
+					n++
+					line = strings.TrimRight(line, "\r\n")
+					if loc := matcher.FindStringIndex(line); loc != nil {
+						hits = append(hits, searchHit{Path: path, Line: n, Col: loc[0] + 1, Text: line, Start: loc[0], End: loc[1]})
+					}
+				}
+				mu.Lock()
+				results = append(results, hits...)
+				mu.Unlock()
+			}
+		})
+	}
+	walkErr := filepath.WalkDir(root, func(path string, d stdfs.DirEntry, err error) error {
+		if err != nil || path == root {
+			return nil
+		}
+		if ctx.Err() != nil || full() {
+			partial.Store(true)
+			return errSearchStop
+		}
+		if d.IsDir() {
+			if skippedSearchDirs[strings.ToLower(d.Name())] {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if info, err := d.Info(); err != nil || info.Size() > 2*1024*1024 {
+			return nil
+		}
+		select {
+		case paths <- path:
+		case <-ctx.Done():
+			partial.Store(true)
+			return errSearchStop
+		}
+		return nil
+	})
+	close(paths)
+	wg.Wait()
+	if walkErr != nil && !errors.Is(walkErr, errSearchStop) {
+		return nil, false, walkErr
+	}
+	slices.SortFunc(results, func(a, b searchHit) int {
+		if c := strings.Compare(a.Path, b.Path); c != 0 {
+			return c
+		}
+		return a.Line - b.Line
+	})
+	if len(results) > maxSearchHits {
+		results = results[:maxSearchHits]
+		partial.Store(true)
+	}
+	return results, partial.Load(), nil
+}
+
+func searchAsyncCmd(seq int, root, query string, opts searchOptions) tea.Cmd {
+	return func() tea.Msg {
+		results, partial, err := runSearch(root, query, opts)
+		return searchResultsMsg{
+			Seq:     seq,
+			Results: results,
+			Partial: partial,
+			Err:     err,
+		}
+	}
+}
+
+// revealPath navigates the active pane to path's folder and puts the cursor on it
+// (or opens path itself when it is a folder).
+func (m *model) revealPath(path string, isDir bool) {
+	if isDir {
+		m.navigateTo(m.active(), path, true)
+		return
+	}
+	m.navigateTo(m.active(), filepath.Dir(path), true)
+	p := m.active()
+	for i, e := range p.Entries {
+		if ops.SamePath(e.Path, path) {
+			p.Cursor = i
+			return
+		}
+	}
+}
+
+func (m *model) applySearchReplaceSelected() {
+	if m.searchByName {
+		m.status = uiText("m_status_replace_needs_contents", nil, "Replace works on file contents (Ctrl+N switches to content search)")
+		return
+	}
+	if !m.searchMode {
+		m.status = uiText("st_enable_replace_mode_first", nil, "Enable replace mode first")
+		return
+	}
+	if m.searchReplace == "" {
+		m.status = uiText("st_replace_text_is_empty", nil, "Replace text is empty")
+		return
+	}
+	if len(m.searchResults) == 0 || m.searchSelected < 0 || m.searchSelected >= len(m.searchResults) {
+		m.status = uiText("st_no_selected_match", nil, "No selected match")
+		return
+	}
+	h := m.searchResults[m.searchSelected]
+	b, err := os.ReadFile(h.Path)
+	if err != nil {
+		m.status = uiText("st_replace_failed", map[string]any{"Value": err.Error()}, "Replace failed: "+err.Error())
+		return
+	}
+	lines := strings.Split(string(b), "\n")
+	if h.Line-1 < 0 || h.Line-1 >= len(lines) {
+		m.status = uiText("st_replace_failed_stale_result", nil, "Replace failed: stale result")
+		return
+	}
+	line := lines[h.Line-1]
+	if h.Start < 0 || h.End > len(line) || h.Start >= h.End {
+		m.status = uiText("st_replace_failed_stale_result", nil, "Replace failed: stale result")
+		return
+	}
+	replacement := m.searchReplace
+	if m.searchRegex {
+		// Regex mode expands $1-style references against this match.
+		if re, err := searchMatcher(m.searchQuery, m.searchOptions()); err == nil {
+			replacement = re.ReplaceAllString(line[h.Start:h.End], m.searchReplace)
+		}
+	}
+	lines[h.Line-1] = line[:h.Start] + replacement + line[h.End:]
+	if err := os.WriteFile(h.Path, []byte(strings.Join(lines, "\n")), 0o644); err != nil {
+		m.status = uiText("st_replace_failed", map[string]any{"Value": err.Error()}, "Replace failed: "+err.Error())
+		return
+	}
+	m.refreshSearchResults()
+	m.status = uiText("st_replaced_1_match", nil, "Replaced 1 match")
+}
+
+func (m *model) applySearchReplaceAll() {
+	if m.searchByName {
+		m.status = uiText("m_status_replace_needs_contents", nil, "Replace works on file contents (Ctrl+N switches to content search)")
+		return
+	}
+	if !m.searchMode {
+		m.status = uiText("st_enable_replace_mode_first", nil, "Enable replace mode first")
+		return
+	}
+	query := strings.TrimSpace(m.searchQuery)
+	if query == "" || m.searchReplace == "" {
+		m.status = uiText("st_search_replace_text_required", nil, "Search/replace text required")
+		return
+	}
+	matcher := foldMatcher(query)
+	files := make([]string, 0)
+	seen := map[string]struct{}{}
+	for _, h := range m.searchResults {
+		if _, ok := seen[h.Path]; !ok {
+			seen[h.Path] = struct{}{}
+			files = append(files, h.Path)
+		}
+	}
+	// Replace-all is destructive across files: the first press previews, the second applies.
+	signature := query + "\x00" + m.searchReplace + "\x00" + strings.Join(files, "\x00")
+	if m.replaceAllArmed != signature {
+		m.replaceAllArmed = signature
+		m.status = uiText("m_status_replace_all_confirm", map[string]any{"Matches": len(m.searchResults), "Files": len(files)}, "Press Ctrl+A again to replace in all files")
+		return
+	}
+	m.replaceAllArmed = ""
+	updated, fileEdits, failed := 0, 0, 0
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			failed++
+			continue
+		}
+		content := string(b)
+		count := len(matcher.FindAllStringIndex(content, -1))
+		if count == 0 {
+			continue
+		}
+		replaced := matcher.ReplaceAllLiteralString(content, m.searchReplace)
+		if err := os.WriteFile(f, []byte(replaced), 0o644); err != nil {
+			failed++
+			continue
+		}
+		updated += count
+		fileEdits++
+	}
+	m.refreshSearchResults()
+	m.status = uiText("m_status_replaced", map[string]any{"Matches": updated, "Files": fileEdits, "Failed": failed}, "Replaced")
+}
+
+// foldMatcher returns a case-insensitive literal matcher whose match offsets refer to the
+// original text (lowercasing first can change byte lengths and misplace edits).
+func foldMatcher(query string) *regexp.Regexp {
+	return regexp.MustCompile("(?i)" + regexp.QuoteMeta(query))
+}
+
+func replaceCaseInsensitive(text, old, new string) string {
+	if old == "" {
+		return text
+	}
+	return foldMatcher(old).ReplaceAllLiteralString(text, new)
+}
+
+func containsNUL(b []byte) bool {
+	return slices.Contains(b, 0)
+}
+
+func (m *model) openCommandHistory() {
+	all := m.collectCommandHistory()
+	if len(all) == 0 {
+		m.status = uiText("st_no_command_history", nil, "No command history")
+		return
+	}
+	m.cmdHistAll = all
+	m.cmdHistFilter = ""
+	m.applyCommandHistoryFilter()
+	if len(m.prompts.Options) == 0 {
+		m.status = uiText("st_no_command_history", nil, "No command history")
+		return
+	}
+	m.openConfirm(prompt.KindCmdHistory, uiText("m_title_command_history", nil, "Command History"), m.prompts.Options, 0)
+}
+
+func (m *model) collectCommandHistory() []string {
+	base := make([]string, 0, len(m.cmdHistory)+len(m.active().HistoryBack)+len(m.active().HistoryForward)+2)
+	base = append(base, m.active().Path)
+	base = append(base, m.cmdHistory...)
+	for _, v := range slices.Backward(m.active().HistoryBack) {
+		base = append(base, v)
+	}
+	for _, v := range slices.Backward(m.active().HistoryForward) {
+		base = append(base, v)
+	}
+	seen := map[string]struct{}{}
+	out := make([]string, 0, len(base))
+	for _, p := range base {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		if _, ok := seen[p]; ok {
+			continue
+		}
+		seen[p] = struct{}{}
+		out = append(out, p)
+	}
+	return out
+}
+
+func (m *model) handleCommandHistoryTypeAhead(runes []rune) {
+	if len(runes) == 0 || !m.prompts.ConfirmMode || m.prompts.Kind != prompt.KindCmdHistory {
+		return
+	}
+	m.cmdHistFilter += strings.ToLower(string(runes))
+	m.applyCommandHistoryFilter()
+}
+
+func (m *model) handleCommandHistoryBackspace() {
+	if !m.prompts.ConfirmMode || m.prompts.Kind != prompt.KindCmdHistory {
+		return
+	}
+	if len(m.cmdHistFilter) == 0 {
+		return
+	}
+	m.cmdHistFilter = m.cmdHistFilter[:len(m.cmdHistFilter)-1]
+	m.applyCommandHistoryFilter()
+}
+
+func (m *model) applyCommandHistoryFilter() {
+	filter := strings.ToLower(strings.TrimSpace(m.cmdHistFilter))
+	opts := make([]string, 0, len(m.cmdHistAll))
+	paths := make([]string, 0, len(m.cmdHistAll))
+	for _, p := range m.cmdHistAll {
+		if filter != "" && !strings.Contains(strings.ToLower(p), filter) {
+			continue
+		}
+		opts = append(opts, p)
+		paths = append(paths, p)
+	}
+	m.cmdHistPaths = paths
+	if len(opts) == 0 {
+		opts = []string{"(no matches)"}
+		m.cmdHistPaths = []string{""}
+	}
+	sel := 0
+	if m.prompts.Selected >= 0 && m.prompts.Selected < len(opts) {
+		sel = m.prompts.Selected
+	}
+	m.prompts.Options = opts
+	m.prompts.Selected = min(sel, len(opts)-1)
+	if filter == "" {
+		m.status = uiText("st_open_history", nil, "Open history")
+	} else {
+		m.status = uiText("st_history_filter", map[string]any{"Value": filter}, "History filter: "+filter)
+	}
+}
+
+func (m *model) resolvePathInput(input string) (string, error) {
+	raw := strings.TrimSpace(input)
+	if raw == "" {
+		return "", fmt.Errorf("empty path")
+	}
+	if strings.HasPrefix(raw, "~") {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		raw = filepath.Join(home, strings.TrimPrefix(raw, "~"))
+	}
+	if !filepath.IsAbs(raw) {
+		raw = filepath.Join(m.active().Path, raw)
+	}
+	return filepath.Abs(raw)
+}
+
+func (m *model) pushCmdHistory(path string) {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return
+	}
+	if len(m.cmdHistory) > 0 && m.cmdHistory[0] == path {
+		return
+	}
+	m.cmdHistory = append([]string{path}, m.cmdHistory...)
+	if len(m.cmdHistory) > 200 {
+		m.cmdHistory = m.cmdHistory[:200]
+	}
+}
+
+func (m *model) autocompleteQuickCD() {
+	if !m.prompts.Active() || m.prompts.Kind != prompt.KindQuickCD {
+		return
+	}
+	seed := m.prompts.Input
+	sep := string(filepath.Separator)
+	raw := strings.TrimSpace(seed)
+	if raw == "" {
+		raw = m.active().Path + sep
+	}
+
+	baseInput := raw
+	prefix := ""
+	if !strings.HasSuffix(raw, "/") && !strings.HasSuffix(raw, "\\") {
+		baseInput = filepath.Dir(raw)
+		if baseInput == "." {
+			baseInput = ""
+		}
+		prefix = filepath.Base(raw)
+	}
+
+	baseAbs, err := m.resolvePathInput(baseInput)
+	if err != nil {
+		m.status = uiText("st_autocomplete_path_error", map[string]any{"Value": err.Error()}, "Autocomplete path error: "+err.Error())
+		return
+	}
+	entries, err := os.ReadDir(baseAbs)
+	if err != nil {
+		m.status = uiText("st_autocomplete_path_error", map[string]any{"Value": err.Error()}, "Autocomplete path error: "+err.Error())
+		return
+	}
+
+	matches := make([]string, 0, 16)
+	lp := strings.ToLower(prefix)
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		if lp != "" && !strings.HasPrefix(strings.ToLower(e.Name()), lp) {
+			continue
+		}
+		matches = append(matches, filepath.Join(baseAbs, e.Name())+sep)
+	}
+	sort.Strings(matches)
+	if len(matches) == 0 {
+		m.status = uiText("st_no_path_completion_matches", nil, "No path completion matches")
+		return
+	}
+
+	if seed == m.quickCDSeed && len(m.quickCDMatches) == len(matches) {
+		same := true
+		for i := range matches {
+			if matches[i] != m.quickCDMatches[i] {
+				same = false
+				break
+			}
+		}
+		if same {
+			m.quickCDIndex = (m.quickCDIndex + 1) % len(matches)
+		} else {
+			m.quickCDMatches = matches
+			m.quickCDIndex = 0
+		}
+	} else {
+		m.quickCDMatches = matches
+		m.quickCDIndex = 0
+	}
+
+	next := m.quickCDMatches[m.quickCDIndex]
+	m.setPromptInput(next)
+	m.quickCDSeed = next
+	m.status = uiText("st_path_completion", nil, "Path completion")
+}
+
+// rerunSearch restarts the async search after a mode change.
+func (m *model) rerunSearch() tea.Cmd {
+	m.status = uiText("m_status_search_mode", map[string]any{"Names": m.searchByName, "Regex": m.searchRegex}, "Search mode changed")
+	q := strings.TrimSpace(m.searchQuery)
+	if q == "" {
+		return nil
+	}
+	m.searchReqSeq++
+	return searchAsyncCmd(m.searchReqSeq, m.active().Path, q, m.searchOptions())
+}

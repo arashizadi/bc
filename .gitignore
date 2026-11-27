@@ -1,0 +1,17 @@
+# Build output
+bin/
+.bc-userdata.json
+*.exe
+
+# Go coverage/profile artifacts
+coverage
+*.out
+*.test
+*.prof
+coverage.*
+
+# OS/editor noise
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

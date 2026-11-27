@@ -1,0 +1,578 @@
+package app
+
+import (
+	"bytes"
+	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/arash/bc/internal/integration"
+	"github.com/arash/bc/internal/prompt"
+)
+
+type previewProbeMsg struct {
+	Seq      int
+	Path     string
+	Meta     []string
+	Rendered []string
+}
+
+type previewProbeOptions struct {
+	Media   bool
+	Image   bool
+	Video   bool
+	Audio   bool
+	PDF     bool
+	Backend string
+}
+
+func (m *model) openFilePreview(path string) tea.Cmd {
+	if strings.HasPrefix(path, "ssh://") {
+		return m.openRemoteFilePreview(path)
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		m.status = uiText("st_preview_failed", map[string]any{"Value": err.Error()}, "Preview failed: "+err.Error())
+		return nil
+	}
+	const maxBytes = 256 * 1024
+	if len(b) > maxBytes {
+		b = b[:maxBytes]
+	}
+	content := uiText("preview_binary_hint", nil, "(binary file preview not available)")
+	if isLikelyText(b) {
+		content = string(bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n")))
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		m.status = uiText("st_preview_failed", map[string]any{"Value": err.Error()}, "Preview failed: "+err.Error())
+		return nil
+	}
+	m.previewPath = path
+	m.previewLines = strings.Split(content, "\n")
+	m.previewMeta = []string{
+		uiText("preview_meta_path", map[string]any{"Value": path}, "Path: "+path),
+		uiText("preview_meta_size", map[string]any{"Value": fmt.Sprintf("%d B", info.Size())}, fmt.Sprintf("Size: %d B", info.Size())),
+		uiText("preview_meta_permissions", map[string]any{"Value": info.Mode().Perm().String()}, "Permissions: "+info.Mode().Perm().String()),
+		uiText("preview_meta_modified", map[string]any{"Value": info.ModTime().Format(time.RFC3339)}, "Modified: "+info.ModTime().Format(time.RFC3339)),
+		uiText("preview_meta_probe_pending", nil, "Media metadata: loading..."),
+	}
+	m.previewScroll = 0
+	m.openPrompt(prompt.KindFilePreview, uiText("preview_title", nil, "File Preview"), "")
+	m.status = uiText("preview_status_opened", nil, "Opened file preview")
+	m.previewReqSeq++
+	seq := m.previewReqSeq
+	return previewProbeCmd(seq, path, previewProbeOptions{
+		Media:   m.previewMediaOn,
+		Image:   m.previewImageOn,
+		Video:   m.previewVideoOn,
+		Audio:   m.previewAudioOn,
+		PDF:     m.previewPDFOn,
+		Backend: m.previewBackend,
+	})
+}
+
+// openPreviewText shows generated text (e.g. kubectl describe) in the preview window.
+// Such previews are read-only: Enter just closes them.
+func (m *model) openPreviewText(path, title string, lines, meta []string) {
+	m.previewPath = path
+	m.previewLines = lines
+	m.previewMeta = meta
+	m.previewScroll = 0
+	m.previewReqSeq++ // drop any media probe still in flight
+	m.openPrompt(prompt.KindFilePreview, title, "")
+	m.status = uiText("preview_status_opened", nil, "Opened file preview")
+}
+
+// previewIsText reports a preview of generated text rather than a file.
+func (m model) previewIsText() bool {
+	return strings.HasPrefix(m.previewPath, kubeScheme)
+}
+
+func (m *model) openRemoteFilePreview(path string) tea.Cmd {
+	c, rp, ok := m.resolveSSHPanePath(path)
+	if !ok {
+		m.status = uiText("st_preview_failed_invalid_remote_path", nil, "Preview failed: invalid remote path")
+		return nil
+	}
+	fsys, ctx, cancel, err := m.syncRemoteFS(c)
+	if err != nil {
+		m.status = uiText("st_preview_failed", map[string]any{"Value": err.Error()}, "Preview failed: "+err.Error())
+		return nil
+	}
+	defer cancel()
+	out, err := fsys.readHead(ctx, rp, 256*1024)
+	if err != nil {
+		m.status = uiText("st_preview_failed", map[string]any{"Value": err.Error()}, "Preview failed: "+err.Error())
+		return nil
+	}
+	content := uiText("preview_binary_hint", nil, "(binary file preview not available)")
+	if isLikelyText(out) {
+		content = string(bytes.ReplaceAll(out, []byte("\r\n"), []byte("\n")))
+	}
+	m.previewPath = path
+	m.previewLines = strings.Split(content, "\n")
+	name := c.Name
+	if name == "" {
+		name = c.User + "@" + c.Host
+	}
+	m.previewMeta = []string{
+		uiText("preview_meta_path", map[string]any{"Value": rp}, "Path: "+rp),
+		uiText("preview_meta_size", map[string]any{"Value": "remote"}, "Size: remote"),
+		uiText("preview_meta_permissions", map[string]any{"Value": "remote"}, "Permissions: remote"),
+		uiText("preview_meta_modified", map[string]any{"Value": "remote"}, "Modified: remote"),
+		"Connection: " + name,
+		uiText("preview_meta_probe_pending", nil, "Media metadata: loading..."),
+	}
+	m.previewScroll = 0
+	m.openPrompt(prompt.KindFilePreview, uiText("preview_title", nil, "File Preview"), "")
+	m.status = uiText("preview_status_opened", nil, "Opened file preview")
+	m.previewReqSeq++
+	seq := m.previewReqSeq
+	return previewProbeCmd(seq, path, previewProbeOptions{
+		Media:   m.previewMediaOn,
+		Image:   m.previewImageOn,
+		Video:   m.previewVideoOn,
+		Audio:   m.previewAudioOn,
+		PDF:     m.previewPDFOn,
+		Backend: m.previewBackend,
+	})
+}
+
+func isLikelyText(b []byte) bool {
+	if len(b) == 0 {
+		return true
+	}
+	if bytes.IndexByte(b, 0) >= 0 {
+		return false
+	}
+	return utf8.Valid(b)
+}
+
+func previewProbeCmd(seq int, path string, opts previewProbeOptions) tea.Cmd {
+	return func() tea.Msg {
+		meta, rendered := probeMediaDetails(path, opts)
+		return previewProbeMsg{Seq: seq, Path: path, Meta: meta, Rendered: rendered}
+	}
+}
+
+func probeMediaDetails(path string, opts previewProbeOptions) ([]string, []string) {
+	if !opts.Media {
+		return []string{uiText("preview_meta_probe_disabled", nil, "Media metadata: disabled in Preferences")}, nil
+	}
+	if opts.Backend == mediaBackendBuiltin {
+		return []string{uiText("preview_meta_backend_builtin", nil, "Media backend: builtin-fallback (external probing disabled)")}, nil
+	}
+	_, name := filepath.Split(path)
+	ext := strings.ToLower(filepath.Ext(name))
+	if isPDFExt(ext) {
+		if !opts.PDF {
+			return []string{uiText("preview_pdf_disabled", nil, "PDF preview: disabled in Preferences")}, renderMediaTextPreview([]string{uiText("preview_pdf_disabled", nil, "PDF preview: disabled in Preferences")})
+		}
+		return probePDFDetails(path, opts)
+	}
+	if isImageExt(ext) {
+		if !opts.Image {
+			return []string{uiText("preview_image_disabled", nil, "Image preview: disabled in Preferences")}, nil
+		}
+		return probeImageDetails(path)
+	}
+	audio := isAudioExt(ext)
+	video := isVideoExt(ext)
+	if !audio && !video {
+		return nil, nil
+	}
+	if audio && !opts.Audio {
+		return []string{uiText("preview_audio_disabled", nil, "Audio metadata: disabled in Preferences")}, nil
+	}
+	if video && !opts.Video {
+		return []string{uiText("preview_video_disabled", nil, "Video metadata: disabled in Preferences")}, nil
+	}
+	if lines, ok := probeMediaViaFFprobe(path); ok {
+		if video {
+			if thumb, ok := probeVideoThumbnail(path); ok {
+				return lines, thumb
+			}
+		}
+		return lines, renderMediaTextPreview(lines)
+	}
+	if lines, ok := probeMediaViaFFmpeg(path); ok {
+		if video {
+			if thumb, ok := probeVideoThumbnail(path); ok {
+				return lines, thumb
+			}
+		}
+		return lines, renderMediaTextPreview(lines)
+	}
+	lines := []string{uiText("preview_meta_probe_failed", nil, "Media metadata: unavailable")}
+	return lines, renderMediaTextPreview(lines)
+}
+
+func isAudioExt(ext string) bool {
+	switch ext {
+	case ".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".wma":
+		return true
+	default:
+		return false
+	}
+}
+
+func isVideoExt(ext string) bool {
+	switch ext {
+	case ".mp4", ".mkv", ".mov", ".webm", ".avi", ".wmv", ".flv", ".mpeg", ".mpg", ".m4v":
+		return true
+	default:
+		return false
+	}
+}
+
+func probeMediaViaFFprobe(path string) ([]string, bool) {
+	ffprobePath, err := lookTool("ffprobe")
+	if err != nil {
+		return nil, false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, ffprobePath,
+		"-v", "error",
+		"-show_entries", "format=duration,bit_rate,size,format_name:stream=codec_type,codec_name,width,height,sample_rate,channels",
+		"-of", "json", path,
+	)
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, false
+	}
+	var payload struct {
+		Streams []struct {
+			CodecType  string `json:"codec_type"`
+			CodecName  string `json:"codec_name"`
+			Width      int    `json:"width"`
+			Height     int    `json:"height"`
+			SampleRate string `json:"sample_rate"`
+			Channels   int    `json:"channels"`
+		} `json:"streams"`
+		Format struct {
+			FormatName string `json:"format_name"`
+			Duration   string `json:"duration"`
+			BitRate    string `json:"bit_rate"`
+			Size       string `json:"size"`
+		} `json:"format"`
+	}
+	if err := json.Unmarshal(out, &payload, ffprobeJSON); err != nil {
+		return nil, false
+	}
+	lines := []string{uiText("preview_meta_probe_ready", nil, "Media metadata:")}
+	if payload.Format.FormatName != "" {
+		lines = append(lines, "Format: "+payload.Format.FormatName)
+	}
+	if payload.Format.Duration != "" {
+		lines = append(lines, "Duration: "+payload.Format.Duration+" s")
+	}
+	if payload.Format.BitRate != "" {
+		lines = append(lines, "Bitrate: "+payload.Format.BitRate+" bps")
+	}
+	for _, s := range payload.Streams {
+		switch s.CodecType {
+		case "video":
+			lines = append(lines, "Video: "+s.CodecName+fmt.Sprintf(" %dx%d", s.Width, s.Height))
+		case "audio":
+			audio := "Audio: " + s.CodecName
+			if s.SampleRate != "" {
+				audio += " " + s.SampleRate + "Hz"
+			}
+			if s.Channels > 0 {
+				audio += fmt.Sprintf(" ch=%d", s.Channels)
+			}
+			lines = append(lines, audio)
+		}
+	}
+	return lines, true
+}
+
+func probeMediaViaFFmpeg(path string) ([]string, bool) {
+	ffmpegPath, err := lookTool("ffmpeg")
+	if err != nil {
+		return nil, false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, ffmpegPath, "-hide_banner", "-i", path, "-f", "null", "-")
+	out, err := cmd.CombinedOutput()
+	if ctx.Err() != nil || len(out) == 0 {
+		return nil, false
+	}
+	text := string(out)
+	lines := []string{uiText("preview_meta_probe_ready", nil, "Media metadata:"), "Backend: ffmpeg"}
+	reDur := regexp.MustCompile(`Duration:\s*([0-9:.]+),`)
+	reBr := regexp.MustCompile(`bitrate:\s*([0-9]+\s*kb/s|N/A)`)
+	reAud := regexp.MustCompile(`Audio:\s*([^\n\r]+)`)
+	reVid := regexp.MustCompile(`Video:\s*([^\n\r]+)`)
+	if m := reDur.FindStringSubmatch(text); len(m) > 1 {
+		lines = append(lines, "Duration: "+strings.TrimSpace(m[1]))
+	}
+	if m := reBr.FindStringSubmatch(text); len(m) > 1 {
+		lines = append(lines, "Bitrate: "+strings.TrimSpace(m[1]))
+	}
+	if m := reVid.FindStringSubmatch(text); len(m) > 1 {
+		lines = append(lines, "Video: "+strings.TrimSpace(m[1]))
+	}
+	if m := reAud.FindStringSubmatch(text); len(m) > 1 {
+		lines = append(lines, "Audio: "+strings.TrimSpace(m[1]))
+	}
+	return lines, true
+}
+
+func isImageExt(ext string) bool {
+	switch ext {
+	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tiff", ".tif":
+		return true
+	default:
+		return false
+	}
+}
+
+func isPDFExt(ext string) bool {
+	return ext == ".pdf"
+}
+
+func renderMediaTextPreview(lines []string) []string {
+	out := []string{uiText("preview_media_text_title", nil, "Media Preview"), ""}
+	out = append(out, lines...)
+	return out
+}
+
+func probeVideoThumbnail(path string) ([]string, bool) {
+	ffmpegPath, err := lookTool("ffmpeg")
+	if err != nil {
+		return nil, false
+	}
+	chafaPath, err := lookTool("chafa")
+	if err != nil {
+		return nil, false
+	}
+	tmp, err := os.CreateTemp("", "bc-video-thumb-*.png")
+	if err != nil {
+		return nil, false
+	}
+	tmpPath := tmp.Name()
+	_ = tmp.Close()
+	defer os.Remove(tmpPath)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2500*time.Millisecond)
+	defer cancel()
+	extract := exec.CommandContext(ctx, ffmpegPath, "-hide_banner", "-loglevel", "error", "-ss", "00:00:01", "-i", path, "-frames:v", "1", "-y", tmpPath)
+	if err := extract.Run(); err != nil {
+		return nil, false
+	}
+	ctx2, cancel2 := context.WithTimeout(context.Background(), 1500*time.Millisecond)
+	defer cancel2()
+	render := exec.CommandContext(ctx2, chafaPath, "--format=symbols", "--size=72x26", tmpPath)
+	out, err := render.Output()
+	if err != nil || len(out) == 0 {
+		return nil, false
+	}
+	return strings.Split(string(bytes.ReplaceAll(out, []byte("\r\n"), []byte("\n"))), "\n"), true
+}
+
+func probePDFDetails(path string, opts previewProbeOptions) ([]string, []string) {
+	if opts.Backend == mediaBackendBuiltin {
+		lines := []string{uiText("preview_pdf_backend_builtin", nil, "PDF preview: builtin fallback active (external parser disabled)")}
+		return lines, renderMediaTextPreview(lines)
+	}
+	pdftotextPath, err := lookTool("pdftotext")
+	if err != nil {
+		lines := []string{uiText("preview_pdf_unavailable", nil, "PDF preview: pdftotext not installed")}
+		return lines, renderMediaTextPreview(lines)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2500*time.Millisecond)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, pdftotextPath, "-f", "1", "-l", "1", "-nopgbrk", path, "-")
+	out, err := cmd.Output()
+	if err != nil || len(out) == 0 {
+		lines := []string{uiText("preview_pdf_failed", nil, "PDF preview: unavailable")}
+		return lines, renderMediaTextPreview(lines)
+	}
+	text := strings.TrimSpace(string(bytes.ReplaceAll(out, []byte("\r\n"), []byte("\n"))))
+	lines := []string{uiText("preview_pdf_title", nil, "PDF Preview (page 1)")}
+	for ln := range strings.SplitSeq(text, "\n") {
+		ln = strings.TrimSpace(ln)
+		if ln == "" {
+			continue
+		}
+		lines = append(lines, ln)
+		if len(lines) > 120 {
+			lines = append(lines, "...")
+			break
+		}
+	}
+	if len(lines) == 1 {
+		lines = append(lines, uiText("preview_pdf_empty", nil, "(no extractable text on page 1)"))
+	}
+	return []string{uiText("preview_meta_probe_ready", nil, "Media metadata:"), "Format: pdf"}, lines
+}
+
+func probeImageDetails(path string) ([]string, []string) {
+	ffprobePath, ffprobeErr := lookTool("ffprobe")
+	chafaPath, chafaErr := lookTool("chafa")
+	meta := []string{uiText("preview_meta_probe_ready", nil, "Media metadata:")}
+	if ffprobeErr == nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 350*time.Millisecond)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, ffprobePath,
+			"-v", "error",
+			"-select_streams", "v:0",
+			"-show_entries", "stream=codec_name,width,height,pix_fmt",
+			"-show_entries", "format=format_name",
+			"-of", "json", path,
+		)
+		out, err := cmd.Output()
+		if err == nil {
+			var payload struct {
+				Streams []struct {
+					CodecName string `json:"codec_name"`
+					Width     int    `json:"width"`
+					Height    int    `json:"height"`
+					PixFmt    string `json:"pix_fmt"`
+				} `json:"streams"`
+				Format struct {
+					FormatName string `json:"format_name"`
+				} `json:"format"`
+			}
+			if json.Unmarshal(out, &payload, ffprobeJSON) == nil {
+				if payload.Format.FormatName != "" {
+					meta = append(meta, "Format: "+payload.Format.FormatName)
+				}
+				if len(payload.Streams) > 0 {
+					s := payload.Streams[0]
+					meta = append(meta, "Image: "+s.CodecName+fmt.Sprintf(" %dx%d", s.Width, s.Height))
+					if s.PixFmt != "" {
+						meta = append(meta, "Pixel format: "+s.PixFmt)
+					}
+				}
+			}
+		}
+	}
+	if chafaErr != nil {
+		meta = append(meta, uiText("preview_image_render_unavailable", nil, "Image render: chafa not installed"))
+		return meta, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 450*time.Millisecond)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, chafaPath, "--format=symbols", "--size=72x28", path)
+	out, err := cmd.Output()
+	if err != nil {
+		meta = append(meta, uiText("preview_image_render_failed", nil, "Image render: unavailable"))
+		return meta, nil
+	}
+	rendered := strings.Split(string(bytes.ReplaceAll(out, []byte("\r\n"), []byte("\n"))), "\n")
+	return meta, rendered
+}
+
+// editorDoneMsg is delivered when an editor that took over the terminal exits.
+type editorDoneMsg struct {
+	Path string
+	Err  error
+}
+
+// openInEditor opens path in the configured editor (or the OS opener). Terminal editors are run
+// through tea.ExecProcess so they own the terminal while Bubble Tea is suspended.
+func (m *model) openInEditor(path string, readOnly bool) (tea.Cmd, error) {
+	if strings.HasPrefix(path, "ssh://") {
+		if readOnly {
+			tmp, err := m.downloadRemoteToTemp(path)
+			if err != nil {
+				return nil, err
+			}
+			return m.openInEditor(tmp, true)
+		}
+		c, rp, ok := m.resolveSSHPanePath(path)
+		if !ok {
+			return nil, fmt.Errorf("invalid ssh path: %s", path)
+		}
+		remoteCmd := integration.TerminalEditorCommand() + " " + remoteShellPath(rp)
+		cmd := exec.Command("ssh", sshCommandArgs(c, remoteCmd, "-t")...)
+		return tea.ExecProcess(cmd, func(err error) tea.Msg { return editorDoneMsg{Path: path, Err: err} }), nil
+	}
+	ed, ok := integration.EditorFor(path, readOnly)
+	if !ok {
+		return nil, integration.OpenPath(path)
+	}
+	if ed.Terminal {
+		return tea.ExecProcess(ed.Cmd, func(err error) tea.Msg { return editorDoneMsg{Path: path, Err: err} }), nil
+	}
+	if err := ed.Cmd.Start(); err != nil {
+		return nil, integration.OpenPath(path)
+	}
+	go func() { _ = ed.Cmd.Wait() }()
+	return nil, nil
+}
+
+// ffprobeJSON tolerates invalid UTF-8: media tags frequently contain it and a bad tag
+// should not hide the rest of the metadata.
+var ffprobeJSON = jsontext.AllowInvalidUTF8(true)
+
+// openFiles opens local files using the configured opener rules (RFC H9). Terminal tools
+// run one after another in the foreground; GUI tools and the OS opener start detached.
+// The last failure, if any, is left in m.openErr for the caller's status line.
+func (m *model) openFiles(paths []string) tea.Cmd {
+	m.openErr = ""
+	var cmds []tea.Cmd
+	for _, p := range paths {
+		plan, err := integration.ResolveOpener(m.cfg.Openers, p)
+		switch {
+		case err != nil:
+			m.openErr = uiText("m_err_opener_missing", map[string]any{"Rule": plan.Rule, "Path": filepath.Base(p)}, "Opener for "+plan.Rule+" is not installed")
+		case plan.Cmd == nil:
+			if err := integration.OpenPath(p); err != nil {
+				m.openErr = err.Error()
+			}
+		case plan.Terminal:
+			path := p
+			cmds = append(cmds, tea.ExecProcess(plan.Cmd, func(err error) tea.Msg { return editorDoneMsg{Path: path, Err: err} }))
+		default:
+			if err := plan.Cmd.Start(); err != nil {
+				m.openErr = err.Error()
+				continue
+			}
+			go func() { _ = plan.Cmd.Wait() }()
+		}
+	}
+	return tea.Sequence(cmds...)
+}
+
+// toolOverrides maps a tool name to an explicit path from config ("tools:"). It is set once
+// at startup and only read afterwards, so preview goroutines may use it freely.
+var toolOverrides map[string]string
+
+// lookTool finds an external tool (RFC §24): the configured path first, then PATH, then a
+// copy bundled in a "tools" folder next to the bc executable.
+func lookTool(name string) (string, error) {
+	if p := toolOverrides[name]; p != "" {
+		if _, err := os.Stat(p); err == nil {
+			return p, nil
+		}
+	}
+	if p, err := exec.LookPath(name); err == nil {
+		return p, nil
+	}
+	if exe, err := os.Executable(); err == nil {
+		bundled := filepath.Join(filepath.Dir(exe), "tools", name)
+		if runtime.GOOS == "windows" {
+			bundled += ".exe"
+		}
+		if _, err := os.Stat(bundled); err == nil {
+			return bundled, nil
+		}
+	}
+	return "", exec.ErrNotFound
+}

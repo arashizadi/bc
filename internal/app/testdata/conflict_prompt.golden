@@ -1,0 +1,22 @@
+bc Tab 1 sort name · hidden off · sel 0 · global 0 · queue 0 · policy skip · panes 2 tiled
+╭ ▘ ╮
+│ <ROOT> ▏╭ ╮▕al › Temp › bc-golden › src │
+│ 📁 ../ ▏│ │▕ │
+│ 📁 docs/ ▏│ Destination already exists: │▕ │
+│ 📁 src/ ▏│ <dst>/notes.txt │▕ │
+│ 📄 notes.txt ▏│ │▕ │
+│ 🖼 photo.png ▏│ │▕ │
+│ ▏│ ▸ Skip │▕ │
+│ ▏│ Overwrite │▕ │
+│ ▏│ Keep both │▕ │
+│ ▏│ Skip all │▕ │
+│ ▏│ Overwrite all │▕ │
+│ ▏│ Cancel operation │▕ │
+│ ▏│ │▕ │
+│ ▏│ ↑↓ ←→ choose Enter confirm Backspace back Esc close │▕ │
+│ ▏│ │▕ │
+│ ▏╰ ╯▕ │
+│ dir | size:- | ext: | mod:- ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄ │
+╰ ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄ ╯
+Ready
+ ⇧ ^ F1 Help F2 Rename F3 Search F4 Monitor F5 Refresh F6 Connect F7 Move F8 Copy F9 Paste F10 Quit F11 Panes F12 Prefs

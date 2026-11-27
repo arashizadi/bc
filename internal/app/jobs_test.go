@@ -1,0 +1,182 @@
+package app
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/arash/bc/internal/journal"
+	"github.com/arash/bc/internal/ops"
+	"github.com/arash/bc/internal/prompt"
+	"github.com/charmbracelet/x/ansi"
+)
+
+// pumpJob feeds worker events back into the model until the job finishes.
+func pumpJob(t *testing.T, m *model, onAsk func(*model)) {
+	t.Helper()
+	deadline := time.After(10 * time.Second)
+	for m.job != nil {
+		select {
+		case msg := <-m.job.events:
+			next, _ := m.Update(msg)
+			*m = next.(model)
+			if _, ok := msg.(opAskMsg); ok && onAsk != nil {
+				onAsk(m)
+			}
+		case <-deadline:
+			t.Fatal("job did not finish")
+		}
+	}
+}
+
+func TestJob_QueueRunsInBackgroundAndTrimsQueue(t *testing.T) {
+	src, dst := t.TempDir(), t.TempDir()
+	writeFile(t, filepath.Join(src, "a.txt"), "A")
+	m := newTestModel(t, src, dst)
+	cursorTo(t, &m, "a.txt")
+	m.stageTask(ops.TaskCopy)
+	m.executeQueue()
+	if m.job == nil {
+		t.Fatal("expected a background job")
+	}
+	pumpJob(t, &m, nil)
+	if len(m.queue.Tasks) != 0 {
+		t.Fatalf("queue not trimmed: %d", len(m.queue.Tasks))
+	}
+	if b, _ := os.ReadFile(filepath.Join(dst, "a.txt")); string(b) != "A" {
+		t.Fatalf("copy missing, status=%q", m.status)
+	}
+}
+
+func TestJob_AskPolicyOpensConflictPrompt(t *testing.T) {
+	src, dst := t.TempDir(), t.TempDir()
+	writeFile(t, filepath.Join(src, "a.txt"), "new")
+	writeFile(t, filepath.Join(dst, "a.txt"), "old")
+	m := newTestModel(t, src, dst)
+	m.queuePolicy = ops.ConflictAsk
+	cursorTo(t, &m, "a.txt")
+	m.stageTask(ops.TaskCopy)
+	m.executeQueue()
+	asked := false
+	pumpJob(t, &m, func(m *model) {
+		if m.prompts.Kind != prompt.KindConflict {
+			t.Fatalf("expected conflict prompt, got %q", m.prompts.Kind)
+		}
+		asked = true
+		m.prompts.Selected = 1 // Overwrite
+		m.submitConfirmPrompt()
+	})
+	if !asked {
+		t.Fatal("conflict prompt never shown")
+	}
+	if b, _ := os.ReadFile(filepath.Join(dst, "a.txt")); string(b) != "new" {
+		t.Fatalf("overwrite not applied: %q", b)
+	}
+}
+
+func TestJob_DismissedConflictPromptSkips(t *testing.T) {
+	src, dst := t.TempDir(), t.TempDir()
+	writeFile(t, filepath.Join(src, "a.txt"), "new")
+	writeFile(t, filepath.Join(dst, "a.txt"), "old")
+	m := newTestModel(t, src, dst)
+	m.queuePolicy = ops.ConflictAsk
+	cursorTo(t, &m, "a.txt")
+	m.stageTask(ops.TaskCopy)
+	m.executeQueue()
+	pumpJob(t, &m, func(m *model) {
+		next, _ := m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+		*m = next.(model)
+	})
+	if b, _ := os.ReadFile(filepath.Join(dst, "a.txt")); string(b) != "old" {
+		t.Fatalf("dismissed prompt should skip, got %q", b)
+	}
+}
+
+func TestJob_PauseAndCancelRemovesPartialFile(t *testing.T) {
+	src, dst := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(src, "big.bin"), make([]byte, 8<<20), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m := newTestModel(t, src, dst)
+	cursorTo(t, &m, "big.bin")
+	m.togglePause(false)
+	m.stageTask(ops.TaskCopy)
+	m.executeQueue()
+	if !m.job.gate.Paused() {
+		t.Fatal("job should start paused")
+	}
+	m.cancelJob()
+	pumpJob(t, &m, nil)
+	if !strings.Contains(strings.ToLower(m.status), "cancel") {
+		t.Fatalf("status = %q", m.status)
+	}
+	if _, err := os.Stat(filepath.Join(dst, "big.bin")); !os.IsNotExist(err) {
+		t.Fatal("partial file left after cancel")
+	}
+	if len(m.queue.Tasks) != 1 {
+		t.Fatal("canceled task should stay queued for retry")
+	}
+}
+
+func TestView_FitsTerminal(t *testing.T) {
+	root := t.TempDir()
+	for i := range 80 {
+		writeFile(t, filepath.Join(root, fmt.Sprintf("f%02d-%s.txt", i, strings.Repeat("long", i%20))), "x")
+	}
+	for _, bar := range []bool{false, true} {
+		for _, size := range [][2]int{{60, 20}, {101, 30}, {200, 50}} {
+			w, h := size[0], size[1]
+			m := newTestModel(t, root, root)
+			m.showMonitorBar = bar
+			var mm tea.Model = m
+			mm, _ = mm.Update(tea.WindowSizeMsg{Width: w, Height: h})
+			lines := strings.Split(mm.View().Content, "\n")
+			if len(lines) > h {
+				t.Errorf("bar=%v %dx%d rendered %d lines", bar, w, h, len(lines))
+			}
+			for i, l := range lines {
+				if lw := ansi.StringWidth(l); lw > w {
+					t.Errorf("bar=%v %dx%d line %d is %d cells wide", bar, w, h, i, lw)
+					break
+				}
+			}
+		}
+	}
+}
+
+func TestJob_CanceledCopyIsJournaledAndRetryable(t *testing.T) {
+	src, dst := t.TempDir(), t.TempDir()
+	writeFile(t, filepath.Join(src, "a.txt"), "A")
+	m := newTestModel(t, src, dst)
+	cursorTo(t, &m, "a.txt")
+	m.togglePause(false)
+	m.stageTask(ops.TaskCopy)
+	m.executeQueue()
+	m.cancelJob()
+	pumpJob(t, &m, nil)
+	m.togglePause(false) // resume for the retry
+	m.queue.Clear()
+
+	m.openHistory()
+	if m.prompts.Kind != prompt.KindHistory || !strings.HasPrefix(m.prompts.Options[0], "↻") {
+		t.Fatalf("history should list the canceled copy as retryable: %v", m.prompts.Options)
+	}
+	m.prompts.Selected = 0
+	m.submitConfirmPrompt()
+	if len(m.queue.Tasks) != 1 {
+		t.Fatalf("retry should queue the task, queue=%d status=%q", len(m.queue.Tasks), m.status)
+	}
+	m.executeQueue()
+	pumpJob(t, &m, nil)
+	if b, _ := os.ReadFile(filepath.Join(dst, "a.txt")); string(b) != "A" {
+		t.Fatalf("retried copy did not complete: %q", m.status)
+	}
+	entries, _ := m.journal.Recent(5)
+	if len(entries) != 2 || entries[0].Status != journal.StatusOK || entries[1].Status != journal.StatusCanceled {
+		t.Fatalf("journal = %+v", entries)
+	}
+}

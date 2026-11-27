@@ -1,0 +1,353 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/arash/bc/internal/fs"
+	"github.com/arash/bc/internal/prompt"
+	"github.com/arash/bc/internal/remote"
+)
+
+// remoteFS is the set of remote operations bc needs. The native implementation uses
+// SSH+SFTP directly (RFC J2–J5); the CLI implementation drives the ssh/scp binaries and is
+// used for hosts that need ProxyJump/ProxyCommand or are configured with backend: cli.
+type remoteFS interface {
+	list(ctx context.Context, rp string) (dir string, entries []remote.Entry, err error)
+	exists(ctx context.Context, rp string) (bool, error)
+	readHead(ctx context.Context, rp string, n int64) ([]byte, error)
+	removeAll(ctx context.Context, rp string) error
+	rename(ctx context.Context, oldPath, newPath string) error
+	create(ctx context.Context, rp string, dir bool) error
+	upload(t remote.Transfer, local, rp string) error
+	download(t remote.Transfer, rp, local string) error
+	replace(ctx context.Context, staged, dst string) error
+	treeSize(rp string) int64
+	resolve(rp string) string
+}
+
+// useCLI reports whether a profile must go through the ssh/scp binaries.
+func useCLI(c remote.Profile) bool {
+	switch strings.ToLower(c.Backend) {
+	case "cli":
+		return true
+	case "native":
+		return false
+	}
+	for _, h := range remote.LoadSSHConfig() {
+		if h.NeedsCLI && (strings.EqualFold(h.Alias, c.Host) || strings.EqualFold(h.Alias, c.Name)) {
+			return true
+		}
+	}
+	return false
+}
+
+// openRemoteFS returns a backend for c. ask may be nil, in which case only agent and key
+// authentication are attempted (used on the UI goroutine, which must never block on a prompt).
+func openRemoteFS(ctx context.Context, pool *remote.Pool, c remote.Profile, ask remote.Prompter) (remoteFS, error) {
+	if useCLI(c) || pool == nil {
+		return cliFS{prof: c}, nil
+	}
+	client, err := pool.Get(ctx, connectionKey(c), c, ask)
+	if err != nil {
+		return nil, err
+	}
+	return nativeFS{c: client}, nil
+}
+
+// syncRemoteFS opens a backend from the UI goroutine: no prompts, short timeout. The async
+// listing that displayed the pane has normally established the pooled connection already.
+func (m *model) syncRemoteFS(c remote.Profile) (remoteFS, context.Context, context.CancelFunc, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), sshQuickTimeout)
+	fsys, err := openRemoteFS(ctx, m.remotePool, c, nil)
+	if err != nil {
+		cancel()
+		return nil, nil, nil, err
+	}
+	return fsys, ctx, cancel, nil
+}
+
+type nativeFS struct{ c *remote.Client }
+
+func (n nativeFS) list(ctx context.Context, rp string) (string, []remote.Entry, error) {
+	return n.c.List(ctx, rp)
+}
+func (n nativeFS) exists(_ context.Context, rp string) (bool, error) { return n.c.Exists(rp) }
+func (n nativeFS) readHead(_ context.Context, rp string, max int64) ([]byte, error) {
+	return n.c.ReadHead(rp, max)
+}
+func (n nativeFS) removeAll(_ context.Context, rp string) error      { return n.c.RemoveAll(rp) }
+func (n nativeFS) rename(_ context.Context, o, nw string) error      { return n.c.Rename(o, nw) }
+func (n nativeFS) create(_ context.Context, rp string, d bool) error { return n.c.Create(rp, d) }
+func (n nativeFS) upload(t remote.Transfer, l, rp string) error      { return n.c.Upload(t, l, rp) }
+func (n nativeFS) download(t remote.Transfer, rp, l string) error    { return n.c.Download(t, rp, l) }
+func (n nativeFS) replace(_ context.Context, s, d string) error      { return n.c.Replace(s, d) }
+func (n nativeFS) treeSize(rp string) int64                          { return n.c.TreeSize(rp) }
+func (n nativeFS) resolve(rp string) string                          { return n.c.Resolve(rp) }
+
+type cliFS struct{ prof remote.Profile }
+
+func (c cliFS) list(ctx context.Context, rp string) (string, []remote.Entry, error) {
+	names, cwd, err := sshListDir(c.prof, rp)
+	if err != nil {
+		return rp, nil, err
+	}
+	out := make([]remote.Entry, 0, len(names))
+	for _, n := range names {
+		clean := strings.TrimSuffix(n, "/")
+		if clean == "" || clean == "." || clean == ".." {
+			continue
+		}
+		out = append(out, remote.Entry{Name: clean, Path: path.Join(cwd, clean), IsDir: strings.HasSuffix(n, "/")})
+	}
+	return cwd, out, nil
+}
+func (c cliFS) exists(ctx context.Context, rp string) (bool, error) {
+	return remoteExists(ctx, c.prof, rp)
+}
+func (c cliFS) readHead(ctx context.Context, rp string, n int64) ([]byte, error) {
+	return sshReadFileHead(c.prof, rp, int(n))
+}
+func (c cliFS) removeAll(ctx context.Context, rp string) error {
+	_, err := runSSH(ctx, c.prof, "rm -rf -- "+remoteShellPath(rp))
+	return err
+}
+func (c cliFS) rename(ctx context.Context, oldPath, newPath string) error {
+	q := remoteShellPath(newPath)
+	_, err := runSSH(ctx, c.prof, "if [ -e "+q+" ] || [ -L "+q+" ]; then echo 'destination already exists' >&2; exit 3; fi; mv -- "+remoteShellPath(oldPath)+" "+q)
+	return err
+}
+func (c cliFS) create(ctx context.Context, rp string, dir bool) error {
+	q := remoteShellPath(rp)
+	cmd := "mkdir -p -- " + q
+	if !dir {
+		cmd = "mkdir -p -- " + remoteShellPath(path.Dir(rp)) + " && set -C && : > " + q
+	}
+	_, err := runSSH(ctx, c.prof, cmd)
+	return err
+}
+func (c cliFS) upload(t remote.Transfer, local, rp string) error {
+	return scpTransfer(transferCtx(t), endpoint{path: local}, endpoint{remote: true, prof: c.prof, path: rp})
+}
+func (c cliFS) download(t remote.Transfer, rp, local string) error {
+	return scpTransfer(transferCtx(t), endpoint{remote: true, prof: c.prof, path: rp}, endpoint{path: local})
+}
+func (c cliFS) replace(ctx context.Context, staged, dst string) error {
+	q, s := remoteShellPath(dst), remoteShellPath(staged)
+	_, err := runSSH(ctx, c.prof, "rm -rf -- "+q+" && mv -- "+s+" "+q)
+	return err
+}
+func (c cliFS) treeSize(string) int64    { return 0 }
+func (c cliFS) resolve(rp string) string { return rp }
+
+func transferCtx(t remote.Transfer) context.Context {
+	if t.Ctx != nil {
+		return t.Ctx
+	}
+	return context.Background()
+}
+
+// ---- Interactive authentication -------------------------------------------------------
+
+type authReply struct {
+	Answer string
+	Err    error
+}
+
+// authAskMsg carries a question from a connection attempt to the UI.
+type authAskMsg struct {
+	Q     remote.Question
+	Reply chan authReply
+}
+
+func waitAuthEvent(ch chan tea.Msg) tea.Cmd {
+	return func() tea.Msg { return <-ch }
+}
+
+// prompter returns a remote.Prompter that routes questions through the UI. It is safe to call
+// from worker goroutines; it must never be called on the UI goroutine.
+func (m model) prompter() remote.Prompter {
+	ch := m.authEvents
+	if ch == nil {
+		return nil
+	}
+	return func(ctx context.Context, q remote.Question) (string, error) {
+		reply := make(chan authReply, 1)
+		select {
+		case ch <- authAskMsg{Q: q, Reply: reply}:
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+		select {
+		case r := <-reply:
+			return r.Answer, r.Err
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+	}
+}
+
+// handleAuthAsk shows the next authentication question (one at a time).
+func (m *model) handleAuthAsk(msg authAskMsg) tea.Cmd {
+	m.authQueue = append(m.authQueue, msg)
+	if len(m.authQueue) == 1 {
+		m.showAuthQuestion()
+	}
+	return waitAuthEvent(m.authEvents)
+}
+
+func (m *model) showAuthQuestion() {
+	if len(m.authQueue) == 0 {
+		return
+	}
+	q := m.authQueue[0].Q
+	if q.Kind == remote.AskHostKey {
+		m.openConfirm(prompt.KindAuth, q.Text, []string{uiText("m_opt_no", nil, "No"), uiText("m_opt_yes", nil, "Yes")}, 0)
+		return
+	}
+	m.openPrompt(prompt.KindAuth, q.Text, "")
+	m.promptSecret = q.Secret
+}
+
+// answerAuth replies to the pending question; err != nil declines it.
+func (m *model) answerAuth(answer string, err error) {
+	if len(m.authQueue) == 0 {
+		return
+	}
+	head := m.authQueue[0]
+	m.authQueue = m.authQueue[1:]
+	head.Reply <- authReply{Answer: answer, Err: err}
+	m.promptSecret = false
+	m.prompts.Close()
+	m.showAuthQuestion()
+}
+
+// ---- Async remote listing ---------------------------------------------------------------
+
+type remoteListedMsg struct {
+	PanePath string
+	Key      string
+	Dir      string
+	Entries  []remote.Entry
+	Err      error
+}
+
+// remoteListCmd lists a remote pane in the background; it may prompt for credentials.
+func (m *model) remoteListCmd(panePath string) tea.Cmd {
+	c, rp, ok := m.resolveSSHPanePath(panePath)
+	if !ok {
+		return nil
+	}
+	pool, ask, key := m.remotePool, m.prompter(), connectionKey(c)
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute) // includes time spent answering prompts
+		defer cancel()
+		fsys, err := openRemoteFS(ctx, pool, c, ask)
+		if err != nil {
+			return remoteListedMsg{PanePath: panePath, Key: key, Err: err}
+		}
+		dir, entries, err := fsys.list(ctx, rp)
+		return remoteListedMsg{PanePath: panePath, Key: key, Dir: dir, Entries: entries, Err: err}
+	}
+}
+
+// applyRemoteListing installs a finished listing into whichever pane still shows it.
+func (m *model) applyRemoteListing(msg remoteListedMsg) {
+	for i := range m.panes {
+		p := &m.panes[i]
+		if p.Path != msg.PanePath {
+			continue
+		}
+		p.Loading = false
+		if msg.Err != nil {
+			p.Error = msg.Err.Error()
+			p.Entries = nil
+			p.Cursor = 0
+			if errors.Is(msg.Err, remote.ErrHostKeyChanged) {
+				m.status = msg.Err.Error()
+			}
+			continue
+		}
+		p.Error = ""
+		keep := ""
+		if p.Cursor >= 0 && p.Cursor < len(p.Entries) {
+			keep = p.Entries[p.Cursor].Name
+		}
+		parent := myComputerPath
+		if msg.Dir != "/" {
+			parent = buildSSHPanePath(msg.Key, path.Dir(msg.Dir))
+		}
+		entries := make([]fs.Entry, 0, len(msg.Entries))
+		for _, e := range msg.Entries {
+			if !m.cfg.ShowHidden && strings.HasPrefix(e.Name, ".") {
+				continue
+			}
+			if !m.passesFilters(p, e.Name, e.IsDir) {
+				continue
+			}
+			entries = append(entries, fs.Entry{
+				Name: e.Name, Path: buildSSHPanePath(msg.Key, e.Path), IsDir: e.IsDir, IsLink: e.IsLink,
+				Size: e.Size, ModTime: e.ModTime, Ext: strings.ToLower(filepath.Ext(e.Name)),
+			})
+		}
+		fs.SortEntries(entries, m.sortModes[m.sortIndex], m.cfg.SortAsc)
+		p.Entries = append([]fs.Entry{{Name: "..", Path: parent, IsDir: true}}, entries...)
+		resolved := buildSSHPanePath(msg.Key, msg.Dir)
+		if p.Path != resolved {
+			p.Path = resolved // "~" resolves to the absolute home folder
+		}
+		p.Cursor = min(p.Cursor, len(p.Entries)-1)
+		for i, e := range p.Entries {
+			if e.Name == keep {
+				p.Cursor = i
+				break
+			}
+		}
+		selectPending(p)
+	}
+}
+
+// selectPending moves the cursor to the entry requested before the listing arrived
+// (e.g. the folder we just left when going back).
+func selectPending(p *pane) {
+	if p.SelectPath == "" {
+		return
+	}
+	for i, e := range p.Entries {
+		if e.Path == p.SelectPath {
+			p.Cursor = i
+			break
+		}
+	}
+	p.SelectPath = ""
+}
+
+// passesFilters applies the pane and global name/extension filters.
+func (m *model) passesFilters(p *pane, name string, isDir bool) bool {
+	return matchFilterExpr(name, p.Filter) && matchFilterExpr(name, m.globalFilter) &&
+		matchExtFilter(name, isDir, p.ExtFilter) && matchExtFilter(name, isDir, m.globalExtFilter)
+}
+
+// remoteDownloadTemp downloads a remote file into a private temp folder (for viewing).
+func remoteDownloadTemp(ctx context.Context, fsys remoteFS, rp string) (string, error) {
+	dir, err := os.MkdirTemp("", "bc-remote-")
+	if err != nil {
+		return "", err
+	}
+	name := path.Base(fsys.resolve(rp))
+	if name == "" || name == "." || name == "/" {
+		name = "remote.tmp"
+	}
+	dst := filepath.Join(dir, name)
+	if err := fsys.download(remote.Transfer{Ctx: ctx}, rp, dst); err != nil {
+		_ = os.RemoveAll(dir)
+		return "", err
+	}
+	return dst, nil
+}

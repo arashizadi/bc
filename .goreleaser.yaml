@@ -1,0 +1,58 @@
+# GoReleaser v2 configuration (RFC M6): static binaries, archives, checksums, and
+# Linux packages. Run locally with: goreleaser release --snapshot --clean
+version: 2
+
+project_name: bc
+
+before:
+  hooks:
+    - go mod tidy
+
+builds:
+  - id: bc
+    main: ./cmd/bc
+    binary: bc
+    env:
+      - CGO_ENABLED=0
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+
+archives:
+  - id: bc
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - RFC.md
+
+checksum:
+  name_template: checksums.txt
+
+nfpms:
+  - id: bc
+    package_name: bold-commander
+    file_name_template: "{{ .ConventionalFileName }}"
+    vendor: Bold Commander
+    homepage: https://github.com/arash/bc
+    maintainer: Arash Izadi
+    description: Keyboard-first dual-pane terminal file manager.
+    formats: [deb, rpm, apk]
+    bindir: /usr/bin
+    suggests:
+      - openssh-client
+      - ffmpeg
+      - chafa
+      - poppler-utils
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^docs:"
+      - "^test:"

@@ -1,0 +1,397 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/arash/bc/internal/config"
+	"github.com/arash/bc/internal/journal"
+	"github.com/arash/bc/internal/ops"
+	"github.com/arash/bc/internal/prompt"
+	"github.com/arash/bc/internal/remote"
+)
+
+// opJob is a copy/move batch running in a background goroutine. The UI talks to it only
+// through its channels and the pause gate / cancel func, so Update never blocks on I/O.
+type opJob struct {
+	id        int
+	source    string // "queue", "shift", or "direct"
+	tasks     []ops.Task
+	cancel    context.CancelFunc
+	gate      *ops.PauseGate
+	events    chan tea.Msg
+	askReply  chan ops.ConflictPolicy
+	asking    bool
+	askAll    ops.ConflictPolicy
+	taskIndex int
+	progress  ops.Progress
+	started   time.Time
+}
+
+type opProgressMsg struct {
+	ID       int
+	Task     int
+	Progress ops.Progress
+}
+
+type opAskMsg struct {
+	ID       int
+	Src, Dst string
+}
+
+type opDoneMsg struct {
+	ID        int
+	Completed []string // IDs of tasks that finished
+	Err       error
+}
+
+type pendingJob struct {
+	source string
+	tasks  []ops.Task
+}
+
+func waitOpEvent(ch chan tea.Msg) tea.Cmd {
+	return func() tea.Msg { return <-ch }
+}
+
+// Update wraps the main reducer so helpers deep in the call tree can schedule commands
+// (e.g. starting a background job from a prompt submit) via m.pendingCmds.
+func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	layer := m.currentLayer()
+	next, cmd := m.update(msg)
+	nm, ok := next.(model)
+	if !ok {
+		return next, cmd
+	}
+	// Bubble Tea renders after every message. A key release that leaves the footer layer
+	// as it was changes nothing on screen, so the previous frame is reused (halving the
+	// rendering per keystroke on terminals that report releases).
+	_, release := msg.(tea.KeyReleaseMsg)
+	nm.reuseFrame = release && nm.currentLayer() == layer
+	// A conflict prompt dismissed by any means other than an answer resolves as "skip"
+	// so the worker goroutine never stays blocked.
+	if nm.job != nil && nm.job.asking && nm.prompts.Kind != prompt.KindConflict {
+		nm.answerConflict(ops.ConflictSkip, false)
+	}
+	// Likewise a dismissed authentication prompt declines the question.
+	if len(nm.authQueue) > 0 && nm.prompts.Kind != prompt.KindAuth {
+		nm.answerAuth("", remote.ErrCanceled)
+	}
+	nm.syncWatches()
+	nm.syncInfoPane()
+	if len(nm.pendingCmds) == 0 {
+		return nm, cmd
+	}
+	cmds := append(nm.pendingCmds, cmd)
+	nm.pendingCmds = nil
+	return nm, tea.Batch(cmds...)
+}
+
+// startJob runs tasks in the background, or queues them behind the running job.
+func (m *model) startJob(source string, tasks []ops.Task) {
+	if len(tasks) == 0 {
+		return
+	}
+	if m.job != nil || m.allOpsPaused {
+		m.jobBacklog = append(m.jobBacklog, pendingJob{source: source, tasks: tasks})
+		m.status = uiText("m_status_job_backlogged", map[string]any{"Count": len(m.jobBacklog)}, "Operation queued behind the running one")
+		return
+	}
+	m.jobSeq++
+	ctx, cancel := context.WithCancel(context.Background())
+	job := &opJob{
+		id:       m.jobSeq,
+		source:   source,
+		tasks:    append([]ops.Task(nil), tasks...),
+		cancel:   cancel,
+		gate:     ops.NewPauseGate(),
+		events:   make(chan tea.Msg, 16),
+		askReply: make(chan ops.ConflictPolicy),
+		started:  time.Now(),
+	}
+	job.gate.SetPaused(m.opsPaused)
+	m.job = job
+	// The worker resolves ssh endpoints from a snapshot so it never reads live UI state.
+	worker := &model{
+		cfg:        config.Config{Connections: append([]remote.Profile(nil), m.cfg.Connections...)},
+		remotePool: m.remotePool, // the pool is safe for concurrent use
+		authEvents: m.authEvents, // worker connections may prompt through the UI
+	}
+	go worker.runJob(ctx, job)
+	m.pendingCmds = append(m.pendingCmds, waitOpEvent(job.events))
+	m.status = uiText("m_status_job_started", map[string]any{"Count": len(tasks)}, "Operation started")
+}
+
+func (w *model) runJob(ctx context.Context, job *opJob) {
+	completed := make([]string, 0, len(job.tasks))
+	var runErr error
+	for i, t := range job.tasks {
+		idx := i
+		ctl := ops.Control{
+			Ctx:   ctx,
+			Pause: job.gate,
+			Progress: func(p ops.Progress) {
+				select {
+				case job.events <- opProgressMsg{ID: job.id, Task: idx, Progress: p}:
+				default: // drop progress updates rather than stall the copy
+				}
+			},
+			Ask: func(src, dst string) (ops.ConflictPolicy, error) {
+				select {
+				case job.events <- opAskMsg{ID: job.id, Src: src, Dst: dst}:
+				case <-ctx.Done():
+					return "", ops.ErrCanceled
+				}
+				select {
+				case p := <-job.askReply:
+					return p, nil
+				case <-ctx.Done():
+					return "", ops.ErrCanceled
+				}
+			},
+		}
+		if err := w.executeTaskWithControl(t, ctl); err != nil {
+			runErr = err
+			break
+		}
+		completed = append(completed, t.ID)
+	}
+	job.events <- opDoneMsg{ID: job.id, Completed: completed, Err: runErr}
+}
+
+// handleJobMsg processes worker events; ok is false when msg is not a job message.
+func (m *model) handleJobMsg(msg tea.Msg) (tea.Cmd, bool) {
+	switch msg := msg.(type) {
+	case opProgressMsg:
+		if m.job == nil || msg.ID != m.job.id {
+			return nil, true
+		}
+		m.job.taskIndex = msg.Task
+		m.job.progress = msg.Progress
+		return waitOpEvent(m.job.events), true
+	case opAskMsg:
+		if m.job == nil || msg.ID != m.job.id {
+			return nil, true
+		}
+		if m.job.askAll != "" {
+			m.job.askReply <- m.job.askAll
+			return waitOpEvent(m.job.events), true
+		}
+		m.job.asking = true
+		m.openConfirm(prompt.KindConflict,
+			uiText("m_title_conflict", map[string]any{"Path": msg.Dst}, "Destination exists:\n"+msg.Dst),
+			conflictOptions(), 0)
+		return waitOpEvent(m.job.events), true
+	case opDoneMsg:
+		if m.job == nil || msg.ID != m.job.id {
+			return nil, true
+		}
+		m.finishJob(msg)
+		return nil, true
+	}
+	return nil, false
+}
+
+func conflictOptions() []string {
+	return []string{
+		uiText("m_opt_conflict_skip", nil, "Skip"),
+		uiText("m_opt_conflict_overwrite", nil, "Overwrite"),
+		uiText("m_opt_conflict_keep_both", nil, "Keep both"),
+		uiText("m_opt_conflict_skip_all", nil, "Skip all"),
+		uiText("m_opt_conflict_overwrite_all", nil, "Overwrite all"),
+		uiText("m_opt_conflict_cancel", nil, "Cancel operation"),
+	}
+}
+
+// submitConflictPrompt maps the selected conflict option to a policy for the worker.
+func (m *model) submitConflictPrompt() {
+	switch m.prompts.Selected {
+	case 1:
+		m.answerConflict(ops.ConflictOverwrite, false)
+	case 2:
+		m.answerConflict(ops.ConflictRename, false)
+	case 3:
+		m.answerConflict(ops.ConflictSkip, true)
+	case 4:
+		m.answerConflict(ops.ConflictOverwrite, true)
+	case 5:
+		m.answerConflict(ops.ConflictSkip, false)
+		m.cancelJob()
+	default:
+		m.answerConflict(ops.ConflictSkip, false)
+	}
+	m.prompts.Close()
+}
+
+func (m *model) answerConflict(p ops.ConflictPolicy, all bool) {
+	if m.job == nil || !m.job.asking {
+		return
+	}
+	m.job.asking = false
+	if all {
+		m.job.askAll = p
+	}
+	select {
+	case m.job.askReply <- p:
+	case <-time.After(2 * time.Second):
+	}
+}
+
+func (m *model) finishJob(msg opDoneMsg) {
+	job := m.job
+	m.job = nil
+	job.cancel()
+	done := make(map[string]struct{}, len(msg.Completed))
+	for _, id := range msg.Completed {
+		done[id] = struct{}{}
+	}
+	switch job.source {
+	case "queue":
+		m.queue.Tasks = removeTasks(m.queue.Tasks, done)
+	case "shift":
+		m.shiftQueue.Tasks = removeTasks(m.shiftQueue.Tasks, done)
+	}
+	elapsed := time.Since(job.started).Round(100 * time.Millisecond)
+	entry := journal.Entry{Kind: jobKind(job.tasks), Source: job.source, Status: journal.StatusOK, Done: len(msg.Completed), Total: len(job.tasks), Elapsed: elapsed.String(), Tasks: job.tasks}
+	switch {
+	case errors.Is(msg.Err, ops.ErrCanceled):
+		entry.Status = journal.StatusCanceled
+	case msg.Err != nil:
+		entry.Status, entry.Error = journal.StatusFailed, msg.Err.Error()
+	}
+	if entry.Status != journal.StatusOK {
+		// Only unfinished tasks are worth retrying.
+		entry.Tasks = removeTasks(job.tasks, done)
+	}
+	m.record(entry)
+	switch {
+	case errors.Is(msg.Err, ops.ErrCanceled):
+		m.opHistory = append(m.opHistory, fmt.Sprintf("canceled %s after %d/%d task(s)", job.source, len(msg.Completed), len(job.tasks)))
+		m.status = uiText("m_status_job_canceled", map[string]any{"Done": len(msg.Completed), "Total": len(job.tasks)}, "Operation canceled")
+	case msg.Err != nil:
+		m.opHistory = append(m.opHistory, "failed "+job.source+": "+msg.Err.Error())
+		m.lastJobErr = msg.Err.Error()
+		m.status = uiText("m_status_job_failed", map[string]any{"Error": msg.Err.Error(), "Done": len(msg.Completed), "Total": len(job.tasks)}, "Operation failed: "+msg.Err.Error())
+	default:
+		for _, t := range job.tasks {
+			m.opHistory = append(m.opHistory, "ok "+string(t.Type)+" -> "+t.Target+" ["+string(t.ConflictPolicy)+"]")
+		}
+		m.status = uiText("m_status_job_done", map[string]any{"Total": len(job.tasks), "Elapsed": elapsed.String()}, "Operation completed")
+	}
+	if m.prompts.Kind == prompt.KindConflict {
+		m.prompts.Close()
+	}
+	if m.quitAfterJob {
+		m.saveSession()
+		m.pendingCmds = append(m.pendingCmds, tea.Quit)
+		return
+	}
+	m.refreshAll()
+	if len(m.jobBacklog) > 0 && !m.allOpsPaused && msg.Err == nil {
+		next := m.jobBacklog[0]
+		m.jobBacklog = m.jobBacklog[1:]
+		m.startJob(next.source, next.tasks)
+	}
+}
+
+func removeTasks(tasks []ops.Task, done map[string]struct{}) []ops.Task {
+	out := tasks[:0:0]
+	for _, t := range tasks {
+		if _, ok := done[t.ID]; !ok {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+func (m *model) cancelJob() {
+	if m.job == nil {
+		m.status = uiText("m_status_no_running_job", nil, "No running operation")
+		return
+	}
+	m.job.gate.SetPaused(false)
+	m.job.cancel()
+	m.status = uiText("m_status_job_canceling", nil, "Canceling operation...")
+}
+
+func (m *model) togglePause(all bool) {
+	if all {
+		m.allOpsPaused = !m.allOpsPaused
+		m.opsPaused = m.allOpsPaused
+	} else {
+		m.opsPaused = !m.opsPaused
+	}
+	if m.job != nil {
+		m.job.gate.SetPaused(m.opsPaused)
+	}
+	if !m.allOpsPaused && m.job == nil && len(m.jobBacklog) > 0 {
+		next := m.jobBacklog[0]
+		m.jobBacklog = m.jobBacklog[1:]
+		m.startJob(next.source, next.tasks)
+	}
+	key := "m_status_ops_resumed"
+	if m.opsPaused {
+		key = "m_status_ops_paused"
+	}
+	m.status = uiText(key, map[string]any{"All": all}, "Operations paused="+boolText(m.opsPaused))
+}
+
+// jobStatusLine renders a one-line progress summary for the running job.
+func (m model) jobStatusLine() string {
+	if m.job == nil {
+		if len(m.jobBacklog) > 0 && m.allOpsPaused {
+			return uiText("m_job_line_paused_backlog", map[string]any{"Count": len(m.jobBacklog)}, "Operations paused")
+		}
+		return ""
+	}
+	j := m.job
+	p := j.progress
+	pct := float64(progressPercent(p))
+	kind := "copy"
+	if j.taskIndex < len(j.tasks) {
+		kind = string(j.tasks[j.taskIndex].Type)
+	}
+	width := 20
+	filled := int(pct / 100 * float64(width))
+	bar := strings.Repeat("█", min(filled, width)) + strings.Repeat("░", max(0, width-filled))
+	return uiText("m_job_line", map[string]any{
+		"Kind":    kind,
+		"Task":    j.taskIndex + 1,
+		"Tasks":   len(j.tasks),
+		"Bar":     bar,
+		"Percent": fmt.Sprintf("%.0f%%", pct),
+		"Done":    humanSize(p.DoneBytes),
+		"Total":   humanSize(p.TotalBytes),
+		"Current": p.Current,
+		"Paused":  j.gate.Paused(),
+	}, fmt.Sprintf("%s %s %.0f%%", kind, bar, pct))
+}
+
+// progressPercent reports completion by bytes when known, otherwise by items.
+func progressPercent(p ops.Progress) int {
+	switch {
+	case p.TotalBytes > 0:
+		return int(p.DoneBytes * 100 / p.TotalBytes)
+	case p.TotalItems > 0:
+		return p.DoneItems * 100 / p.TotalItems
+	}
+	return 0
+}
+
+// jobKind names a job for the journal: "copy", "move", or "mixed".
+func jobKind(tasks []ops.Task) string {
+	kind := ""
+	for _, t := range tasks {
+		switch {
+		case kind == "":
+			kind = string(t.Type)
+		case kind != string(t.Type):
+			return "mixed"
+		}
+	}
+	return kind
+}
