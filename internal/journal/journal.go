@@ -34,6 +34,8 @@ type Entry struct {
 	Elapsed string     `json:"elapsed,omitzero"`
 	Tasks   []ops.Task `json:"tasks,omitzero"`
 	Paths   []string   `json:"paths,omitzero"`
+	// Backup is the folder holding copies of edited files (search & replace), for undo.
+	Backup string `json:"backup,omitzero"`
 }
 
 // Retryable reports whether the entry's tasks can be queued again. Only copies and moves

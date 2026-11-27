@@ -17,6 +17,10 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/arash/bc/internal/atomicfile"
+	"github.com/arash/bc/internal/backup"
+	"github.com/arash/bc/internal/config"
+	"github.com/arash/bc/internal/journal"
 	"github.com/arash/bc/internal/ops"
 	"github.com/arash/bc/internal/prompt"
 )
@@ -174,26 +178,71 @@ func (m *model) refreshSearchResults() {
 type searchOptions struct {
 	Names bool // match file/folder names instead of file contents
 	Regex bool // treat the query as a regular expression
+	Case  bool // match case exactly (default: ignore case)
 }
 
 func (m model) searchOptions() searchOptions {
-	return searchOptions{Names: m.searchByName, Regex: m.searchRegex}
+	return searchOptions{Names: m.searchByName, Regex: m.searchRegex, Case: m.searchCase}
 }
 
-// searchMatcher compiles the query: a case-insensitive regex in regex mode, otherwise a
-// case-insensitive literal (or a glob for name searches such as "*.go").
+// searchMatcher compiles the query: a regex in regex mode, otherwise a literal (or a glob
+// for name searches such as "*.go"). Case is ignored unless opts.Case is set.
 func searchMatcher(query string, opts searchOptions) (*regexp.Regexp, error) {
+	flags := "(?i)"
+	if opts.Case {
+		flags = ""
+	}
 	switch {
 	case opts.Regex:
-		re, err := regexp.Compile("(?i)" + query)
+		re, err := regexp.Compile(flags + query)
 		if err != nil {
 			return nil, fmt.Errorf("invalid regex: %w", err)
 		}
 		return re, nil
 	case opts.Names && isGlob(query):
-		return regexp.Compile("(?i)^" + globToRegex(query) + "$")
+		return regexp.Compile(flags + "^" + globToRegex(query) + "$")
 	}
-	return foldMatcher(query), nil
+	return regexp.Compile(flags + regexp.QuoteMeta(query))
+}
+
+// replaceIn replaces every match of re in text: regex mode expands $1-style references,
+// literal mode inserts the replacement as typed.
+func replaceIn(re *regexp.Regexp, text, replacement string, regex bool) string {
+	if regex {
+		return re.ReplaceAllString(text, replacement)
+	}
+	return re.ReplaceAllLiteralString(text, replacement)
+}
+
+// writeEdited replaces path's content after keeping a backup of the old content in set;
+// the write is atomic and keeps the file's permissions.
+func writeEdited(set *backup.Set, path string, old, content []byte) error {
+	if set != nil {
+		if err := set.Add(path, old); err != nil {
+			return err
+		}
+	}
+	perm := os.FileMode(0o644)
+	if fi, err := os.Stat(path); err == nil {
+		perm = fi.Mode().Perm()
+	}
+	return atomicfile.WriteFile(path, content, perm)
+}
+
+// newBackupSet starts a backup set for an edit (nil, with no error, if there is nowhere to
+// keep it: the edit still runs, journaled without a backup).
+func newBackupSet(label string) *backup.Set {
+	dir, err := config.Dir()
+	if err != nil {
+		return nil
+	}
+	root := filepath.Join(dir, "backups")
+	backup.Prune(root, 50, 30*24*time.Hour)
+	set, err := backup.New(root, label)
+	if err != nil {
+		return nil
+	}
+	return set
 }
 
 // globToRegex converts a shell glob (*, ?) into an anchored-ready regex body.
@@ -416,18 +465,55 @@ func (m *model) applySearchReplaceSelected() {
 	}
 	replacement := m.searchReplace
 	if m.searchRegex {
-		// Regex mode expands $1-style references against this match.
-		if re, err := searchMatcher(m.searchQuery, m.searchOptions()); err == nil {
-			replacement = re.ReplaceAllString(line[h.Start:h.End], m.searchReplace)
+		// Expand $1-style references against this very match in the full line, so anchors
+		// and lookarounds see the same context the search did.
+		re, err := searchMatcher(m.searchQuery, m.searchOptions())
+		if err != nil {
+			m.status = uiText("st_replace_failed", map[string]any{"Value": err.Error()}, "Replace failed: "+err.Error())
+			return
+		}
+		found := false
+		for _, loc := range re.FindAllStringSubmatchIndex(line, -1) {
+			if loc[0] == h.Start && loc[1] == h.End {
+				replacement = string(re.ExpandString(nil, m.searchReplace, line, loc))
+				found = true
+				break
+			}
+		}
+		if !found {
+			m.status = uiText("st_replace_failed_stale_result", nil, "Replace failed: stale result")
+			return
 		}
 	}
 	lines[h.Line-1] = line[:h.Start] + replacement + line[h.End:]
-	if err := os.WriteFile(h.Path, []byte(strings.Join(lines, "\n")), 0o644); err != nil {
+	set := newBackupSet("replace")
+	if err := writeEdited(set, h.Path, b, []byte(strings.Join(lines, "\n"))); err != nil {
 		m.status = uiText("st_replace_failed", map[string]any{"Value": err.Error()}, "Replace failed: "+err.Error())
 		return
 	}
+	m.recordReplace(set, []string{h.Path}, 1)
 	m.refreshSearchResults()
 	m.status = uiText("st_replaced_1_match", nil, "Replaced 1 match")
+}
+
+// recordReplace journals a content edit with the backup that can undo it.
+func (m *model) recordReplace(set *backup.Set, files []string, matches int) {
+	e := journal.Entry{Kind: "replace", Status: journal.StatusOK, Done: matches, Total: matches, Paths: files}
+	if set != nil {
+		e.Backup = set.Dir
+	}
+	m.record(e)
+}
+
+// replacePlan is what a replace-all will change, computed by the first Ctrl+A and shown
+// in the search window until the second Ctrl+A applies it (any other change discards it).
+type replacePlan struct {
+	signature string
+	files     []string
+	counts    map[string]int
+	total     int
+	samples   []string // "file:line  before → after"
+	partial   bool     // the search stopped early; files it did not reach are not included
 }
 
 func (m *model) applySearchReplaceAll() {
@@ -444,7 +530,12 @@ func (m *model) applySearchReplaceAll() {
 		m.status = uiText("st_search_replace_text_required", nil, "Search/replace text required")
 		return
 	}
-	matcher := foldMatcher(query)
+	// The same matcher as the search (regex mode, case setting): replace what was found.
+	matcher, err := searchMatcher(query, m.searchOptions())
+	if err != nil {
+		m.status = err.Error()
+		return
+	}
 	files := make([]string, 0)
 	seen := map[string]struct{}{}
 	for _, h := range m.searchResults {
@@ -453,16 +544,19 @@ func (m *model) applySearchReplaceAll() {
 			files = append(files, h.Path)
 		}
 	}
-	// Replace-all is destructive across files: the first press previews, the second applies.
-	signature := query + "\x00" + m.searchReplace + "\x00" + strings.Join(files, "\x00")
-	if m.replaceAllArmed != signature {
-		m.replaceAllArmed = signature
-		m.status = uiText("m_status_replace_all_confirm", map[string]any{"Matches": len(m.searchResults), "Files": len(files)}, "Press Ctrl+A again to replace in all files")
+	opts := m.searchOptions()
+	signature := fmt.Sprintf("%s\x00%s\x00%v\x00%s", query, m.searchReplace, opts, strings.Join(files, "\x00"))
+	if m.replacePlan == nil || m.replacePlan.signature != signature {
+		m.replacePlan = buildReplacePlan(signature, files, matcher, m.searchReplace, opts.Regex, m.searchPartial)
+		m.status = uiText("m_status_replace_all_confirm", map[string]any{"Matches": m.replacePlan.total, "Files": len(m.replacePlan.files)}, "Press Ctrl+A again to replace in all files")
 		return
 	}
-	m.replaceAllArmed = ""
-	updated, fileEdits, failed := 0, 0, 0
-	for _, f := range files {
+	plan := m.replacePlan
+	m.replacePlan = nil
+	set := newBackupSet("replace")
+	updated, fileEdits, failed, changed := 0, 0, 0, 0
+	var edited []string
+	for _, f := range plan.files {
 		b, err := os.ReadFile(f)
 		if err != nil {
 			failed++
@@ -470,19 +564,58 @@ func (m *model) applySearchReplaceAll() {
 		}
 		content := string(b)
 		count := len(matcher.FindAllStringIndex(content, -1))
-		if count == 0 {
+		if count != plan.counts[f] {
+			changed++ // edited since the preview: left alone rather than surprise anyone
 			continue
 		}
-		replaced := matcher.ReplaceAllLiteralString(content, m.searchReplace)
-		if err := os.WriteFile(f, []byte(replaced), 0o644); err != nil {
+		if err := writeEdited(set, f, b, []byte(replaceIn(matcher, content, m.searchReplace, opts.Regex))); err != nil {
 			failed++
 			continue
 		}
 		updated += count
 		fileEdits++
+		edited = append(edited, f)
+	}
+	if fileEdits > 0 {
+		m.recordReplace(set, edited, updated)
 	}
 	m.refreshSearchResults()
-	m.status = uiText("m_status_replaced", map[string]any{"Matches": updated, "Files": fileEdits, "Failed": failed}, "Replaced")
+	m.status = uiText("m_status_replaced", map[string]any{"Matches": updated, "Files": fileEdits, "Failed": failed, "Changed": changed}, "Replaced")
+}
+
+// buildReplacePlan counts every occurrence in each file and keeps a few sample edits.
+func buildReplacePlan(signature string, files []string, re *regexp.Regexp, replacement string, regex, partial bool) *replacePlan {
+	plan := &replacePlan{signature: signature, counts: map[string]int{}, partial: partial}
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil || containsNUL(b) {
+			continue
+		}
+		n := len(re.FindAllStringIndex(string(b), -1))
+		if n == 0 {
+			continue
+		}
+		plan.files = append(plan.files, f)
+		plan.counts[f] = n
+		plan.total += n
+		if len(plan.samples) >= 6 {
+			continue
+		}
+		line := 0
+		for l := range strings.Lines(string(b)) {
+			line++
+			l = strings.TrimRight(l, "\r\n")
+			if !re.MatchString(l) {
+				continue
+			}
+			plan.samples = append(plan.samples, fmt.Sprintf("%s:%d  %s  →  %s", filepath.Base(f), line,
+				strings.TrimSpace(l), strings.TrimSpace(replaceIn(re, l, replacement, regex))))
+			if len(plan.samples) >= 6 {
+				break
+			}
+		}
+	}
+	return plan
 }
 
 // foldMatcher returns a case-insensitive literal matcher whose match offsets refer to the
@@ -700,6 +833,7 @@ func (m *model) autocompleteQuickCD() {
 
 // rerunSearch restarts the async search after a mode change.
 func (m *model) rerunSearch() tea.Cmd {
+	m.replacePlan = nil
 	m.status = uiText("m_status_search_mode", map[string]any{"Names": m.searchByName, "Regex": m.searchRegex}, "Search mode changed")
 	q := strings.TrimSpace(m.searchQuery)
 	if q == "" {

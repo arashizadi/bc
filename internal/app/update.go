@@ -169,6 +169,8 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.searchResults = msg.Results
+		m.searchPartial = msg.Partial
+		m.replacePlan = nil
 		m.searchSelected = 0
 		m.updateSearchPreview()
 		if msg.Partial {
@@ -621,6 +623,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					root := m.active().Path
 					return m, searchAsyncCmd(seq, root, q, m.searchOptions())
 				}
+				if msg.String() != "ctrl+a" {
+					m.replacePlan = nil // any other key cancels a pending replace-all
+				}
 				switch msg.String() {
 				case "left":
 					if m.searchFocus > 0 {
@@ -655,6 +660,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					return m, m.rerunSearch()
 				case "ctrl+g":
 					m.searchRegex = !m.searchRegex
+					return m, m.rerunSearch()
+				case "ctrl+e":
+					m.searchCase = !m.searchCase
 					return m, m.rerunSearch()
 				case "ctrl+r":
 					m.searchMode = !m.searchMode

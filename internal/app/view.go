@@ -843,12 +843,31 @@ func (m model) renderSearchModal() string {
 	modalWidth := max(64, min(m.width-8, 118))
 	contentWidth := max(20, modalWidth-8)
 	lines := make([]string, 0, 24)
-	lines = append(lines, renderUI("search_header", map[string]any{"Mode": mode, "Names": m.searchByName, "Regex": m.searchRegex}))
+	lines = append(lines, renderUI("search_header", map[string]any{"Mode": mode, "Names": m.searchByName, "Regex": m.searchRegex, "Case": m.searchCase}))
 	lines = append(lines, ansi.Truncate(renderUI("search_input", map[string]any{"Prefix": focusMark(0), "Label": renderUI("search_label_find", nil), "Value": query}), contentWidth, "..."))
 	lines = append(lines, ansi.Truncate(renderUI("search_input", map[string]any{"Prefix": focusMark(1), "Label": renderUI("search_label_replace", nil), "Value": replace}), contentWidth, "..."))
 	lines = append(lines, renderUI("search_count", map[string]any{"Count": len(m.searchResults)}))
 	lines = append(lines, "")
 	maxList := max(5, min(10, m.height/4))
+	if plan := m.replacePlan; plan != nil {
+		lines = append(lines, renderUI("search_plan_title", map[string]any{"Matches": plan.total, "Files": len(plan.files), "Partial": plan.partial}))
+		for _, smp := range plan.samples {
+			lines = append(lines, "  "+ansi.Truncate(safeName(smp), contentWidth-2, "…"))
+		}
+		if more := plan.total - len(plan.samples); more > 0 {
+			lines = append(lines, "  "+renderUI("search_plan_more", map[string]any{"Count": more}))
+		}
+		lines = append(lines, "", renderUI("search_plan_hint", nil))
+		modal := modalFrame(modalWidth)
+		rendered := modal.Render(renderUI("prompt_with_hint", map[string]any{
+			"Body": strings.Join(lines, "\n"),
+			"Hint": renderUI("hint_search", nil),
+		}))
+		if m.shadowsOn() {
+			rendered = withShadow(rendered)
+		}
+		return rendered
+	}
 	start := max(0, m.searchSelected-maxList/2)
 	end := min(len(m.searchResults), start+maxList)
 	if end-start < maxList {

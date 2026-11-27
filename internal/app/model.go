@@ -212,9 +212,11 @@ type model struct {
 	searchReplaceCur   int
 	searchReplaceSel   int
 	searchResults      []searchHit
-	replaceAllArmed    string
+	replacePlan        *replacePlan
 	searchByName       bool
 	searchRegex        bool
+	searchCase         bool
+	searchPartial      bool
 	searchSelected     int
 	searchPreview      string
 	searchReqSeq       int

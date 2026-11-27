@@ -26,7 +26,7 @@ Use: shadow=on | shadow=off | shadow=toggle{{end}}
 {{define "hint_confirm"}}↑↓ ←→: choose  Enter: confirm  Backspace: back  Esc: close{{end}}
 {{define "hint_connections_existing"}}Up/Down: choose  Type: jump  E: edit saved connection  Delete: remove selected connection  Enter: open/select  Esc: cancel{{end}}
 {{define "hint_cmd_history"}}Up/Down: choose  Type: filter  Backspace: remove filter char  Enter: go directory  Esc: cancel{{end}}
-{{define "search_header"}}Search / Find / Replace  [Mode: {{.Mode}}]  [Scope: {{if .Names}}file names{{else}}file contents{{end}}]{{if .Regex}}  [regex]{{end}}{{end}}
+{{define "search_header"}}Search / Find / Replace  [Mode: {{.Mode}}]  [Scope: {{if .Names}}file names{{else}}file contents{{end}}]{{if .Regex}}  [regex]{{end}}{{if .Case}}  [match case]{{end}}{{end}}
 {{define "search_input"}}{{.Prefix}} {{.Label}}: {{.Value}}{{end}}
 {{define "search_mode_find"}}Find{{end}}
 {{define "search_mode_replace"}}Replace{{end}}
@@ -37,7 +37,7 @@ Use: shadow=on | shadow=off | shadow=toggle{{end}}
 {{define "search_no_results"}}(no results){{end}}
 {{define "search_preview_title"}}Preview (selected text in [brackets]):{{end}}
 {{define "search_preview_empty"}}(no preview){{end}}
-{{define "hint_search"}}Scope: current folder + children  Left/Right: focus fields  Up/Down: select result  Type: update field  Ctrl+R: toggle replace mode  Enter: open/replace selected  Ctrl+A: replace all  Esc: cancel | Ctrl+N: names/contents | Ctrl+G: regex{{end}}
+{{define "hint_search"}}Scope: current folder + children  Left/Right: focus fields  Up/Down: select result  Type: update field  Ctrl+R: toggle replace mode  Enter: open/replace selected  Ctrl+A: replace all  Esc: cancel | Ctrl+N: names/contents | Ctrl+G: regex | Ctrl+E: match case{{end}}
 {{define "hint_quick_cd"}}Type path  Tab: autocomplete/cycle  Enter: go directory  Esc: cancel{{end}}
 {{define "hint_preview"}}Enter: open read-only  Shift/Ctrl/Alt+Enter: open writable  Up/Down/PgUp/PgDn/Home/End: scroll  Esc: close{{end}}
 {{define "preview_title"}}File Preview{{end}}
@@ -92,7 +92,7 @@ Use: shadow=on | shadow=off | shadow=toggle{{end}}
 {{define "m_status_quick_finder_matched"}}Quick finder matched {{.Count}}{{end}}
 {{define "m_status_search_matched_partial"}}Search matched {{.Count}} (partial){{end}}
 {{define "m_status_search_matched"}}Search matched {{.Count}}{{end}}
-{{define "m_status_replaced"}}Replaced {{.Matches}} match(es) in {{.Files}} file(s){{if .Failed}}; {{.Failed}} file(s) failed{{end}}{{end}}
+{{define "m_status_replaced"}}Replaced {{.Matches}} match(es) in {{.Files}} file(s){{if .Failed}}; {{.Failed}} file(s) failed{{end}}{{if .Changed}}; {{.Changed}} file(s) changed since the preview were left alone{{end}} (backup kept: Ctrl+Y history){{end}}
 {{define "m_status_unselected"}}Unselected {{.Name}}{{end}}
 {{define "m_status_selected"}}Selected {{.Name}}{{end}}
 {{define "m_status_global_unselect"}}Global unselect {{.Name}}{{end}}
@@ -513,7 +513,7 @@ Operational guidance:
 {{define "m_err_name_empty"}}Name must not be empty{{end}}
 {{define "m_err_name_invalid"}}Invalid name: {{.Name}}{{end}}
 {{define "m_err_name_separator"}}Name must not contain path separators{{end}}
-{{define "m_status_replace_all_confirm"}}Replace {{.Matches}}+ match(es) in {{.Files}} file(s)? Press Ctrl+A again to confirm{{end}}
+{{define "m_status_replace_all_confirm"}}Replace {{.Matches}} match(es) in {{.Files}} file(s)? Ctrl+A again applies (a backup is kept){{end}}
 {{define "m_title_conflict"}}Destination already exists:
 {{.Path}}{{end}}
 {{define "m_opt_conflict_skip"}}Skip{{end}}
@@ -903,3 +903,6 @@ namespaces → deployments → pods; Enter on a pod shows kubectl describe.{{end
 {{define "st_renaming"}}Renaming to {{.Value}}...{{end}}
 {{define "st_preview_loading"}}Loading preview...{{end}}
 {{define "info_loading"}}Loading...{{end}}
+{{define "search_plan_title"}}Replace all: {{.Matches}} match(es) in {{.Files}} file(s){{if .Partial}} — the search stopped early, so only the files it reached are included{{end}}{{end}}
+{{define "search_plan_more"}}… and {{.Count}} more{{end}}
+{{define "search_plan_hint"}}Ctrl+A applies (copies of the files are kept for undo) · any other key cancels{{end}}
