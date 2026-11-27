@@ -36,6 +36,11 @@ type opJob struct {
 	kept int
 	// journalID ties the job's "started" journal entry to its final one.
 	journalID string
+	// rate is the smoothed throughput (bytes/s, or items/s when sizes are unknown),
+	// measured since rateAt/rateDone.
+	rate     float64
+	rateAt   time.Time
+	rateDone int64
 }
 
 type opProgressMsg struct {
@@ -88,7 +93,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	nm.reuseFrame = release && nm.currentLayer() == layer
 	// A conflict prompt dismissed by any means other than an answer resolves as "skip"
 	// so the worker goroutine never stays blocked.
-	if nm.job != nil && nm.job.asking && nm.prompts.Kind != prompt.KindConflict {
+	if nm.askingJob != 0 && nm.prompts.Kind != prompt.KindConflict {
 		nm.answerConflict(ops.ConflictSkip, false)
 	}
 	// Likewise a dismissed authentication prompt declines the question.
@@ -115,16 +120,24 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return nm, tea.Batch(cmds...)
 }
 
-// startJob runs tasks in the background, or queues them behind the running job.
+// startJob runs tasks in the background, or queues them while too many operations run
+// or an earlier one touches the same paths.
 func (m *model) startJob(source string, tasks []ops.Task) {
 	if len(tasks) == 0 {
 		return
 	}
-	if m.job != nil || m.allOpsPaused {
-		m.jobBacklog = append(m.jobBacklog, pendingJob{source: source, tasks: tasks})
+	pj := pendingJob{source: source, tasks: tasks}
+	if !m.canStartJob(pj, len(m.jobBacklog)) {
+		m.jobBacklog = append(m.jobBacklog, pj)
 		m.status = uiText("m_status_job_backlogged", map[string]any{"Count": len(m.jobBacklog)}, "Operation queued behind the running one")
 		return
 	}
+	m.launchJob(pj)
+}
+
+// launchJob starts a background worker for pj.
+func (m *model) launchJob(pj pendingJob) {
+	source, tasks := pj.source, pj.tasks
 	m.jobSeq++
 	ctx, cancel := context.WithCancel(context.Background())
 	job := &opJob{
@@ -152,7 +165,7 @@ func (m *model) startJob(source string, tasks []ops.Task) {
 	}
 	m.record(start)
 	job.gate.SetPaused(m.opsPaused)
-	m.job = job
+	m.jobs = append(m.jobs, job)
 	// The worker resolves ssh endpoints from a snapshot so it never reads live UI state.
 	worker := &model{
 		cfg:        config.Config{Connections: append([]remote.Profile(nil), m.cfg.Connections...), VerifyCopies: m.cfg.VerifyCopies},
@@ -216,31 +229,56 @@ func (w *model) runJob(ctx context.Context, job *opJob) {
 func (m *model) handleJobMsg(msg tea.Msg) (tea.Cmd, bool) {
 	switch msg := msg.(type) {
 	case opProgressMsg:
-		if m.job == nil || msg.ID != m.job.id {
+		j := m.jobByID(msg.ID)
+		if j == nil {
 			return nil, true
 		}
-		m.job.taskIndex = msg.Task
-		m.job.progress = msg.Progress
-		return waitOpEvent(m.job.events), true
+		j.taskIndex = msg.Task
+		j.observe(msg.Progress, time.Now())
+		return waitOpEvent(j.events), true
 	case opAskMsg:
-		if m.job == nil || msg.ID != m.job.id {
+		j := m.jobByID(msg.ID)
+		if j == nil {
 			return nil, true
 		}
-		if m.job.askAll != "" {
-			m.job.askReply <- m.job.askAll
-			return waitOpEvent(m.job.events), true
+		if j.askAll != "" {
+			j.askReply <- j.askAll
+			return waitOpEvent(j.events), true
 		}
-		m.job.asking = true
-		m.openConfirm(prompt.KindConflict, conflictTitle(msg.Conflict), conflictOptions(), 0)
-		return waitOpEvent(m.job.events), true
+		j.asking = true
+		m.pendingAsks = append(m.pendingAsks, msg)
+		m.showNextAsk()
+		return waitOpEvent(j.events), true
 	case opDoneMsg:
-		if m.job == nil || msg.ID != m.job.id {
+		j := m.jobByID(msg.ID)
+		if j == nil {
 			return nil, true
 		}
-		m.finishJob(msg)
+		m.finishJob(j, msg)
 		return nil, true
 	}
 	return nil, false
+}
+
+// showNextAsk puts the next waiting conflict question on screen (one at a time).
+func (m *model) showNextAsk() {
+	for m.askingJob == 0 && len(m.pendingAsks) > 0 {
+		a := m.pendingAsks[0]
+		m.pendingAsks = m.pendingAsks[1:]
+		j := m.jobByID(a.ID)
+		if j == nil || !j.asking {
+			continue
+		}
+		if m.prompts.Kind == prompt.KindJobs {
+			m.reopenJobCenter = true
+		}
+		m.askingJob = a.ID
+		title := conflictTitle(a.Conflict)
+		if len(m.jobs) > 1 {
+			title = jobTitle(j.source, j.tasks) + "\n" + title
+		}
+		m.openConfirm(prompt.KindConflict, title, conflictOptions(), 0)
+	}
 }
 
 // conflictTitle compares the incoming and existing items: size and modification time,
@@ -308,31 +346,64 @@ func (m *model) submitConflictPrompt() {
 		sel = 0
 	}
 	c := conflictChoices[sel]
-	m.answerConflict(c.policy, c.all)
-	if c.cancel {
-		m.cancelJob()
-	}
+	id := m.askingJob
 	m.prompts.Close()
+	m.answerConflict(c.policy, c.all) // may show the next question
+	if c.cancel {
+		m.cancelJobByID(id)
+	}
 }
 
+// answerConflict replies to the question on screen and shows the next one, if any.
 func (m *model) answerConflict(p ops.ConflictPolicy, all bool) {
-	if m.job == nil || !m.job.asking {
-		return
+	j := m.jobByID(m.askingJob)
+	m.askingJob = 0
+	if j != nil && j.asking {
+		j.asking = false
+		if all {
+			j.askAll = p
+		}
+		select {
+		case j.askReply <- p:
+		case <-time.After(2 * time.Second):
+		}
 	}
-	m.job.asking = false
-	if all {
-		m.job.askAll = p
-	}
-	select {
-	case m.job.askReply <- p:
-	case <-time.After(2 * time.Second):
+	m.showNextAsk()
+	if m.askingJob == 0 && m.reopenJobCenter {
+		m.reopenJobCenter = false
+		if !m.prompts.Active() {
+			m.openJobCenter()
+		}
 	}
 }
 
-func (m *model) finishJob(msg opDoneMsg) {
-	job := m.job
-	m.job = nil
+// dropAsks forgets the questions of a job that ended.
+func (m *model) dropAsks(id int) {
+	kept := m.pendingAsks[:0]
+	for _, a := range m.pendingAsks {
+		if a.ID != id {
+			kept = append(kept, a)
+		}
+	}
+	m.pendingAsks = kept
+	if m.askingJob == id {
+		m.askingJob = 0
+		if m.prompts.Kind == prompt.KindConflict {
+			m.prompts.Close()
+		}
+		m.showNextAsk()
+	}
+}
+
+func (m *model) finishJob(job *opJob, msg opDoneMsg) {
+	for i, j := range m.jobs {
+		if j == job {
+			m.jobs = append(m.jobs[:i], m.jobs[i+1:]...)
+			break
+		}
+	}
 	job.cancel()
+	m.dropAsks(job.id)
 	done := make(map[string]struct{}, len(msg.Completed))
 	for _, id := range msg.Completed {
 		done[id] = struct{}{}
@@ -388,20 +459,7 @@ func (m *model) finishJob(msg opDoneMsg) {
 	if c := m.notifyDone(elapsed, m.status); c != nil {
 		m.pendingCmds = append(m.pendingCmds, c)
 	}
-	if m.prompts.Kind == prompt.KindConflict {
-		m.prompts.Close()
-	}
-	if m.quitAfterJob {
-		m.saveSession()
-		m.pendingCmds = append(m.pendingCmds, tea.Quit)
-		return
-	}
-	m.refreshAll()
-	if len(m.jobBacklog) > 0 && !m.allOpsPaused && msg.Err == nil {
-		next := m.jobBacklog[0]
-		m.jobBacklog = m.jobBacklog[1:]
-		m.startJob(next.source, next.tasks)
-	}
+	m.afterJob(msg.Err)
 }
 
 // finishDeleteJob records a finished delete job, forgets deleted items' selections, and
@@ -457,20 +515,26 @@ func (m *model) finishDeleteJob(job *opJob, msg opDoneMsg, elapsed time.Duration
 		m.pendingCmds = append(m.pendingCmds, c)
 	}
 	m.opHistory = append(m.opHistory, fmt.Sprintf("%s %s: %d/%d item(s)", entry.Status, kind, len(msg.Finished), len(paths)))
-	if m.prompts.Kind == prompt.KindConflict {
-		m.prompts.Close()
-	}
+	m.afterJob(msg.Err)
+}
+
+// afterJob runs when any job ends: quit if that was asked for, refresh the panes, and
+// start queued operations. After a failure the queue is held: what comes next may depend
+// on what did not happen.
+func (m *model) afterJob(err error) {
 	if m.quitAfterJob {
-		m.saveSession()
-		m.pendingCmds = append(m.pendingCmds, tea.Quit)
+		if len(m.jobs) == 0 {
+			m.saveSession()
+			m.pendingCmds = append(m.pendingCmds, tea.Quit)
+		}
 		return
 	}
 	m.refreshAll()
-	if len(m.jobBacklog) > 0 && !m.allOpsPaused && msg.Err == nil {
-		next := m.jobBacklog[0]
-		m.jobBacklog = m.jobBacklog[1:]
-		m.startJob(next.source, next.tasks)
+	if err != nil && len(m.jobBacklog) > 0 {
+		m.backlogHeld = true
+		m.status += uiText("m_status_backlog_held", map[string]any{"Count": len(m.jobBacklog)}, " · queued operations on hold (Alt+O)")
 	}
+	m.pumpBacklog()
 }
 
 func removeTasks(tasks []ops.Task, done map[string]struct{}) []ops.Task {
@@ -483,13 +547,34 @@ func removeTasks(tasks []ops.Task, done map[string]struct{}) []ops.Task {
 	return out
 }
 
+// cancelJob cancels the running operation. With several running, the job center opens
+// so the right one can be picked.
 func (m *model) cancelJob() {
-	if m.job == nil {
+	switch len(m.jobs) {
+	case 0:
 		m.status = uiText("m_status_no_running_job", nil, "No running operation")
+	case 1:
+		m.cancelJobByID(m.jobs[0].id)
+	default:
+		m.openJobCenter()
+		m.status = uiText("m_status_pick_job_to_cancel", nil, "Several operations are running: pick one and press X")
+	}
+}
+
+// cancelAllJobs cancels every running operation (used when quitting).
+func (m *model) cancelAllJobs() {
+	for _, j := range m.jobs {
+		m.cancelJobByID(j.id)
+	}
+}
+
+func (m *model) cancelJobByID(id int) {
+	j := m.jobByID(id)
+	if j == nil {
 		return
 	}
-	m.job.gate.SetPaused(false)
-	m.job.cancel()
+	j.gate.SetPaused(false)
+	j.cancel()
 	m.status = uiText("m_status_job_canceling", nil, "Canceling operation...")
 }
 
@@ -500,14 +585,13 @@ func (m *model) togglePause(all bool) {
 	} else {
 		m.opsPaused = !m.opsPaused
 	}
-	if m.job != nil {
-		m.job.gate.SetPaused(m.opsPaused)
+	for _, j := range m.jobs {
+		j.gate.SetPaused(m.opsPaused)
 	}
-	if !m.allOpsPaused && m.job == nil && len(m.jobBacklog) > 0 {
-		next := m.jobBacklog[0]
-		m.jobBacklog = m.jobBacklog[1:]
-		m.startJob(next.source, next.tasks)
+	if all && !m.allOpsPaused {
+		m.backlogHeld = false // resuming everything also releases a held queue
 	}
+	m.pumpBacklog()
 	key := "m_status_ops_resumed"
 	if m.opsPaused {
 		key = "m_status_ops_paused"
@@ -515,35 +599,66 @@ func (m *model) togglePause(all bool) {
 	m.status = uiText(key, map[string]any{"All": all}, "Operations paused="+boolText(m.opsPaused))
 }
 
-// jobStatusLine renders a one-line progress summary for the running job.
+// jobStatusLine renders a one-line progress summary of the running operations.
 func (m model) jobStatusLine() string {
-	if m.job == nil {
-		if len(m.jobBacklog) > 0 && m.allOpsPaused {
+	if len(m.jobs) == 0 {
+		switch {
+		case len(m.jobBacklog) > 0 && m.allOpsPaused:
 			return uiText("m_job_line_paused_backlog", map[string]any{"Count": len(m.jobBacklog)}, "Operations paused")
+		case len(m.jobBacklog) > 0 && m.backlogHeld:
+			return uiText("m_job_line_held_backlog", map[string]any{"Count": len(m.jobBacklog)}, "Queued operations on hold")
 		}
 		return ""
 	}
-	j := m.job
+	width := 20
+	bar := func(pct int) string {
+		filled := pct * width / 100
+		return strings.Repeat("█", min(filled, width)) + strings.Repeat("░", max(0, width-filled))
+	}
+	if len(m.jobs) > 1 {
+		p, rate, left := m.aggregateProgress()
+		pct := progressPercent(p)
+		speed, eta := "", ""
+		if rate > 0 {
+			speed = humanSize(int64(rate)) + "/s"
+		}
+		if left > 0 {
+			eta = clockText(left)
+		}
+		paused := true
+		for _, j := range m.jobs {
+			paused = paused && j.gate.Paused()
+		}
+		return uiText("m_job_line_many", map[string]any{
+			"Count": len(m.jobs), "Queued": len(m.jobBacklog), "Bar": bar(pct), "Percent": fmt.Sprintf("%d%%", pct),
+			"Speed": speed, "Left": eta, "Paused": paused,
+		}, fmt.Sprintf("%d operations %s %d%%", len(m.jobs), bar(pct), pct))
+	}
+	j := m.jobs[0]
 	p := j.progress
-	pct := float64(progressPercent(p))
+	pct := progressPercent(p)
 	kind := "copy"
 	if j.taskIndex < len(j.tasks) {
 		kind = string(j.tasks[j.taskIndex].Type)
 	}
-	width := 20
-	filled := int(pct / 100 * float64(width))
-	bar := strings.Repeat("█", min(filled, width)) + strings.Repeat("░", max(0, width-filled))
+	eta := ""
+	if left := j.remaining(); left > 0 && !j.gate.Paused() {
+		eta = clockText(left)
+	}
 	return uiText("m_job_line", map[string]any{
 		"Kind":    kind,
 		"Task":    j.taskIndex + 1,
 		"Tasks":   len(j.tasks),
-		"Bar":     bar,
-		"Percent": fmt.Sprintf("%.0f%%", pct),
+		"Bar":     bar(pct),
+		"Percent": fmt.Sprintf("%d%%", pct),
 		"Done":    humanSize(p.DoneBytes),
 		"Total":   humanSize(p.TotalBytes),
-		"Current": p.Current,
+		"Current": safeName(p.Current),
 		"Paused":  j.gate.Paused(),
-	}, fmt.Sprintf("%s %s %.0f%%", kind, bar, pct))
+		"Speed":   j.speedText(),
+		"Left":    eta,
+		"Queued":  len(m.jobBacklog),
+	}, fmt.Sprintf("%s %s %d%%", kind, bar(pct), pct))
 }
 
 // progressPercent reports completion by bytes when known, otherwise by items.

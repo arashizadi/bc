@@ -12,9 +12,10 @@ Kubernetes clusters with the same keys.
 - **Rich previews**: syntax highlighting for code (in the preview window and the info pane),
   rendered Markdown (Tab shows the source), and pictures drawn in true color without any
   external tool (chafa is used when installed; ffmpeg adds video thumbnails).
-- **Safe file operations**: copies and moves run in the background with progress, pause
-  and cancel; existing folders are merged (never replaced); overwrites are staged and
-  swapped in only when complete; a crash leaves nothing hidden behind. Deletes go to the
+- **Safe file operations**: copies and moves run in the background (two at once by
+  default; Alt+O shows each one's speed and time left, with pause and cancel per job);
+  existing folders are merged (never replaced); overwrites are staged and swapped in only
+  when complete; a crash leaves nothing hidden behind. Deletes go to the
   Recycle Bin/Trash, and bc says up front when something cannot be recovered. System
   folders and your home folder need their name typed before they can be deleted.
 - **Fast**: frames render in well under a millisecond, slow drives and hosts never freeze

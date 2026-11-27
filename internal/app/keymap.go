@@ -74,6 +74,7 @@ const (
 	ActionCancel
 	ActionDriveSwitchPrompt
 	ActionCancelOperation
+	ActionJobCenter
 	ActionOperationHistory
 	ActionToggleTerminal
 	ActionAIChat
@@ -220,6 +221,8 @@ func mapKey(msg tea.KeyPressMsg) KeyAction {
 		return ActionTogglePauseAll
 	case "ctrl+x":
 		return ActionCancelOperation
+	case "alt+o":
+		return ActionJobCenter
 	case "ctrl+r":
 		return ActionCustomFunctionPrompt
 	case "ctrl+y":
@@ -383,6 +386,7 @@ var actionSpecs = []actionSpec{
 	{ActionTogglePause, "pause", "Pause/Resume Operation", "pause"},
 	{ActionTogglePauseAll, "pause_all", "Pause/Resume All Operations", "shift+pause"},
 	{ActionCancelOperation, "cancel_operation", "Cancel Operation", "ctrl+x"},
+	{ActionJobCenter, "job_center", "Operations (job center)", "alt+o"},
 	{ActionToggleBlocking, "toggle_blocking", "Blocking Mode", "screenlock"},
 	{ActionNewTab, "new_tab", "New Tab", "ctrl+t"},
 	{ActionCloseTab, "close_tab", "Close Tab", "ctrl+w"},

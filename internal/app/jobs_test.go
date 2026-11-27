@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -15,20 +16,25 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// pumpJob feeds worker events back into the model until the job finishes.
+// pumpJob feeds worker events back into the model until every job has finished.
 func pumpJob(t *testing.T, m *model, onAsk func(*model)) {
 	t.Helper()
-	deadline := time.After(10 * time.Second)
-	for m.job != nil {
-		select {
-		case msg := <-m.job.events:
-			next, _ := m.Update(msg)
-			*m = next.(model)
-			if _, ok := msg.(opAskMsg); ok && onAsk != nil {
-				onAsk(m)
-			}
-		case <-deadline:
-			t.Fatal("job did not finish")
+	deadline := time.Now().Add(10 * time.Second)
+	for len(m.jobs) > 0 {
+		cases := make([]reflect.SelectCase, 0, len(m.jobs)+1)
+		for _, j := range m.jobs {
+			cases = append(cases, reflect.SelectCase{Dir: reflect.SelectRecv, Chan: reflect.ValueOf(j.events)})
+		}
+		cases = append(cases, reflect.SelectCase{Dir: reflect.SelectRecv, Chan: reflect.ValueOf(time.After(time.Until(deadline)))})
+		i, v, _ := reflect.Select(cases)
+		if i == len(cases)-1 {
+			t.Fatal("jobs did not finish")
+		}
+		msg := v.Interface().(tea.Msg)
+		next, _ := m.Update(msg)
+		*m = next.(model)
+		if _, ok := msg.(opAskMsg); ok && onAsk != nil && m.prompts.Kind == prompt.KindConflict {
+			onAsk(m)
 		}
 	}
 }
@@ -40,7 +46,7 @@ func TestJob_QueueRunsInBackgroundAndTrimsQueue(t *testing.T) {
 	cursorTo(t, &m, "a.txt")
 	m.stageTask(ops.TaskCopy)
 	m.executeQueue()
-	if m.job == nil {
+	if len(m.jobs) != 1 {
 		t.Fatal("expected a background job")
 	}
 	pumpJob(t, &m, nil)
@@ -106,7 +112,7 @@ func TestJob_PauseAndCancelRemovesPartialFile(t *testing.T) {
 	m.togglePause(false)
 	m.stageTask(ops.TaskCopy)
 	m.executeQueue()
-	if !m.job.gate.Paused() {
+	if !m.jobs[0].gate.Paused() {
 		t.Fatal("job should start paused")
 	}
 	m.cancelJob()
@@ -228,7 +234,7 @@ func TestJob_DeleteRunsInBackgroundAndCanBeCanceled(t *testing.T) {
 	m.requestDelete(false)
 	m.prompts.Selected = 2 // Delete permanently
 	m.submitConfirmPrompt()
-	if m.job == nil || m.job.source != "delete" {
+	if len(m.jobs) != 1 || m.jobs[0].source != "delete" {
 		t.Fatal("delete should run as a background job")
 	}
 	if !strings.Contains(m.jobStatusLine(), "delete") {

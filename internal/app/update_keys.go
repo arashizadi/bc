@@ -618,7 +618,7 @@ func (m *model) handleAction(msg tea.KeyPressMsg, action KeyAction) (tea.Cmd, bo
 	case ActionQuitPrompt:
 		m.openConfirm(prompt.KindExit, "Are you sure you want to exit?", []string{"No", "Yes"}, 0)
 	case ActionFastExit:
-		if m.deletePending || m.job != nil || len(m.queue.Tasks) > 0 || len(m.shiftQueue.Tasks) > 0 {
+		if m.deletePending || len(m.jobs) > 0 || len(m.queue.Tasks) > 0 || len(m.shiftQueue.Tasks) > 0 {
 			m.openConfirm(prompt.KindExit, "Operations are pending. Exit anyway?", []string{"No", "Yes"}, 0)
 			m.status = uiText("st_pending_operations_detected_confirm_fast", nil, "Pending operations detected; confirm fast exit")
 			return nil, true
@@ -777,6 +777,8 @@ func (m *model) handleAction(msg tea.KeyPressMsg, action KeyAction) (tea.Cmd, bo
 		m.togglePause(true)
 	case ActionCancelOperation:
 		m.cancelJob()
+	case ActionJobCenter:
+		m.openJobCenter()
 	case ActionOperationHistory:
 		m.openHistory()
 	case ActionToggleTerminal:

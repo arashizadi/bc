@@ -321,10 +321,10 @@ func (m *model) submitConfirmPrompt() {
 	case prompt.KindTrashFallback:
 		m.submitTrashFallback(m.prompts.Selected)
 	case prompt.KindExit:
-		if choice == "Yes" && m.job != nil {
-			// Cancel first so the worker removes partial files; quit once it reports back.
+		if choice == "Yes" && len(m.jobs) > 0 {
+			// Cancel first so the workers remove partial files; quit once they report back.
 			m.quitAfterJob = true
-			m.cancelJob()
+			m.cancelAllJobs()
 		} else if choice == "Yes" {
 			m.quitRequested = true
 			m.status = uiText("st_exiting", nil, "Exiting...")

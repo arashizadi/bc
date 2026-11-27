@@ -43,6 +43,7 @@ const (
 	KindUndoCopy           Kind = "undo_copy"
 	KindBulkRename         Kind = "bulk_rename"
 	KindSync               Kind = "sync"
+	KindJobs               Kind = "jobs"
 )
 
 type Manager struct {

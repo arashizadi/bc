@@ -44,6 +44,8 @@ type Config struct {
 	Notify string `yaml:"notify,omitempty"`
 	// VerifyCopies re-reads each copied file and compares it with its source (slower).
 	VerifyCopies bool `yaml:"verify_copies,omitempty"`
+	// ParallelJobs is how many operations may run at once (default 2, 1 to 8).
+	ParallelJobs int `yaml:"parallel_jobs,omitempty"`
 	// ProtectedPaths are extra folders that need their name typed before they are deleted
 	// and are never moved or renamed (system folders and the home folder always are).
 	ProtectedPaths []string `yaml:"protected_paths,omitempty"`
@@ -63,6 +65,14 @@ type Config struct {
 	Git *bool `yaml:"git,omitempty"`
 	// SearchBackend picks content search: "auto" (ripgrep when installed), "rg", "builtin".
 	SearchBackend string `yaml:"search_backend,omitempty"`
+}
+
+// MaxParallelJobs is how many operations may run at once.
+func (c Config) MaxParallelJobs() int {
+	if c.ParallelJobs <= 0 {
+		return 2
+	}
+	return min(c.ParallelJobs, 8)
 }
 
 // ShowsGit reports whether git status is shown.

@@ -37,7 +37,7 @@ func (m model) buildView() tea.View {
 	// Ask for press/release events so a bare Shift press can show the Shift key guide.
 	v.KeyboardEnhancements.ReportEventTypes = true
 	v.ReportFocus = true // long jobs notify only while the terminal is in the background
-	if m.job != nil {
+	if len(m.jobs) > 0 {
 		v.ProgressBar = m.nativeProgressBar()
 	}
 	if m.termFocus && m.term != nil && !m.prompts.Active() {
@@ -62,12 +62,16 @@ func (m model) windowTitle() string {
 	return "bc — " + filepath.Base(p)
 }
 
-// nativeProgressBar mirrors the running job on the terminal's own progress indicator
+// nativeProgressBar mirrors the running jobs on the terminal's own progress indicator
 // (Windows Terminal, ConEmu, and other OSC 9;4 capable terminals).
 func (m model) nativeProgressBar() *tea.ProgressBar {
-	p := m.job.progress
+	p, _, _ := m.aggregateProgress()
+	paused := true
+	for _, j := range m.jobs {
+		paused = paused && j.gate.Paused()
+	}
 	switch {
-	case m.job.gate.Paused():
+	case paused:
 		return tea.NewProgressBar(tea.ProgressBarWarning, progressPercent(p))
 	case p.TotalBytes == 0 && p.TotalItems == 0:
 		return tea.NewProgressBar(tea.ProgressBarIndeterminate, 0)
@@ -81,7 +85,7 @@ func (m model) render() string {
 		return renderUI("starting", nil)
 	}
 	out := m.baseFrame()
-	if m.blockingMode && m.job != nil {
+	if m.blockingMode && len(m.jobs) > 0 {
 		out = overlayCentered(out, m.renderBlockingModal())
 	}
 	if m.prompts.Active() {
@@ -159,7 +163,7 @@ func (m model) paneRows() int {
 
 // renderBlockingModal shows the running operation prominently while blocking mode is on.
 func (m model) renderBlockingModal() string {
-	body := renderUI("blocking_modal", map[string]any{"Line": m.jobStatusLine(), "Current": m.job.progress.Current})
+	body := renderUI("blocking_modal", map[string]any{"Line": m.jobStatusLine(), "Current": safeName(m.jobs[0].progress.Current)})
 	modal := lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
 		BorderForeground(colWarning).
@@ -369,6 +373,9 @@ func (m model) renderPromptModal() string {
 	}
 	if m.prompts.Kind == "file_preview" {
 		return m.renderFilePreviewModal()
+	}
+	if m.prompts.Kind == prompt.KindJobs {
+		return m.renderJobCenter()
 	}
 	if m.prompts.Kind == prompt.KindHelp {
 		text := m.helpText()

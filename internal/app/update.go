@@ -304,7 +304,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			}
 			if action == ActionFastExit {
-				if m.deletePending || m.job != nil || len(m.queue.Tasks) > 0 || len(m.shiftQueue.Tasks) > 0 {
+				if m.deletePending || len(m.jobs) > 0 || len(m.queue.Tasks) > 0 || len(m.shiftQueue.Tasks) > 0 {
 					m.openConfirm(prompt.KindExit, "Operations are pending. Exit anyway?", []string{"No", "Yes"}, 0)
 					m.status = uiText("st_pending_operations_detected_confirm_fast", nil, "Pending operations detected; confirm fast exit")
 					return m, nil
@@ -326,6 +326,11 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			if m.prompts.Kind == prompt.KindFilePreview {
 				if cmd, ok := m.handlePreviewKey(msg, raw); ok {
+					return m, cmd
+				}
+			}
+			if m.prompts.Kind == prompt.KindJobs {
+				if cmd, ok := m.handleJobCenterKey(msg); ok {
 					return m, cmd
 				}
 			}
@@ -653,6 +658,8 @@ func (m *model) handleWheel(ev mouseEvent) {
 		m.monitorScrollBy(ev.Wheel * step)
 	case m.prompts.Kind == prompt.KindFilePreview:
 		m.previewScroll = max(0, m.previewScroll+ev.Wheel*step)
+	case m.prompts.Kind == prompt.KindJobs:
+		m.jobCenterSel = min(max(0, m.jobCenterSel+ev.Wheel), max(0, len(m.jobCenterRows())-1))
 	case m.prompts.Kind == prompt.KindSearch:
 		m.searchMoveSelection(ev.Wheel)
 	case m.prompts.ConfirmMode && len(m.prompts.Options) > 0:
@@ -816,7 +823,7 @@ func (m *model) handlePromptMouse(x, y, clickCount int) {
 		return
 	}
 	if m.prompts.Kind == prompt.KindWindows || m.prompts.Kind == prompt.KindFilePreview || m.prompts.Kind == prompt.KindHelp ||
-		m.prompts.Kind == prompt.KindMonitors || m.prompts.Kind == prompt.KindAIChat {
+		m.prompts.Kind == prompt.KindMonitors || m.prompts.Kind == prompt.KindAIChat || m.prompts.Kind == prompt.KindJobs {
 		return
 	}
 	lay := m.layoutDialog()

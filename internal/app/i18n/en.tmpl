@@ -314,9 +314,14 @@ Rename/Create:
 - Ctrl+N is a fallback for terminals that do not emit Insert sequences.
 
 Background execution:
-- Copy/move runs in the background with a progress line above the status bar.
-- Pause (or Ctrl+P) pauses/resumes the running operation; Shift+Pause pauses all.
-- Ctrl+X cancels the running operation; partially written files are removed.
+- Copy/move runs in the background with a progress line (speed, time left) above the status bar.
+- Up to two operations run at once (parallel_jobs in config.yaml); operations on overlapping
+  paths wait for each other, so a later step never overtakes the one it depends on.
+- Alt+O opens the job center: every running and queued operation with its progress, speed and
+  time left; P pauses/resumes the selected one, X cancels it (or removes it from the queue).
+- Pause (or Ctrl+P) pauses/resumes all running operations; Shift+Pause also holds the queue.
+- Ctrl+X cancels the running operation (with several, it asks which); partial files are removed.
+- After a failure, queued operations wait until you resume them (R in the job center).
 - ScreenLock (or Ctrl+B) toggles blocking mode, which shows progress prominently.
 - A failed or canceled queue keeps only the unfinished items; press F9 to retry.
 - Retrying from Operation History (Ctrl+Y) asks about existing files instead of overwriting them.
@@ -548,7 +553,9 @@ Operational guidance:
 {{define "m_status_ops_paused"}}{{if .All}}All operations{{else}}Operation{{end}} paused{{end}}
 {{define "m_status_ops_resumed"}}{{if .All}}All operations{{else}}Operation{{end}} resumed{{end}}
 {{define "m_job_line_paused_backlog"}}⏸ Operations paused · {{.Count}} waiting{{end}}
-{{define "m_job_line"}}{{if .Paused}}⏸{{else}}▶{{end}} {{.Kind}} {{.Task}}/{{.Tasks}} {{.Bar}} {{.Percent}} {{.Done}}/{{.Total}} {{.Current}}{{end}}
+{{define "m_job_line"}}{{if .Paused}}⏸{{else}}▶{{end}} {{.Kind}} {{.Task}}/{{.Tasks}} {{.Bar}} {{.Percent}} {{.Done}}/{{.Total}}{{if .Speed}} · {{.Speed}}{{end}}{{if .Left}} · {{.Left}} left{{end}}{{if .Queued}} · {{.Queued}} queued{{end}} {{.Current}}{{end}}
+{{define "m_job_line_many"}}{{if .Paused}}⏸{{else}}▶{{end}} {{.Count}} operations {{.Bar}} {{.Percent}}{{if .Speed}} · {{.Speed}}{{end}}{{if .Left}} · {{.Left}} left{{end}}{{if .Queued}} · {{.Queued}} queued{{end}} · Alt+O{{end}}
+{{define "m_job_line_held_backlog"}}⏸ {{.Count}} queued operation(s) on hold after a failure · Alt+O{{end}}
 {{define "blocking_modal"}}Operation in progress (blocking mode)
 
 {{.Line}}
@@ -1040,3 +1047,23 @@ namespaces → deployments → pods; Enter on a pod shows kubectl describe.{{end
 {{define "hint_preview_markdown_source"}}Tab: source{{end}}
 {{define "hint_preview_markdown_rendered"}}Tab: rendered{{end}}
 {{define "preview_image_builtin"}}Image render: built-in (install chafa for finer detail){{end}}
+{{define "m_status_backlog_held"}} · {{.Count}} queued operation(s) on hold (Alt+O){{end}}
+{{define "m_status_pick_job_to_cancel"}}Several operations are running: pick one and press X{{end}}
+{{define "job_title"}}{{if eq .Kind "copy"}}Copy{{else if eq .Kind "move"}}Move{{else if eq .Kind "delete"}}Delete{{else if eq .Kind "trash"}}Move to trash{{else if eq .Kind "extract"}}Extract{{else if eq .Kind "zip"}}Zip{{else}}Operation{{end}} {{.Items}} item{{if ne .Items 1}}s{{end}}{{end}}
+{{define "job_items_per_sec"}}{{.Rate}} items/s{{end}}
+{{define "job_time_left"}}{{.Left}} left{{end}}
+{{define "job_elapsed"}}{{.Elapsed}} elapsed{{end}}
+{{define "job_center_title"}}Operations{{end}}
+{{define "job_center_opened"}}Operations: P pause/resume · X cancel{{end}}
+{{define "job_center_empty"}}No operations are running or queued.{{end}}
+{{define "job_center_running"}}Running ({{.Count}} of up to {{.Max}} at once){{end}}
+{{define "job_center_queued"}}Queued{{end}}
+{{define "job_center_held"}}Queued — on hold after a failure (R resumes){{end}}
+{{define "job_center_frozen"}}Queued — all operations paused (R resumes){{end}}
+{{define "job_state_asking"}}waiting for your answer{{end}}
+{{define "job_state_paused"}}paused{{end}}
+{{define "job_status_paused"}}Paused: {{.Title}}{{end}}
+{{define "job_status_resumed"}}Resumed: {{.Title}}{{end}}
+{{define "job_status_unqueued"}}Removed from the queue: {{.Title}}{{end}}
+{{define "job_status_backlog_resumed"}}Queued operations resumed{{end}}
+{{define "hint_job_center"}}↑↓ select  P pause/resume  X cancel  R resume queue  Esc close{{end}}

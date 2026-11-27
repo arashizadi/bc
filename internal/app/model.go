@@ -113,9 +113,14 @@ type model struct {
 	quickMatches      []int
 	queuePolicy       ops.ConflictPolicy
 	opsPaused         bool
-	job               *opJob
+	jobs              []*opJob // running operations
 	jobSeq            int
 	jobBacklog        []pendingJob
+	backlogHeld       bool       // a failure holds the queued operations until resumed
+	pendingAsks       []opAskMsg // conflict questions waiting for the one on screen
+	askingJob         int        // the job whose conflict question is on screen
+	jobCenterSel      int        // selected row in the job center
+	reopenJobCenter   bool       // a conflict question interrupted the job center
 	pendingCmds       []tea.Cmd
 	lastJobErr        string
 	allOpsPaused      bool

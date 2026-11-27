@@ -71,6 +71,10 @@ ai:
 # Re-read every copied file and compare it with its source (slower, catches bad media).
 # verify_copies: false
 
+# How many operations run at once (1-8). Operations on overlapping paths always wait
+# for each other. Alt+O shows them all.
+# parallel_jobs: 2
+
 # Git status marks in panes and the branch in the header for folders in a work tree.
 # git: true
 # Content search: auto (ripgrep when installed: faster, follows .gitignore) | rg | builtin
