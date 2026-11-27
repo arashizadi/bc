@@ -43,7 +43,7 @@ type pane struct {
 	ExtFilter      string
 	HistoryBack    []string
 	HistoryForward []string
-	Loading        bool   // a remote listing is in flight
+	Loading        bool   // a (remote or slow local) listing is in flight
 	Mode           string // paneModeNav (default) or paneModeInfo
 	SelectPath     string // entry to put the cursor on when a pending listing arrives
 }
@@ -76,6 +76,7 @@ type model struct {
 	grid            config.GridLayout   // the grid used by the grid layout
 	rc              *renderCache        // shared render caches (see fastui.go)
 	listMemo        map[string]listing  // directory reads shared within one refreshAll
+	pendingLocal    map[string]bool     // slow local listings still in flight
 	reuseFrame      bool                // the last message changed nothing visible
 	width           int
 	height          int

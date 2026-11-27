@@ -35,6 +35,10 @@ func TestMain(m *testing.M) {
 		}
 		return nil
 	}
+	// Listings of temp folders are fast, but a loaded CI machine must never turn them into
+	// background listings mid-test.
+	localListBudget = 10 * time.Second
+	infoBudget = 10 * time.Second
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)

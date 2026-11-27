@@ -91,6 +91,12 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.shiftHintUntil = time.Now().Add(300 * time.Millisecond)
 		}
 		return m, m.trackModifiers(msg.Code, msg.Mod, true)
+	case infoViewMsg:
+		m.applyInfoView(msg)
+		return m, nil
+	case localListedMsg:
+		m.applyLocalListed(msg)
+		return m, nil
 	case remoteDoneMsg:
 		m.handleRemoteDone(msg)
 		return m, nil

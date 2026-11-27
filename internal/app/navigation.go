@@ -39,11 +39,71 @@ func (m *model) loadPane(p *pane) {
 	}
 	l, ok := m.listMemo[p.Path]
 	if !ok {
-		l.entries, l.err = fs.ReadDir(p.Path, m.cfg.ShowHidden, m.sortModes[m.sortIndex], m.cfg.SortAsc)
+		var done bool
+		l, done = m.readLocalDir(p.Path)
+		if !done {
+			// A slow folder (network share, sleeping USB drive): keep what the pane shows,
+			// mark it loading, and finish when the listing arrives.
+			p.Loading = true
+			return
+		}
 		if m.listMemo != nil {
 			m.listMemo[p.Path] = l
 		}
 	}
+	m.applyLocalListing(p, l)
+}
+
+// localListBudget is how long the UI waits for a local folder listing before it continues
+// and lets the listing finish in the background. Tests raise it to stay deterministic.
+var localListBudget = 40 * time.Millisecond
+
+// localListedMsg delivers a local listing that took longer than localListBudget.
+type localListedMsg struct {
+	Path string
+	L    listing
+}
+
+// readLocalDir lists dir, waiting at most localListBudget. When the listing is slower,
+// done is false and a command delivering localListedMsg is queued instead.
+func (m *model) readLocalDir(dir string) (l listing, done bool) {
+	showHidden, mode, asc := m.cfg.ShowHidden, m.sortModes[m.sortIndex], m.cfg.SortAsc
+	ch := make(chan listing, 1)
+	go func() {
+		var r listing
+		r.entries, r.err = readDirFunc(dir, showHidden, mode, asc)
+		ch <- r
+	}()
+	timer := time.NewTimer(localListBudget)
+	defer timer.Stop()
+	select {
+	case l = <-ch:
+		return l, true
+	case <-timer.C:
+	}
+	if m.pendingLocal == nil {
+		m.pendingLocal = map[string]bool{}
+	}
+	if !m.pendingLocal[dir] {
+		m.pendingLocal[dir] = true
+		m.pendingCmds = append(m.pendingCmds, func() tea.Msg { return localListedMsg{Path: dir, L: <-ch} })
+	}
+	return listing{}, false
+}
+
+// applyLocalListed installs a slow listing into every pane that still shows its folder.
+func (m *model) applyLocalListed(msg localListedMsg) {
+	delete(m.pendingLocal, msg.Path)
+	for i := range m.panes {
+		if p := &m.panes[i]; p.Path == msg.Path && p.Mode != paneModeInfo {
+			m.applyLocalListing(p, msg.L)
+		}
+	}
+}
+
+// applyLocalListing filters and installs a local folder listing into p.
+func (m *model) applyLocalListing(p *pane, l listing) {
+	p.Loading = false
 	entries, err := l.entries, l.err
 	if err != nil {
 		p.Error = err.Error()
@@ -332,6 +392,10 @@ func (m *model) navigateTo(p *pane, path string, addHistory bool) {
 	}
 	p.Path = next
 	p.Cursor = 0
+	// The old folder's entries must not show under the new path while a slow (remote or
+	// background local) listing is still loading.
+	p.Entries = nil
+	p.Error = ""
 	m.clearLocalTransientFilters()
 	m.loadPane(p)
 }
@@ -686,3 +750,6 @@ func (m *model) openDriveSwitchMenu() {
 	m.driveOptionPaths = paths
 	m.openConfirm(prompt.KindDrive, "Switch Drive", opts, 0)
 }
+
+// readDirFunc lists local folders; tests replace it to simulate slow drives.
+var readDirFunc = fs.ReadDir

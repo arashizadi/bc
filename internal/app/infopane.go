@@ -1,6 +1,9 @@
 package app
 
 import (
+	"time"
+
+	tea "charm.land/bubbletea/v2"
 	"io"
 	"os"
 	"path/filepath"
@@ -53,8 +56,45 @@ func (m *model) syncInfoPane() {
 	if m.infoCache.Path == e.Path && m.infoCache.Title != "" {
 		return
 	}
-	m.infoCache = m.buildInfoView(e)
 	m.infoScroll = 0
+	if !isLocalEntry(e) {
+		m.infoCache = m.buildInfoView(e) // no I/O
+		return
+	}
+	// Local items are read off the UI goroutine; a slow drive shows "Loading" instead of
+	// stalling every keystroke while the cursor moves.
+	showHidden, icons := m.cfg.ShowHidden, m.renderIcons
+	ch := make(chan infoView, 1)
+	go func() { ch <- infoReader(e, showHidden, icons) }()
+	timer := time.NewTimer(infoBudget)
+	defer timer.Stop()
+	select {
+	case v := <-ch:
+		m.infoCache = v
+		return
+	case <-timer.C:
+	}
+	m.infoCache = infoView{Path: e.Path, Title: e.Name, Note: uiText("info_loading", nil, "Loading...")}
+	m.pendingCmds = append(m.pendingCmds, func() tea.Msg { return infoViewMsg{View: <-ch} })
+}
+
+// infoBudget is how long the UI waits for the info pane's reads before showing "Loading".
+var infoBudget = 15 * time.Millisecond
+
+// infoViewMsg delivers an info view that took longer than infoBudget to read.
+type infoViewMsg struct{ View infoView }
+
+// applyInfoView installs a late info view if the pane still describes that item.
+func (m *model) applyInfoView(msg infoViewMsg) {
+	if m.infoCache.Path == msg.View.Path {
+		m.infoCache = msg.View
+	}
+}
+
+// isLocalEntry reports an item on a local or mounted file system (one that needs I/O).
+func isLocalEntry(e fs.Entry) bool {
+	return e.Name != ".." && !strings.HasPrefix(e.Path, kubeScheme) &&
+		!strings.HasPrefix(e.Path, "remote://") && !strings.HasPrefix(e.Path, "ssh://") && e.Path != myComputerPath
 }
 
 func (m model) buildInfoView(e fs.Entry) infoView {
@@ -81,6 +121,13 @@ func (m model) buildInfoView(e fs.Entry) infoView {
 		v.Note = uiText("info_remote_hint", nil, "Remote item — Enter opens a full preview")
 		return v
 	}
+	return localInfoView(e, m.cfg.ShowHidden, m.renderIcons)
+}
+
+// localInfoView reads what the info pane shows for a local item. It touches no model
+// state, so it can run on any goroutine.
+func localInfoView(e fs.Entry, showHidden, icons bool) infoView {
+	v := infoView{Path: e.Path, Title: e.Name}
 	v.Meta = append(v.Meta, [2]string{uiText("info_type", nil, "Type"), kindLabel(e)})
 	info, err := os.Lstat(e.Path)
 	if err != nil {
@@ -104,7 +151,7 @@ func (m model) buildInfoView(e fs.Entry) infoView {
 		}
 	}
 	if e.IsDir {
-		entries, err := fs.ReadDir(e.Path, m.cfg.ShowHidden, fs.SortName, true)
+		entries, err := fs.ReadDir(e.Path, showHidden, fs.SortName, true)
 		if err != nil {
 			v.Note = err.Error()
 			return v
@@ -128,7 +175,7 @@ func (m model) buildInfoView(e fs.Entry) infoView {
 				name += "/"
 			}
 			icon := ""
-			if m.renderIcons {
+			if icons {
 				icon = iconForEntry(c.Name, c.IsDir) + " "
 			}
 			v.Body = append(v.Body, icon+name)
@@ -250,3 +297,6 @@ var infoBorder = lipgloss.Border{
 	Top: "╌", Bottom: "╌", Left: "┆", Right: "┆",
 	TopLeft: "╭", TopRight: "╮", BottomLeft: "╰", BottomRight: "╯",
 }
+
+// infoReader builds local info views; tests replace it to simulate slow drives.
+var infoReader = localInfoView
