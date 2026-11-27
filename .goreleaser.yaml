@@ -62,6 +62,59 @@ archives:
 checksum:
   name_template: checksums.txt
 
+# A software bill of materials for every archive (syft, SPDX JSON).
+sboms:
+  - artifacts: archive
+
+# Keyless signature of the checksums file, which covers every artifact. Verify with:
+#   cosign verify-blob --bundle checksums.txt.sigstore.json \
+#     --certificate-identity-regexp 'https://github.com/arash/bc/' \
+#     --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt
+signs:
+  - cmd: cosign
+    signature: "${artifact}.sigstore.json"
+    args: ["sign-blob", "--bundle=${signature}", "${artifact}", "--yes"]
+    artifacts: checksum
+
+# Package manager manifests. They are generated into dist/ with every release; publishing
+# needs a bucket/tap repository and a token, so uploads stay off until those exist
+# (set skip_upload: false and add the token secret).
+scoops:
+  - ids: [bc]
+    name: bc
+    homepage: https://github.com/arash/bc
+    description: Keyboard-first multi-pane terminal file manager.
+    skip_upload: true
+    repository:
+      owner: arash
+      name: scoop-bucket
+      token: "{{ .Env.PACKAGES_TOKEN }}"
+
+homebrew_casks:
+  - ids: [bc]
+    name: bc
+    homepage: https://github.com/arash/bc
+    description: Keyboard-first multi-pane terminal file manager.
+    skip_upload: true
+    repository:
+      owner: arash
+      name: homebrew-tap
+      token: "{{ .Env.PACKAGES_TOKEN }}"
+
+winget:
+  - ids: [bc]
+    name: Bold Commander
+    package_identifier: Arash.BoldCommander
+    publisher: Arash Izadi
+    short_description: Keyboard-first multi-pane terminal file manager.
+    homepage: https://github.com/arash/bc
+    license: Proprietary # replace once a LICENSE is chosen
+    skip_upload: true
+    repository:
+      owner: arash
+      name: winget-pkgs
+      token: "{{ .Env.PACKAGES_TOKEN }}"
+
 nfpms:
   - id: bc
     ids: [bc]

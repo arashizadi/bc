@@ -39,6 +39,18 @@ or clone and run `make build` (the binary lands in `./bin`). `make build-lean` (
 archives for Linux, macOS and Windows (amd64/arm64) come in both variants (`bc` and
 `bc-lean`); see `.goreleaser.yaml`.
 
+Releases ship an SPDX SBOM per archive and a keyless Sigstore signature of
+`checksums.txt` (which covers every archive):
+
+```sh
+cosign verify-blob --bundle checksums.txt.sigstore.json \
+  --certificate-identity-regexp 'https://github.com/arash/bc/' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt
+```
+
+Windows binaries are not Authenticode-signed yet (that needs a code-signing certificate),
+so SmartScreen may warn on first run.
+
 Run `bc doctor` to see which optional tools were found (ssh, ffmpeg, chafa, pdftotext,
 kubectl, k9s, nvidia-smi) and whether your terminal passes bc's keys through.
 
