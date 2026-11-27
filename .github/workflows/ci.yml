@@ -38,7 +38,11 @@ jobs:
         run: |
           for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
             CGO_ENABLED=0 GOOS=${t%/*} GOARCH=${t#*/} go build -trimpath -o /dev/null ./cmd/bc
+            CGO_ENABLED=0 GOOS=${t%/*} GOARCH=${t#*/} go build -tags noai -trimpath -o /dev/null ./cmd/bc
           done
+      - name: test (noai build)
+        if: runner.os == 'Linux'
+        run: go test -tags noai ./...
 
   lint:
     runs-on: ubuntu-latest

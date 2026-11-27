@@ -20,9 +20,24 @@ builds:
       - -trimpath
     ldflags:
       - -s -w
+  # Same program without AI chat: leaves the Anthropic SDK (and the AWS/GCP SDKs it pulls
+  # in) out, for a binary less than half the size (31 MB -> 14 MB on windows/amd64).
+  - id: bc-lean
+    main: ./cmd/bc
+    binary: bc
+    tags: [noai]
+    env:
+      - CGO_ENABLED=0
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
 
 archives:
   - id: bc
+    ids: [bc]
     formats: [tar.gz]
     format_overrides:
       - goos: windows
@@ -33,11 +48,23 @@ archives:
       - CHANGELOG.md
       - RFC.md
 
+  - id: bc-lean
+    ids: [bc-lean]
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    name_template: "{{ .ProjectName }}-lean_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - README.md
+      - CHANGELOG.md
+
 checksum:
   name_template: checksums.txt
 
 nfpms:
   - id: bc
+    ids: [bc]
     package_name: bold-commander
     file_name_template: "{{ .ConventionalFileName }}"
     vendor: Bold Commander

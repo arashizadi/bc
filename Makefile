@@ -5,7 +5,7 @@ CMD_PATH := ./cmd/bc
 BIN_DIR := ./bin
 EXE := $(if $(filter Windows_NT,$(OS)),.exe,)
 
-.PHONY: init deps fmt fmt-check tidy build test vet race cover golden bench vulncheck snapshot ci run clean
+.PHONY: init deps fmt fmt-check tidy build build-lean test vet race cover golden bench vulncheck snapshot ci run clean
 
 init: deps fmt build
 
@@ -27,6 +27,11 @@ tidy:
 build:
 	mkdir -p $(BIN_DIR)
 	go build -o $(BIN_DIR)/$(APP_NAME)$(EXE) $(CMD_PATH)
+
+# A smaller binary without AI chat (leaves the Anthropic SDK out).
+build-lean:
+	mkdir -p $(BIN_DIR)
+	go build -tags noai -trimpath -ldflags "-s -w" -o $(BIN_DIR)/$(APP_NAME)$(EXE) $(CMD_PATH)
 
 test:
 	go test ./...

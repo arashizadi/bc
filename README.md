@@ -34,8 +34,10 @@ Build from source with Go 1.27 or newer:
 go install github.com/arash/bc/cmd/bc@latest
 ```
 
-or clone and run `make build` (the binary lands in `./bin`). Release archives for Linux,
-macOS and Windows (amd64/arm64) are produced by GoReleaser; see `.goreleaser.yaml`.
+or clone and run `make build` (the binary lands in `./bin`). `make build-lean` (or
+`go build -tags noai`) leaves AI chat out, for a binary less than half the size. Release
+archives for Linux, macOS and Windows (amd64/arm64) come in both variants (`bc` and
+`bc-lean`); see `.goreleaser.yaml`.
 
 Run `bc doctor` to see which optional tools were found (ssh, ffmpeg, chafa, pdftotext,
 kubectl, k9s, nvidia-smi) and whether your terminal passes bc's keys through.
