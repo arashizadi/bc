@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 
 	"github.com/arash/bc/internal/atomicfile"
@@ -63,9 +64,132 @@ func mappingValue(m *yaml.Node, key string) *yaml.Node {
 }
 
 // setKey replaces (or adds, or with val == nil removes) the top-level key in the YAML text
-// src. Only that key's lines change; comments above it and everything else are untouched,
-// and comments inside the old value are carried over where the structure still matches.
+// src. The edit is spliced into the text so only that key's lines change; it is then
+// verified (the key holds the new value and every other setting decodes exactly as
+// before). If the splice cannot be verified, the document is re-encoded from its parse tree
+// (comments kept, some formatting lost) and verified again; failing that, nothing changes.
 func setKey(src []byte, key string, val *yaml.Node) ([]byte, error) {
+	out, err := spliceKey(src, key, val)
+	if err != nil {
+		return nil, err
+	}
+	if verifyEdit(src, out, key, val) == nil {
+		return out, nil
+	}
+	out, err = reencodeKey(src, key, val)
+	if err == nil && verifyEdit(src, out, key, val) == nil {
+		return out, nil
+	}
+	return nil, errors.New("bc could not edit config.yaml safely, so it was left unchanged")
+}
+
+// verifyEdit checks that out differs from src only in key, which now holds val.
+func verifyEdit(src, out []byte, key string, val *yaml.Node) error {
+	var before, after any
+	if err := yaml.Unmarshal(src, &before); err != nil {
+		return err
+	}
+	if err := yaml.Unmarshal(out, &after); err != nil {
+		return err
+	}
+	got, has := topValue(after, key)
+	if val == nil {
+		if has {
+			return errors.New("key still present")
+		}
+	} else {
+		var want any
+		if err := val.Decode(&want); err != nil {
+			return err
+		}
+		if !has || !reflect.DeepEqual(got, want) {
+			return errors.New("key does not hold the new value")
+		}
+	}
+	if !reflect.DeepEqual(withoutKey(before, key), withoutKey(after, key)) {
+		return errors.New("other settings changed")
+	}
+	return nil
+}
+
+// topValue returns the top-level key of a decoded document.
+func topValue(doc any, key string) (any, bool) {
+	switch m := doc.(type) {
+	case map[string]any:
+		v, ok := m[key]
+		return v, ok
+	case map[any]any:
+		v, ok := m[key]
+		return v, ok
+	}
+	return nil, false
+}
+
+// withoutKey returns a decoded document's top level without key (nil documents count as
+// empty mappings).
+func withoutKey(doc any, key string) map[any]any {
+	out := map[any]any{}
+	switch m := doc.(type) {
+	case map[string]any:
+		for k, v := range m {
+			out[k] = v
+		}
+	case map[any]any:
+		for k, v := range m {
+			out[k] = v
+		}
+	case nil:
+	default:
+		out["\x00document"] = m
+	}
+	delete(out, key)
+	return out
+}
+
+// reencodeKey edits the parse tree and encodes the whole document again.
+func reencodeKey(src []byte, key string, val *yaml.Node) ([]byte, error) {
+	var doc yaml.Node
+	if len(bytes.TrimSpace(src)) > 0 {
+		if err := yaml.Unmarshal(src, &doc); err != nil {
+			return nil, err
+		}
+	}
+	if doc.Kind != yaml.DocumentNode || len(doc.Content) != 1 {
+		doc = yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{{Kind: yaml.MappingNode, Tag: "!!map"}}}
+	}
+	root := doc.Content[0]
+	if root.Kind != yaml.MappingNode {
+		return nil, errors.New("config.yaml is not a mapping")
+	}
+	found := false
+	for i := 0; i+1 < len(root.Content); i += 2 {
+		if root.Content[i].Value != key {
+			continue
+		}
+		found = true
+		if val == nil {
+			root.Content = append(root.Content[:i], root.Content[i+2:]...)
+		} else {
+			graftComments(root.Content[i+1], val)
+			root.Content[i+1] = val
+		}
+		break
+	}
+	if !found && val != nil {
+		root.Content = append(root.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key}, val)
+	}
+	var buf bytes.Buffer
+	enc := yaml.NewEncoder(&buf)
+	enc.SetIndent(2)
+	if err := enc.Encode(&doc); err != nil {
+		return nil, err
+	}
+	_ = enc.Close()
+	return buf.Bytes(), nil
+}
+
+// spliceKey replaces the key's lines in the text (see setKey).
+func spliceKey(src []byte, key string, val *yaml.Node) ([]byte, error) {
 	text := string(src)
 	nl := "\n"
 	if strings.Contains(text, "\r\n") {
@@ -127,6 +251,18 @@ func setKey(src []byte, key string, val *yaml.Node) ([]byte, error) {
 		}
 		_ = enc.Close()
 		block = buf.String()
+		// Match the file's own indentation of top-level keys (normally none).
+		if root != nil && len(root.Content) > 0 && root.Content[0].Column > 1 {
+			pad := strings.Repeat(" ", root.Content[0].Column-1)
+			var b strings.Builder
+			for l := range strings.Lines(block) {
+				if strings.TrimSpace(l) != "" {
+					b.WriteString(pad)
+				}
+				b.WriteString(l)
+			}
+			block = b.String()
+		}
 		if nl != "\n" {
 			block = strings.ReplaceAll(block, "\n", nl)
 		}
@@ -140,9 +276,11 @@ func setKey(src []byte, key string, val *yaml.Node) ([]byte, error) {
 		out.WriteString(strings.Join(lines[end:], ""))
 	case block == "":
 		return src, nil
+	case strings.TrimSpace(text) == "":
+		out.WriteString(block) // a whitespace-only file is replaced (stray tabs would be invalid YAML)
 	default:
 		out.WriteString(text)
-		if text != "" && !strings.HasSuffix(text, "\n") {
+		if !strings.HasSuffix(text, "\n") {
 			out.WriteString(nl)
 		}
 		out.WriteString(block)

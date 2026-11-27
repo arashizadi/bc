@@ -77,12 +77,15 @@ func stripJSONC(b []byte) []byte {
 			}
 			i++
 		case c == ']' || c == '}':
-			// Drop a trailing comma before the closing bracket.
-			j := len(out) - 1
-			for j >= 0 && (out[j] == ' ' || out[j] == '\t' || out[j] == '\r' || out[j] == '\n') {
-				j--
-			}
-			if j >= 0 && out[j] == ',' {
+			// Drop trailing commas (all of them) before the closing bracket.
+			for {
+				j := len(out) - 1
+				for j >= 0 && (out[j] == ' ' || out[j] == '\t' || out[j] == '\r' || out[j] == '\n') {
+					j--
+				}
+				if j < 0 || out[j] != ',' {
+					break
+				}
 				out = append(out[:j], out[j+1:]...)
 			}
 			out = append(out, c)
@@ -149,9 +152,14 @@ func wtUnbindKey(settings []byte, key string) ([]byte, error) {
 		return nil, fmt.Errorf("settings are not valid JSON: %w", err)
 	}
 	entry := fmt.Sprintf(`{ "id": null, "keys": %q }`, key)
-	rootOpen, arrOpen, arrEmpty := scanJSONCTop(settings, "keybindings")
-	if rootOpen < 0 {
+	rootOpen, arrOpen, arrEmpty, keys := scanJSONCTop(settings, "keybindings")
+	switch {
+	case rootOpen < 0:
 		return nil, errors.New("settings do not contain a JSON object")
+	case keys > 1:
+		return nil, errors.New(`settings name "keybindings" more than once`)
+	case keys == 1 && arrOpen < 0:
+		return nil, errors.New(`"keybindings" in the settings is not a list`)
 	}
 	var out bytes.Buffer
 	switch {
@@ -174,8 +182,9 @@ func wtUnbindKey(settings []byte, key string) ([]byte, error) {
 }
 
 // scanJSONCTop finds the offset of the root '{' and, for the top-level member name, the
-// offset of its '[' and whether that array is empty. Offsets are -1 when not found.
-func scanJSONCTop(b []byte, name string) (rootOpen, arrOpen int, arrEmpty bool) {
+// offset of its '[', whether that array is empty, and how often the member appears.
+// Offsets are -1 when not found.
+func scanJSONCTop(b []byte, name string) (rootOpen, arrOpen int, arrEmpty bool, keys int) {
 	rootOpen, arrOpen = -1, -1
 	depth := 0
 	lastKey := ""
@@ -208,6 +217,9 @@ func scanJSONCTop(b []byte, name string) (rootOpen, arrOpen int, arrEmpty bool) 
 			i++
 		case c == ':':
 			expectValue = depth == 1
+			if depth == 1 && lastKey == name {
+				keys++
+			}
 		case c == '{' || c == '[':
 			if depth == 0 && c == '{' && rootOpen < 0 {
 				rootOpen = i
@@ -224,7 +236,7 @@ func scanJSONCTop(b []byte, name string) (rootOpen, arrOpen int, arrEmpty bool) 
 			expectValue = false
 		}
 	}
-	return rootOpen, arrOpen, arrEmpty
+	return rootOpen, arrOpen, arrEmpty, keys
 }
 
 // jsoncArrayEmpty reports whether the text after '[' closes the array before any value.

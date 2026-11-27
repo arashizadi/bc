@@ -52,7 +52,11 @@ func ParseSSHConfig(r io.Reader) []HostEntry {
 		switch key {
 		case "host":
 			flush()
-			cur = &HostEntry{Alias: strings.Fields(val)[0], Port: 22}
+			fields := strings.Fields(val)
+			if len(fields) == 0 {
+				continue // "Host" without a pattern: nothing to define
+			}
+			cur = &HostEntry{Alias: fields[0], Port: 22}
 		case "match":
 			flush()
 		}
@@ -65,7 +69,7 @@ func ParseSSHConfig(r io.Reader) []HostEntry {
 		case "user":
 			cur.User = val
 		case "port":
-			if p, err := strconv.Atoi(val); err == nil {
+			if p, err := strconv.Atoi(val); err == nil && p > 0 && p <= 65535 {
 				cur.Port = p
 			}
 		case "identityfile":
