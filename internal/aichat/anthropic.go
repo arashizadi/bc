@@ -16,11 +16,52 @@ import (
 
 func newProvider(cfg Config) (Provider, error) { return newAnthropic(cfg), nil }
 
+// planSchema is the JSON schema of the propose_plan tool's input.
+var planSchema = map[string]any{
+	"summary": map[string]any{"type": "string", "description": "One or two sentences on what the plan does and why."},
+	"operations": map[string]any{
+		"type":     "array",
+		"maxItems": MaxPlanOps,
+		"items": map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"op":   map[string]any{"type": "string", "enum": PlanOps},
+				"from": map[string]any{"type": "string", "description": "The existing file or folder (rename, move, copy, trash)."},
+				"to":   map[string]any{"type": "string", "description": "rename: the new name (or path); move/copy: the destination folder; mkdir: the folder to create."},
+			},
+			"required":             []string{"op"},
+			"additionalProperties": false,
+		},
+	},
+}
+
+// planToolDescription tells the model how the plan tool works.
+const (
+	planToolDescription = "Propose file operations for the user to review in bc (rename, move, copy, mkdir, trash). " +
+		"Nothing runs until the user reviews the plan and applies it; you will be told the outcome with their next message. " +
+		"Paths are relative to the user's current folder unless absolute. trash moves items to the Recycle Bin/Trash; there is " +
+		"no permanent delete. Propose one plan per reply, only for changes the user asked for, and only for files you know exist " +
+		"(attached files or listings)."
+)
+
+// planResultPending is the tool result for a plan the user has not decided on yet.
+const planResultPending = "The plan was shown to the user for review. They have not applied it; do not assume any change was made."
+
+// pendingResult is a tool result owed to the model: it goes first in the next user turn
+// (the API requires every tool_use to be answered there).
+type pendingResult struct {
+	id, text string
+	isError  bool
+}
+
 type anthropicProvider struct {
 	client  anthropic.Client
 	model   string
 	system  string
 	history []anthropic.BetaMessageParam
+	// pending answers the last reply's tool calls; planID is the plan awaiting review.
+	pending []pendingResult
+	planID  string
 }
 
 func newAnthropic(cfg Config, extra ...option.RequestOption) *anthropicProvider {
@@ -40,17 +81,120 @@ func newAnthropic(cfg Config, extra ...option.RequestOption) *anthropicProvider 
 
 func (p *anthropicProvider) Name() string { return "Claude (" + p.model + ")" }
 
-func (p *anthropicProvider) Send(ctx context.Context, user string, onText func(string)) error {
-	p.history = append(p.history, anthropic.NewBetaUserMessage(anthropic.NewBetaTextBlock(user)))
+// PlanOutcome records what the user did with the plan under review.
+func (p *anthropicProvider) PlanOutcome(id, outcome string) {
+	for i := range p.pending {
+		if p.pending[i].id == id {
+			p.pending[i].text = outcome
+		}
+	}
+}
+
+// maxPlanAttempts bounds how often an invalid plan is sent back for correction.
+const maxPlanAttempts = 3
+
+func (p *anthropicProvider) Send(ctx context.Context, req Request, onText func(string)) (*Plan, error) {
+	start, pending := len(p.history), p.pending
+	rollback := func() {
+		// Drop the whole exchange so the conversation stays valid for a retry; tool results
+		// still owed go out with the next message instead.
+		p.history, p.pending = p.history[:start], pending
+	}
+	var blocks []anthropic.BetaContentBlockParamUnion
+	for _, r := range p.pending {
+		blocks = append(blocks, anthropic.NewBetaToolResultBlock(r.id, r.text, r.isError))
+	}
+	p.pending, p.planID = nil, ""
+	for _, a := range req.Attachments {
+		blocks = append(blocks, anthropic.NewBetaTextBlock(FormatAttachment(a)))
+	}
+	blocks = append(blocks, anthropic.NewBetaTextBlock(req.Text))
+	p.history = append(p.history, anthropic.NewBetaUserMessage(blocks...))
+
+	for attempt := 1; ; attempt++ {
+		msg, err := p.stream(ctx, onText)
+		if err != nil {
+			rollback()
+			return nil, describe(err)
+		}
+		if msg.StopReason == anthropic.BetaStopReasonRefusal {
+			rollback()
+			return nil, ErrRefused{Category: string(msg.StopDetails.Category), Explanation: msg.StopDetails.Explanation}
+		}
+		// Append the full response (including any thinking blocks) unchanged: history stays
+		// append-only, which keeps prompt caching and thinking-block replay valid.
+		p.history = append(p.history, msg.ToParam())
+
+		var plan *Plan
+		var results []pendingResult
+		var problem string
+		for _, b := range msg.Content {
+			if b.Type != "tool_use" {
+				continue
+			}
+			switch {
+			case b.Name != PlanToolName:
+				results = append(results, pendingResult{b.ID, "Unknown tool " + b.Name + ".", true})
+			case plan != nil:
+				results = append(results, pendingResult{b.ID, "Only one plan can be reviewed at a time; this one was ignored.", true})
+			case msg.StopReason == anthropic.BetaStopReasonMaxTokens:
+				problem = "the plan was cut off (the reply hit its length limit); propose a smaller plan"
+				results = append(results, pendingResult{b.ID, "INVALID_PLAN: " + problem, true})
+			default:
+				pl, err := ParsePlan(b.Input)
+				if err != nil {
+					problem = err.Error()
+					results = append(results, pendingResult{b.ID, "INVALID_PLAN: " + problem + ". Call " + PlanToolName + " again with a corrected plan.", true})
+					continue
+				}
+				pl.ID = b.ID
+				plan = pl
+				results = append(results, pendingResult{b.ID, planResultPending, false})
+			}
+		}
+		if plan != nil || len(results) == 0 {
+			p.pending = results
+			if plan != nil {
+				p.planID = plan.ID
+			}
+			return plan, nil
+		}
+		// Every tool call failed: tell the model why and let it try again.
+		if attempt >= maxPlanAttempts {
+			p.pending = results
+			return nil, fmt.Errorf("the model did not produce a valid plan: %s", problem)
+		}
+		var fix []anthropic.BetaContentBlockParamUnion
+		for _, r := range results {
+			fix = append(fix, anthropic.NewBetaToolResultBlock(r.id, r.text, r.isError))
+		}
+		p.history = append(p.history, anthropic.NewBetaUserMessage(fix...))
+	}
+}
+
+// stream runs one request over the conversation and returns the assembled reply.
+func (p *anthropicProvider) stream(ctx context.Context, onText func(string)) (anthropic.BetaMessage, error) {
 	params := anthropic.BetaMessageNewParams{
 		Model:     p.model,
 		MaxTokens: 64000,
 		Messages:  p.history,
+		Thinking:  anthropic.BetaThinkingConfigParamUnion{OfAdaptive: &anthropic.BetaThinkingConfigAdaptiveParam{}},
 		// Chat is latency-sensitive; medium effort keeps replies prompt and thorough enough.
 		OutputConfig: anthropic.BetaOutputConfigParam{Effort: anthropic.BetaOutputConfigEffortMedium},
 		// If a safety classifier declines, the server retries on a suitable model in the same call.
 		Fallbacks: anthropic.BetaFallbacksParamUnion{OfDefault: constant.ValueOf[constant.Default]()},
 		Betas:     []anthropic.AnthropicBeta{anthropic.AnthropicBetaServerSideFallback2026_07_01},
+		Tools: []anthropic.BetaToolUnionParam{{OfTool: &anthropic.BetaToolParam{
+			Name:        PlanToolName,
+			Description: anthropic.String(planToolDescription),
+			InputSchema: anthropic.BetaToolInputSchemaParam{
+				Properties:  planSchema,
+				Required:    []string{"summary", "operations"},
+				ExtraFields: map[string]any{"additionalProperties": false},
+			},
+			// Plans can be long; stream the input as it is written. ParsePlan validates it.
+			EagerInputStreaming: anthropic.Bool(true),
+		}}},
 	}
 	if p.system != "" {
 		params.System = []anthropic.BetaTextBlockParam{{Text: p.system, CacheControl: anthropic.NewBetaCacheControlEphemeralParam()}}
@@ -61,7 +205,7 @@ func (p *anthropicProvider) Send(ctx context.Context, user string, onText func(s
 	for stream.Next() {
 		ev := stream.Current()
 		if err := msg.Accumulate(ev); err != nil {
-			return err
+			return msg, err
 		}
 		if d, ok := ev.AsAny().(anthropic.BetaRawContentBlockDeltaEvent); ok {
 			if t, ok := d.Delta.AsAny().(anthropic.BetaTextDelta); ok && onText != nil {
@@ -69,19 +213,7 @@ func (p *anthropicProvider) Send(ctx context.Context, user string, onText func(s
 			}
 		}
 	}
-	if err := stream.Err(); err != nil {
-		// Drop the unanswered user turn so the conversation stays valid for a retry.
-		p.history = p.history[:len(p.history)-1]
-		return describe(err)
-	}
-	if msg.StopReason == anthropic.BetaStopReasonRefusal {
-		p.history = p.history[:len(p.history)-1]
-		return ErrRefused{Category: string(msg.StopDetails.Category), Explanation: msg.StopDetails.Explanation}
-	}
-	// Append the full response (including any thinking blocks) unchanged: history stays
-	// append-only, which keeps prompt caching and thinking-block replay valid.
-	p.history = append(p.history, msg.ToParam())
-	return nil
+	return msg, stream.Err()
 }
 
 // describe turns SDK errors into short, actionable messages.

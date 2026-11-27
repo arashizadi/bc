@@ -32,6 +32,9 @@ Kubernetes clusters with the same keys.
   and backups for undo.
 - **Keys you already know**: `keymap: mc`, `tc` or `vim` switches to Midnight Commander,
   Total Commander or vim-style (ranger/lf) keys; your own `keybindings:` still win.
+- **AI chat with reviewable plans** (Ctrl+K, optional): Claude sees only what you send —
+  your messages and files you attach (Alt+A). Asked to change files, it proposes a plan that
+  bc checks and shows as a dry run; nothing runs until you apply it.
 - **Plugins**: a folder with a `plugin.yaml` adds commands, previewers for any file type
   (e.g. `jq -C` for JSON) and hooks that run after operations; see
   [docs/PLUGINS.md](docs/PLUGINS.md).

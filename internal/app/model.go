@@ -146,6 +146,12 @@ type model struct {
 	// aiShareFolder: send the active folder path with AI messages (shown in the chat header).
 	aiShareFolder      bool
 	aiCancel           context.CancelFunc
+	aiAttach           []aiAttachment // items sent with the next AI message
+	aiBase             string         // folder plan paths are relative to (the active one when asked)
+	aiPlan             *aichat.Plan   // plan under review
+	aiPlanItems        []planItem
+	aiPlanSel          int
+	aiPlanRun          planRun // an applied plan whose job has not finished
 	term               *termpane.Terminal
 	termFocus          bool
 	monitorGPU         []monitor.GPUStat

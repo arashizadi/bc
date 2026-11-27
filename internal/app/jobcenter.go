@@ -39,7 +39,7 @@ func jobPaths(tasks []ops.Task) (writes, touches []string) {
 		}
 		target := jobPathKey(t.Target)
 		switch t.Type {
-		case ops.TaskMove:
+		case ops.TaskMove, ops.TaskRename:
 			writes = append(writes, srcs...)
 			writes = append(writes, target)
 		case ops.TaskDelete, ops.TaskTrash:

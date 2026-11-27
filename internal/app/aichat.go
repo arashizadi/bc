@@ -16,7 +16,11 @@ import (
 // per-message context (the current folder) travels with each user message instead.
 const aiSystemPrompt = "You are a concise assistant inside bc (Bold Commander), a keyboard-driven terminal file manager. " +
 	"Help with files, shell commands, and the user's questions. Prefer short answers with commands the user can copy; " +
-	"plain text only, no Markdown tables."
+	"plain text only, no Markdown tables. " +
+	"You see only what the user sends: their messages, items they attached (in <attached> tags: a file's text or a folder's " +
+	"listing) and, if they allow it, their current folder. You cannot read other files. " +
+	"To change files, call propose_plan: bc shows the plan to the user, who applies or rejects it. Never say a change was made " +
+	"unless you were told the plan was applied."
 
 type aiLine struct {
 	user bool
@@ -24,7 +28,10 @@ type aiLine struct {
 }
 
 type aiDeltaMsg struct{ text string }
-type aiDoneMsg struct{ err error }
+type aiDoneMsg struct {
+	err  error
+	plan *aichat.Plan
+}
 
 // openAIChat shows the chat panel (RFC K5), creating the provider on first use.
 func (m *model) openAIChat() {
@@ -42,6 +49,10 @@ func (m *model) openAIChat() {
 			m.aiEvents = make(chan tea.Msg, 64)
 		}
 	}
+	if m.aiPlan != nil && !m.aiBusy {
+		m.openPlanReview(m.aiPlan)
+		return
+	}
 	m.openPrompt(prompt.KindAIChat, uiText("m_title_ai_chat", nil, "AI chat"), "")
 }
 
@@ -52,8 +63,18 @@ func (m *model) sendAI() tea.Cmd {
 		return nil
 	}
 	m.setPromptInput("")
-	m.aiLog = append(m.aiLog, aiLine{user: true, text: text}, aiLine{})
+	atts, notes := m.buildAttachments()
+	m.aiAttach = nil
+	m.aiLog = append(m.aiLog, aiLine{user: true, text: text})
+	for _, a := range atts {
+		m.aiLog = append(m.aiLog, aiLine{user: true, text: uiText("m_ai_sent_attachment", map[string]any{"Name": a.Name, "Size": humanSize(int64(len(a.Content)))}, "📎 "+a.Name)})
+	}
+	for _, n := range notes {
+		m.aiLog = append(m.aiLog, aiLine{user: true, text: "⚠ " + n})
+	}
+	m.aiLog = append(m.aiLog, aiLine{})
 	m.aiBusy = true
+	m.aiBase = m.active().Path
 	ctx, cancel := context.WithCancel(context.Background())
 	m.aiCancel = cancel
 	provider, events := m.ai, m.aiEvents
@@ -61,14 +82,15 @@ func (m *model) sendAI() tea.Cmd {
 	if m.aiShareFolder {
 		message += "\n\n(Current folder in bc: " + displayPath(m.active().Path) + ")"
 	}
+	req := aichat.Request{Text: message, Attachments: atts}
 	go func() {
-		err := provider.Send(ctx, message, func(s string) {
+		plan, err := provider.Send(ctx, req, func(s string) {
 			select {
 			case events <- aiDeltaMsg{s}:
 			case <-ctx.Done():
 			}
 		})
-		events <- aiDoneMsg{err}
+		events <- aiDoneMsg{err: err, plan: plan}
 	}()
 	return waitAI(events)
 }
@@ -96,6 +118,14 @@ func (m *model) handleAIMsg(msg tea.Msg) (tea.Cmd, bool) {
 				m.aiLog[n-1].text = "⚠ " + text
 			} else {
 				m.aiLog = append(m.aiLog, aiLine{text: "⚠ " + text})
+			}
+		}
+		if msg.plan != nil {
+			m.aiLog = append(m.aiLog, aiLine{text: uiText("m_ai_plan_proposed", map[string]any{"Summary": msg.plan.Summary, "Count": len(msg.plan.Operations)}, "▸ Proposed a plan")})
+			if m.prompts.Kind == prompt.KindAIChat {
+				m.openPlanReview(msg.plan)
+			} else {
+				m.aiPlan = msg.plan // reviewed when the chat opens again
 			}
 		}
 		return nil, true
@@ -152,11 +182,30 @@ func (m model) renderAIChatModal() string {
 		shared = uiText("m_ai_shares_folder", map[string]any{"Path": safeName(displayPath(m.active().Path))},
 			"Sends: your messages + the folder path · Ctrl+F stops sharing it")
 	}
+	if len(m.aiAttach) > 0 {
+		names := make([]string, len(m.aiAttach))
+		for i, a := range m.aiAttach {
+			names[i] = safeName(m.aiAttachName(a.path))
+			if a.isDir {
+				names[i] += "/"
+			}
+		}
+		shared += "\n" + uiText("m_ai_attachments", map[string]any{"Names": strings.Join(names, ", ")}, "Attached (sent with your next message): "+strings.Join(names, ", "))
+	}
 	rendered := modalStyle().Padding(0, 2).Width(modalW).Render(
 		headerStyle.Render(uiText("m_title_ai_chat", nil, "AI chat")) + "\n" +
-			lipgloss.NewStyle().Foreground(colMuted).Render(ansi.Truncate(shared, textW, "…")) + "\n\n" + body)
+			lipgloss.NewStyle().Foreground(colMuted).Render(truncateLines(shared, textW)) + "\n\n" + body)
 	if m.shadowsOn() {
 		rendered = withShadow(rendered)
 	}
 	return rendered
+}
+
+// truncateLines truncates each line of s to w cells.
+func truncateLines(s string, w int) string {
+	lines := strings.Split(s, "\n")
+	for i, l := range lines {
+		lines[i] = ansi.Truncate(l, w, "…")
+	}
+	return strings.Join(lines, "\n")
 }

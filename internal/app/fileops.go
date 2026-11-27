@@ -223,6 +223,12 @@ func (m *model) executeShiftQueue() {
 }
 
 func (m *model) executeTaskWithControl(t ops.Task, ctl ops.Control) error {
+	switch t.Type {
+	case ops.TaskRename:
+		return executeRenameTask(t, ctl)
+	case ops.TaskMkdir:
+		return executeMkdirTask(t, ctl)
+	}
 	if t.Type.IsDelete() {
 		return m.executeDeleteTask(t, ctl)
 	}
@@ -763,4 +769,38 @@ func (m *model) refuseProtectedMove(sources []string) bool {
 	}
 	m.status = uiText("m_status_protected_refused", map[string]any{"Action": "move", "Reason": reasons[0]}, "Refusing to move: "+reasons[0])
 	return true
+}
+
+// executeRenameTask renames one local item to the full path Target (never over another
+// item; a change of case alone is allowed).
+func executeRenameTask(t ops.Task, ctl ops.Control) error {
+	if len(t.Sources) != 1 || !filepath.IsAbs(t.Sources[0]) || !filepath.IsAbs(t.Target) {
+		return errors.New("rename needs one local item and a full new path")
+	}
+	if ctl.Ctx != nil && ctl.Ctx.Err() != nil {
+		return ops.ErrCanceled
+	}
+	src := t.Sources[0]
+	if _, err := os.Lstat(t.Target); err == nil && !ops.SamePath(src, t.Target) {
+		return fmt.Errorf("%s already exists", filepath.Base(t.Target))
+	}
+	if err := os.Rename(src, t.Target); err != nil {
+		return err
+	}
+	if ctl.Done != nil {
+		ctl.Done(src)
+	}
+	return nil
+}
+
+// executeMkdirTask creates the local folder Target (and missing parents); one that exists
+// is fine.
+func executeMkdirTask(t ops.Task, ctl ops.Control) error {
+	if !filepath.IsAbs(t.Target) {
+		return errors.New("new folder needs a full path")
+	}
+	if ctl.Ctx != nil && ctl.Ctx.Err() != nil {
+		return ops.ErrCanceled
+	}
+	return os.MkdirAll(t.Target, 0o755)
 }

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"github.com/arash/bc/internal/aichat"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -345,8 +346,8 @@ type fakeAI struct {
 }
 
 func (f *fakeAI) Name() string { return "Fake" }
-func (f *fakeAI) Send(ctx context.Context, user string, onText func(string)) error {
-	f.got = append(f.got, user)
+func (f *fakeAI) Send(ctx context.Context, req aichat.Request, onText func(string)) (*aichat.Plan, error) {
+	f.got = append(f.got, req.Text)
 	for _, part := range []string{"Use ", "`ls -la`"} {
 		onText(part)
 	}
@@ -354,11 +355,12 @@ func (f *fakeAI) Send(ctx context.Context, user string, onText func(string)) err
 		select {
 		case <-f.block:
 		case <-ctx.Done():
-			return ctx.Err()
+			return nil, ctx.Err()
 		}
 	}
-	return nil
+	return nil, nil
 }
+func (f *fakeAI) PlanOutcome(string, string) {}
 
 func TestAIChat_StreamsReplyAndCancels(t *testing.T) {
 	m := newTestModel(t, t.TempDir(), t.TempDir())

@@ -431,6 +431,7 @@ func (m *model) finishJob(job *opJob, msg opDoneMsg) {
 	}
 	m.recordPlaced(job.tasks, msg.Placed)
 	m.jobHooks(job, msg)
+	m.planJobDone(job, msg)
 	entry := journal.Entry{ID: job.journalID, Kind: jobKind(job.tasks), Source: job.source, Status: journal.StatusOK, Done: len(msg.Completed), Total: len(job.tasks), Elapsed: elapsed.String(), Tasks: job.tasks}
 	switch {
 	case errors.Is(msg.Err, ops.ErrCanceled):

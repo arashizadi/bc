@@ -44,6 +44,7 @@ const (
 	KindBulkRename         Kind = "bulk_rename"
 	KindSync               Kind = "sync"
 	KindJobs               Kind = "jobs"
+	KindAIPlan             Kind = "ai_plan"
 )
 
 type Manager struct {

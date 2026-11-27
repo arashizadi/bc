@@ -377,6 +377,9 @@ func (m model) renderPromptModal() string {
 	if m.prompts.Kind == prompt.KindJobs {
 		return m.renderJobCenter()
 	}
+	if m.prompts.Kind == prompt.KindAIPlan {
+		return m.renderPlanReview()
+	}
 	if m.prompts.Kind == prompt.KindHelp {
 		text := m.helpText()
 		if strings.Contains(strings.ToLower(m.prompts.Title), "keyboard") {

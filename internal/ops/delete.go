@@ -16,6 +16,10 @@ const (
 	// Archive jobs: extract one archive into Target, or zip Sources into the file Target.
 	TaskExtract TaskType = "extract"
 	TaskZip     TaskType = "zip"
+	// Single steps of a reviewed plan: rename Sources[0] to the path Target, or create the
+	// folder Target.
+	TaskRename TaskType = "rename"
+	TaskMkdir  TaskType = "mkdir"
 )
 
 // IsDelete reports whether t removes its sources rather than copying them.

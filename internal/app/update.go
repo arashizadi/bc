@@ -48,6 +48,11 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.aiShareFolder = !m.aiShareFolder
 			return m, nil
 		}
+		if km.String() == "ctrl+d" && len(m.aiAttach) > 0 {
+			m.aiAttach = nil
+			m.status = uiText("m_status_ai_detached", nil, "Attachments removed")
+			return m, nil
+		}
 	}
 	// While the embedded terminal is shown it owns the keyboard (except the toggle key)
 	// and receives pasted text; prompts raised by background work still take precedence.
@@ -336,6 +341,11 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			if m.prompts.Kind == prompt.KindJobs {
 				if cmd, ok := m.handleJobCenterKey(msg); ok {
+					return m, cmd
+				}
+			}
+			if m.prompts.Kind == prompt.KindAIPlan {
+				if cmd, ok := m.handlePlanKey(msg); ok {
 					return m, cmd
 				}
 			}
@@ -831,7 +841,8 @@ func (m *model) handlePromptMouse(x, y, clickCount int) {
 		return
 	}
 	if m.prompts.Kind == prompt.KindWindows || m.prompts.Kind == prompt.KindFilePreview || m.prompts.Kind == prompt.KindHelp ||
-		m.prompts.Kind == prompt.KindMonitors || m.prompts.Kind == prompt.KindAIChat || m.prompts.Kind == prompt.KindJobs {
+		m.prompts.Kind == prompt.KindMonitors || m.prompts.Kind == prompt.KindAIChat || m.prompts.Kind == prompt.KindJobs ||
+		m.prompts.Kind == prompt.KindAIPlan {
 		return
 	}
 	lay := m.layoutDialog()

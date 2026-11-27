@@ -104,6 +104,7 @@ const (
 	ActionEdit
 	ActionMkdir
 	ActionPlugins
+	ActionAIAttach
 )
 
 func mapKey(msg tea.KeyPressMsg) KeyAction {
@@ -227,6 +228,8 @@ func mapKey(msg tea.KeyPressMsg) KeyAction {
 		return ActionCancelOperation
 	case "alt+o":
 		return ActionJobCenter
+	case "alt+a":
+		return ActionAIAttach
 	case "ctrl+r":
 		return ActionCustomFunctionPrompt
 	case "ctrl+y":
@@ -385,6 +388,7 @@ var actionSpecs = []actionSpec{
 	{ActionEdit, "edit", "Edit File", ""},
 	{ActionMkdir, "mkdir", "New Folder", ""},
 	{ActionPlugins, "plugins", "Plugins (installed)", ""},
+	{ActionAIAttach, "ai_attach", "Attach to AI Chat", "alt+a"},
 	{ActionToggleHidden, "toggle_hidden", "Toggle Hidden Files", "."},
 	{ActionCreatePrompt, "create", "Create File/Folder", "insert"},
 	{ActionDeletePrompt, "delete", "Delete", "delete"},

@@ -313,6 +313,15 @@ Rename/Create:
 - Insert opens Create modal (file/folder path creation).
 - Ctrl+N is a fallback for terminals that do not emit Insert sequences.
 
+AI chat (Ctrl+K):
+- The model sees only your messages, items you attach and (Ctrl+F) the current folder's path.
+  Alt+A attaches the selected files (their text) or folders (their listing) to your next message;
+  the chat header lists them and Ctrl+D removes them. Binary files are never sent.
+- When you ask for changes, the AI proposes a plan instead of acting: bc checks every step (order,
+  existing names, protected folders) and shows it as a dry run. Space turns steps on/off, Enter
+  applies them as one background job (conflicts are asked, deletes go to the trash), Esc rejects.
+  The AI is told what happened with your next message.
+
 Containers, pods and cloud storage:
 - My Computer lists Docker containers, Podman containers and rclone remotes when the tool is
   installed: Enter shows what is running or configured and opens the one you pick. In the
@@ -1120,3 +1129,34 @@ namespaces → deployments → pods; Enter on a pod shows kubectl describe.{{end
 {{define "m_err_tool_value_invalid"}}names must not start with '-' or contain line breaks{{end}}
 {{define "m_err_tool_namespace_required"}}a pod needs its namespace{{end}}
 {{define "m_err_rclone_remote_invalid"}}an rclone remote name has no ':' or '/'{{end}}
+{{define "m_status_ai_attach_none"}}Select local files or folders to attach to the AI chat{{end}}
+{{define "m_status_ai_attached"}}{{.Count}} item(s) attached for the AI chat: they go with your next message (Ctrl+K){{end}}
+{{define "m_status_ai_detached"}}Attachments removed{{end}}
+{{define "m_ai_attachments"}}Attached (sent with your next message, Ctrl+D removes): {{.Names}}{{end}}
+{{define "m_ai_sent_attachment"}}📎 {{.Name}} ({{.Size}}){{end}}
+{{define "m_ai_note_binary"}}{{.Name}}: binary, not sent{{end}}
+{{define "m_ai_note_too_much"}}{{.Name}}: over the 1 MB limit, not sent{{end}}
+{{define "m_ai_plan_proposed"}}▸ Proposed a plan ({{.Count}} operation(s)): {{.Summary}}{{end}}
+{{define "m_ai_plan_applied"}}▸ Plan applied: {{.Count}} operation(s) running{{if .Skipped}}, {{.Skipped}} left out{{end}} (Alt+O shows them){{end}}
+{{define "m_ai_plan_rejected"}}▸ Plan rejected: nothing changed.{{end}}
+{{define "m_ai_plan_nothing"}}▸ Nothing to apply: every operation was off.{{end}}
+{{define "m_status_ai_plan_applied"}}Applying the AI's plan ({{.Count}} operation(s)){{end}}
+{{define "plan_title"}}Review the AI's plan{{end}}
+{{define "plan_counts"}}{{.On}} of {{.Total}} operation(s) will run · conflicts are asked · deletes go to the trash{{end}}
+{{define "hint_plan"}}Space: on/off  Enter: apply  Esc: reject{{end}}
+{{define "plan_op_rename"}}rename {{.From}} → {{.To}}{{end}}
+{{define "plan_op_move"}}move {{.From}} → {{.To}}{{end}}
+{{define "plan_op_copy"}}copy {{.From}} → {{.To}}{{end}}
+{{define "plan_op_mkdir"}}new folder {{.To}}{{end}}
+{{define "plan_op_trash"}}trash {{.From}}{{end}}
+{{define "plan_problem_local_only"}}plans apply to local folders only{{end}}
+{{define "plan_problem_missing"}}does not exist{{end}}
+{{define "plan_problem_protected"}}protected ({{.Reason}}){{end}}
+{{define "plan_problem_exists"}}the new name is taken{{end}}
+{{define "plan_problem_no_folder"}}the destination folder does not exist{{end}}
+{{define "plan_problem_into_itself"}}cannot go into itself{{end}}
+{{define "plan_problem_file_there"}}a file has that name{{end}}
+{{define "plan_note_moves"}}also moves it to another folder{{end}}
+{{define "plan_note_conflict"}}an item with this name exists there: you will be asked{{end}}
+{{define "plan_note_exists"}}exists already{{end}}
+{{define "plan_note_trash"}}goes to the Recycle Bin/Trash{{end}}

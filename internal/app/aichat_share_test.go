@@ -6,15 +6,31 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/arash/bc/internal/aichat"
 	"github.com/arash/bc/internal/prompt"
 )
 
-type recordingAI struct{ sent []string }
+// recordingAI records what would be sent and can propose a plan.
+type recordingAI struct {
+	sent     []string
+	reqs     []aichat.Request
+	plan     *aichat.Plan // returned by the next Send
+	outcomes map[string]string
+}
 
-func (r *recordingAI) Send(_ context.Context, user string, onText func(string)) error {
-	r.sent = append(r.sent, user)
+func (r *recordingAI) Send(_ context.Context, req aichat.Request, onText func(string)) (*aichat.Plan, error) {
+	r.sent = append(r.sent, req.Text)
+	r.reqs = append(r.reqs, req)
 	onText("ok")
-	return nil
+	p := r.plan
+	r.plan = nil
+	return p, nil
+}
+func (r *recordingAI) PlanOutcome(id, outcome string) {
+	if r.outcomes == nil {
+		r.outcomes = map[string]string{}
+	}
+	r.outcomes[id] = outcome
 }
 func (r *recordingAI) Name() string { return "test" }
 
