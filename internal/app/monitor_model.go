@@ -367,65 +367,6 @@ func (m *model) rebuildMonitorCacheIfNeeded() {
 	m.monitorDirty = false
 }
 
-func (m model) networkMonitorLines(stats []monitor.NetStat) string {
-	if len(stats) == 0 {
-		return "none"
-	}
-	maxN := min(len(stats), 10)
-	lines := make([]string, 0, maxN)
-	for i := range maxN {
-		n := stats[i]
-		up := "down"
-		if n.Up {
-			up = "up"
-		}
-		lines = append(lines, fmt.Sprintf("%s (%s) rx:%s tx:%s rxpkt:%d txpkt:%d",
-			n.Name, up, humanSize(int64(n.RxBytes)), humanSize(int64(n.TxBytes)), n.RxPackets, n.TxPackets))
-	}
-	return strings.Join(lines, "\n")
-}
-
-func (m model) diskMonitorLines(disks []monitor.DiskStat) string {
-	if len(disks) == 0 {
-		return "none"
-	}
-	maxN := min(len(disks), 8)
-	lines := make([]string, 0, maxN)
-	for i := range maxN {
-		d := disks[i]
-		lines = append(lines, fmt.Sprintf("%s total:%dMB free:%dMB used:%.1f%%", d.Mount, d.TotalMB, d.FreeMB, d.UsedPct))
-	}
-	return strings.Join(lines, "\n")
-}
-
-func (m model) connectionHealthSummary() string {
-	if len(m.cfg.Connections) == 0 {
-		return "none"
-	}
-	maxChecks := min(len(m.cfg.Connections), 8)
-	out := make([]string, 0, maxChecks)
-	for i := range maxChecks {
-		c := m.cfg.Connections[i]
-		name := c.Name
-		if name == "" {
-			name = c.User + "@" + c.Host
-		}
-		port := c.Port
-		if port <= 0 {
-			port = 22
-		}
-		addr := net.JoinHostPort(c.Host, strconv.Itoa(port))
-		status := "down"
-		conn, err := net.DialTimeout("tcp", addr, 280*time.Millisecond)
-		if err == nil {
-			status = "up"
-			_ = conn.Close()
-		}
-		out = append(out, fmt.Sprintf("%s=%s", name, status))
-	}
-	return strings.Join(out, " | ")
-}
-
 // attachRemoteMetrics samples load/memory/disk for hosts that already have a live SSH
 // connection; it never dials just to collect metrics.
 func attachRemoteMetrics(probes []connectionProbe, conns []remote.Profile, pool *remote.Pool) {

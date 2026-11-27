@@ -18,10 +18,7 @@ import (
 const DefaultModel = "claude-opus-5-5"
 
 // ErrNotConfigured means no provider is set up; the UI explains how to enable one.
-var ErrNotConfigured = errors.New(`AI chat is not configured. Add to config.yaml:
-  ai:
-    provider: anthropic
-and set ANTHROPIC_API_KEY (or run "ant auth login").`)
+var ErrNotConfigured = errors.New(`AI chat is not configured: add "ai: {provider: anthropic}" to config.yaml and set ANTHROPIC_API_KEY (or run "ant auth login")`)
 
 // ErrRefused means the model declined the request (stop_reason "refusal").
 type ErrRefused struct{ Category, Explanation string }
@@ -143,7 +140,7 @@ func describe(err error) error {
 			return fmt.Errorf("rate limited (429); try again shortly")
 		}
 		if apiErr.StatusCode >= 500 {
-			return fmt.Errorf("Claude API is unavailable (%d); try again", apiErr.StatusCode)
+			return fmt.Errorf("the Claude API is unavailable (%d); try again", apiErr.StatusCode)
 		}
 	}
 	return err

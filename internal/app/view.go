@@ -141,12 +141,6 @@ func truncateLeft(s string, w int) string {
 	return s
 }
 
-// leftPaneWidth is the total width (including border) of the left pane; the right pane
-// takes the remainder so the two panes fill the terminal exactly.
-func (m model) leftPaneWidth() int {
-	return m.width / 2
-}
-
 // paneRows is the number of entry rows that fit after all fixed and optional chrome rows.
 func (m model) paneRows() int {
 	chrome := 9

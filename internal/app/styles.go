@@ -18,9 +18,9 @@ var (
 	colSeries                                                      [4]color.Color
 	colPalette                                                     []color.Color
 
-	focusedBorder, unfocusedBorder, headerStyle, dirStyle, cursorStyle lipgloss.Style
-	statusStyle, jobStyle, helpStyle, localSelStyle, globalSelStyle    lipgloss.Style
-	queuedStyle                                                        lipgloss.Style
+	headerStyle, dirStyle, cursorStyle                              lipgloss.Style
+	statusStyle, jobStyle, helpStyle, localSelStyle, globalSelStyle lipgloss.Style
+	queuedStyle                                                     lipgloss.Style
 )
 
 func init() {
@@ -65,8 +65,6 @@ func applyTheme(t theme.Tokens) {
 	}
 	colPalette = []color.Color{colSeries[0], colSeries[1], colSeries[2], colSeries[3], colAccent, colError, colWarning}
 
-	focusedBorder = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(colBorderFocused).Padding(0, 1)
-	unfocusedBorder = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(colBorderUnfocused).Padding(0, 1)
 	headerStyle = lipgloss.NewStyle().Bold(true).Foreground(colAccent)
 	dirStyle = lipgloss.NewStyle().Foreground(tokenColor(t.Directory))
 	cursorStyle = lipgloss.NewStyle().Reverse(true)

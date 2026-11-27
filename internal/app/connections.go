@@ -14,7 +14,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/arash/bc/internal/config"
 	"github.com/arash/bc/internal/prompt"
 	"github.com/arash/bc/internal/remote"
 )
@@ -443,14 +442,6 @@ func (m *model) handleConnectionsTypeAhead(runes []rune) {
 		}
 		start = 0
 	}
-}
-
-func connectionPromptSummary(cfg config.Config) string {
-	if len(cfg.Connections) == 0 {
-		return "No saved connections"
-	}
-	first := cfg.Connections[0]
-	return uiText("m_connections_summary", map[string]any{"Count": len(cfg.Connections), "User": first.User, "Host": first.Host}, "Connections")
 }
 
 // anyPaneOnConnection reports whether some pane is browsing the connection with key.

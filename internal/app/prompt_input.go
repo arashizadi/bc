@@ -234,10 +234,6 @@ func (m *model) promptHasSelection() bool {
 	return ok
 }
 
-func (m *model) clearPromptSelection() {
-	m.promptSelAnchor = -1
-}
-
 func (m *model) promptSelectedText() string {
 	start, end, ok := m.promptSelectionRange()
 	if !ok {

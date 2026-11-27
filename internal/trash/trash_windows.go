@@ -4,6 +4,9 @@ package trash
 
 import (
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 	"unsafe"
@@ -161,4 +164,55 @@ func volumeGUID(root string) string {
 		return ""
 	}
 	return name[i : j+1]
+}
+
+// largerThan reports whether the files under path add up to more than limit bytes. It
+// stops as soon as the answer is known, and gives up (false) after budget.
+func largerThan(path string, limit int64, budget time.Duration) bool {
+	deadline := time.Now().Add(budget)
+	var total int64
+	over := false
+	_ = filepath.WalkDir(path, func(_ string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return filepath.SkipAll
+		}
+		if !d.IsDir() {
+			if fi, err := d.Info(); err == nil {
+				total += fi.Size()
+			}
+			if total > limit {
+				over = true
+				return filepath.SkipAll
+			}
+		}
+		return nil
+	})
+	return over
+}
+
+// stillPresent returns the paths that exist after a trash operation.
+func stillPresent(paths []string) []string {
+	var left []string
+	for _, p := range paths {
+		if _, err := os.Lstat(p); err == nil {
+			left = append(left, p)
+		}
+	}
+	return left
+}
+
+// shortList joins up to three names for an error message.
+func shortList(paths []string) string {
+	names := make([]string, 0, 3)
+	for i, p := range paths {
+		if i == 3 {
+			names = append(names, fmt.Sprintf("+%d more", len(paths)-3))
+			break
+		}
+		names = append(names, filepath.Base(p))
+	}
+	return strings.Join(names, ", ")
 }

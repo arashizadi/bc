@@ -131,11 +131,6 @@ func (m *model) applyGrid(g config.GridLayout) {
 	m.status = uiText("grid_applied", map[string]any{"Name": m.grid.Name}, "Layout: "+m.grid.Name)
 }
 
-// gridCell is one pane slot: its column and its position within the column.
-type gridCell struct {
-	col, row, rows int
-}
-
 // gridRects lays out count panes starting at pane index start in the grid. Columns that
 // get no pane (fewer panes than slots) are dropped and their width shared out.
 func (m model) gridRects(start, count, x0, avail, total int) []paneRect {

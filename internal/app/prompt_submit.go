@@ -114,7 +114,6 @@ func (m *model) submitPrompt() {
 		m.pendingSources = nil
 		m.pendingTarget = ""
 		m.pendingQueueOnly = false
-		break
 	case prompt.KindFilter:
 		if strings.Contains(strings.ToLower(m.prompts.Title), "global pattern filter") {
 			m.globalFilter = input

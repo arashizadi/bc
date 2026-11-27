@@ -209,11 +209,6 @@ func drawBox(content string, w int, b boxSpec) string {
 	return out.String()
 }
 
-// renderModal draws a dialog frame: accent rounded border, modal background, padding.
-func renderModal(content string, w, padY int) string {
-	return drawBox(content, w, boxSpec{border: lipgloss.RoundedBorder(), fg: colAccent, bg: colModalBg, padX: 2, padY: padY})
-}
-
 // joinH places blocks side by side. Every line of a block must already have the block's
 // width (true for drawBox output); shorter blocks are padded with blank lines.
 func joinH(blocks ...string) string {

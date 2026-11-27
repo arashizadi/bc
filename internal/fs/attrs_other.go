@@ -4,8 +4,6 @@ package fs
 
 import "os"
 
-func attrsOf(os.FileInfo) (offline, hidden, system bool) { return false, false, false }
-
 // IsCloudOnly reports a cloud placeholder whose content is not on this computer. Only
 // Windows exposes this through file attributes.
 func IsCloudOnly(os.FileInfo) bool { return false }

@@ -32,8 +32,6 @@ type opJob struct {
 	taskIndex int
 	progress  ops.Progress
 	started   time.Time
-	// finished collects the sources of each task that completed (by task ID).
-	finished map[string][]string
 	// kept counts items a delete job deliberately left in place.
 	kept int
 	// journalID ties the job's "started" journal entry to its final one.

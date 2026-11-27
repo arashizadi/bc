@@ -609,18 +609,6 @@ func (m *model) beginMoveCopyQueuePrompt(t ops.TaskType) {
 	}
 }
 
-func (m *model) cycleQueuePolicy() {
-	switch m.queuePolicy {
-	case ops.ConflictSkip:
-		m.queuePolicy = ops.ConflictOverwrite
-	case ops.ConflictOverwrite:
-		m.queuePolicy = ops.ConflictRename
-	default:
-		m.queuePolicy = ops.ConflictSkip
-	}
-	m.status = uiText("st_queue_conflict_policy", map[string]any{"Value": string(m.queuePolicy)}, "Queue conflict policy: "+string(m.queuePolicy))
-}
-
 // openExportMenu asks for an export format (RFC K6).
 func (m *model) openExportMenu(global bool) {
 	m.exportGlobal = global

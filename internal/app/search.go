@@ -126,33 +126,6 @@ func (m *model) updateSearchPreview() {
 	m.searchPreview = before + "[" + match + "]" + after
 }
 
-func (m *model) addSearchRune(runes []rune) {
-	if len(runes) == 0 {
-		return
-	}
-	switch m.searchFocus {
-	case 1:
-		m.searchReplace += string(runes)
-	default:
-		m.searchQuery += string(runes)
-		m.refreshSearchResults()
-	}
-}
-
-func (m *model) searchBackspace() {
-	switch m.searchFocus {
-	case 1:
-		if len(m.searchReplace) > 0 {
-			m.searchReplace = m.searchReplace[:len(m.searchReplace)-1]
-		}
-	default:
-		if len(m.searchQuery) > 0 {
-			m.searchQuery = m.searchQuery[:len(m.searchQuery)-1]
-			m.refreshSearchResults()
-		}
-	}
-}
-
 func (m *model) refreshSearchResults() {
 	query := strings.TrimSpace(m.searchQuery)
 	m.searchResults = nil
@@ -264,10 +237,6 @@ func globToRegex(g string) string {
 }
 
 var skippedSearchDirs = map[string]bool{".git": true, "node_modules": true, ".idea": true, ".vscode": true}
-
-func runSearchResults(root, query string) ([]searchHit, bool, error) {
-	return runSearch(root, query, searchOptions{})
-}
 
 // runSearch walks root recursively. Content mode reports matching lines of text files up to
 // 2 MB; name mode reports matching file and folder names. Both stop at 500 hits or when the

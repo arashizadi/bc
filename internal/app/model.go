@@ -69,7 +69,6 @@ type model struct {
 	kubeItems       map[string]kubeItem // details of listed kube objects, by pane path
 	wmSel           int                 // pane selected in the pane manager
 	wmSection       int                 // focused pane manager section (wmSec*)
-	wmLayoutSel     int                 // layout chip selected in the pane manager
 	wmTplSel        int                 // grid template selected in the pane manager
 	wmCol           int                 // grid column selected in the editor
 	wmPending       int                 // pane or template awaiting a confirmation
@@ -271,7 +270,6 @@ type model struct {
 	helpQuery          string
 	helpCursor         int
 	helpSelAnchor      int
-	focusedTextInput   string
 	helpSelected       int
 	helpContext        string
 	previewPath        string

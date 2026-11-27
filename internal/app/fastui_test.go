@@ -183,7 +183,7 @@ func TestCutCells_ExactColumns(t *testing.T) {
 		}
 	}
 	// Styles before the cut carry into it, and never leak past it.
-	if got := cutCells(styled, 1, 3); !strings.HasPrefix(got, "[") || !strings.HasSuffix(got, "[m") {
+	if got := cutCells(styled, 1, 3); !strings.HasPrefix(got, "\x1b[") || !strings.HasSuffix(got, "\x1b[m") {
 		t.Fatalf("style handling: %q", got)
 	}
 }

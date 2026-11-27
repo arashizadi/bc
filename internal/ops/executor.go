@@ -504,16 +504,6 @@ func (r *runner) copyFile(src, dst string, info os.FileInfo) (err error) {
 	return nil
 }
 
-// syncFile flushes a finished copy to disk (used before a move deletes its source).
-func syncFile(path string) error {
-	f, err := os.OpenFile(path, os.O_RDWR, 0)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	return f.Sync()
-}
-
 func (r *runner) checkpoint() error {
 	if r.ctl.Pause != nil {
 		if err := r.ctl.Pause.Wait(r.ctl.Ctx); err != nil {
@@ -702,11 +692,6 @@ func isCrossDevice(err error) bool {
 	}
 	s := strings.ToLower(err.Error())
 	return strings.Contains(s, "cross-device") || strings.Contains(s, "different disk drive")
-}
-
-func exists(path string) bool {
-	_, err := os.Stat(path)
-	return err == nil
 }
 
 func lexists(path string) bool {

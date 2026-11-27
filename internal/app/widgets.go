@@ -95,11 +95,6 @@ func mutedText(s string) string {
 	return lipgloss.NewStyle().Foreground(colMuted).Render(s)
 }
 
-// fieldLabel is a fixed-width muted label in front of a control.
-func fieldLabel(s string) string {
-	return lipgloss.NewStyle().Foreground(colMuted).Width(12).Render(s)
-}
-
 // stepper shows a value that can be decreased/increased.
 func stepper(v string) string {
 	arrow := lipgloss.NewStyle().Foreground(colAccent).Bold(true)
