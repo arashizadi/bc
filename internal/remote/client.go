@@ -508,6 +508,9 @@ type Transfer struct {
 	Progress   func(n int64)
 }
 
+// Check honors pause (it waits) and cancel (it returns an error) between chunks.
+func (t Transfer) Check() error { return t.check() }
+
 func (t Transfer) check() error {
 	if t.Checkpoint != nil {
 		if err := t.Checkpoint(); err != nil {

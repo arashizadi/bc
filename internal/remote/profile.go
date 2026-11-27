@@ -10,4 +10,11 @@ type Profile struct {
 	// Backend selects "native" (SSH+SFTP in-process) or "cli" (ssh/scp binaries).
 	// Empty means native, unless ~/.ssh/config needs ProxyJump/ProxyCommand for the host.
 	Backend string `yaml:"backend,omitempty"`
+
+	// Type docker/podman: Host is the container (User runs commands as that user).
+	// Type kubepod: Host is the pod, in Namespace, optionally Container and kube Context.
+	// Type rclone: Host is the remote's name (as in "rclone listremotes", without ":").
+	Context   string `yaml:"context,omitempty"`
+	Namespace string `yaml:"namespace,omitempty"`
+	Container string `yaml:"container,omitempty"`
 }

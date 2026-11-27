@@ -58,6 +58,9 @@ func useCLI(c remote.Profile) bool {
 // openRemoteFS returns a backend for c. ask may be nil, in which case only agent and key
 // authentication are attempted (used on the UI goroutine, which must never block on a prompt).
 func openRemoteFS(ctx context.Context, pool *remote.Pool, c remote.Profile, ask remote.Prompter) (remoteFS, error) {
+	if isToolConn(c) {
+		return openToolFS(c)
+	}
 	if useCLI(c) || pool == nil {
 		return cliFS{prof: c}, nil
 	}

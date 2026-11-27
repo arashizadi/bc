@@ -470,8 +470,8 @@ func TestKube_ExplorerNavigatesToPodDescribe(t *testing.T) {
 	if !strings.Contains(ansi.Strip(m.render()), "10.0.0.5") {
 		t.Fatal("info pane should show the pod IP")
 	}
-	// Enter on a pod shows kubectl describe.
-	next, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	// Shift+Enter on a pod shows kubectl describe (Enter opens its files).
+	next, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter, Mod: tea.ModShift})
 	m = next.(model)
 	if m.prompts.Kind != prompt.KindFilePreview {
 		t.Fatalf("describe should open the preview, got %q", m.prompts.Kind)

@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/arash/bc/internal/monitor"
+	"github.com/arash/bc/internal/remote"
 	"github.com/arash/bc/internal/trash"
 )
 
@@ -54,6 +56,13 @@ func TestMain(m *testing.M) {
 	trashItemsFn = func() ([]trash.Item, error) { return nil, nil } // never list or restore the real trash
 	trashListFn = func(string, time.Time) (trash.Item, bool) { return trash.Item{}, false }
 	trashRestoreFn = func(trash.Item, string) (string, error) { return "", errors.New("real trash disabled in tests") }
+	// No real docker, podman, kubectl or rclone: tests that need them install fakes.
+	containerRunner = func(remote.Profile) shellRunner { return disabledShell }
+	podRunner = func(remote.Profile) shellRunner { return disabledShell }
+	rcloneRunner = func(context.Context, io.Reader, io.Writer, io.Writer, ...string) error {
+		return errors.New("rclone disabled in tests")
+	}
+	toolDiscover = func(string) ([]toolTarget, error) { return nil, errors.New("discovery disabled in tests") }
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)
@@ -83,4 +92,8 @@ func helperMain(mode string) {
 		}
 	}
 	os.Exit(0)
+}
+
+func disabledShell(context.Context, io.Reader, io.Writer, shellOp, ...string) error {
+	return errors.New("container access disabled in tests")
 }

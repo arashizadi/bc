@@ -26,6 +26,9 @@ import (
 const sshQuickTimeout = 20 * time.Second
 
 func sshTarget(c remote.Profile) string {
+	if isToolConn(c) {
+		return toolConnLabel(c)
+	}
 	if c.User != "" {
 		return c.User + "@" + c.Host
 	}
@@ -132,6 +135,15 @@ func buildSSHPanePath(key, remotePath string) string {
 // contains "|" separators, so the remote path is everything after the key of a known connection.
 func (m *model) resolveSSHPanePath(p string) (remote.Profile, string, bool) {
 	raw := strings.TrimPrefix(p, "ssh://")
+	if strings.HasPrefix(raw, "tool:") {
+		// Tool connections are described by their key alone.
+		key, rp, ok := strings.Cut(raw, "|")
+		if !ok {
+			return remote.Profile{}, "", false
+		}
+		c, ok := parseToolConnKey(key)
+		return c, rp, ok
+	}
 	for _, c := range m.cfg.Connections {
 		if rp, ok := strings.CutPrefix(raw, connectionKey(c)+"|"); ok {
 			return c, rp, true
@@ -196,6 +208,9 @@ func (m *model) navigateToSSHProfile(c remote.Profile, addHistory bool) bool {
 }
 
 func (m *model) validateSSHProfile(c remote.Profile) error {
+	if isToolConn(c) {
+		return validateToolProfile(c)
+	}
 	if strings.TrimSpace(c.Host) == "" {
 		return errors.New(uiText("m_err_ssh_host_required", nil, "SSH host is required"))
 	}

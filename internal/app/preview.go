@@ -638,6 +638,13 @@ func (m *model) openInEditor(path string, readOnly bool) (tea.Cmd, error) {
 		if !ok {
 			return nil, fmt.Errorf("invalid ssh path: %s", path)
 		}
+		if isToolConn(c) {
+			cmd, err := toolEditorCmd(c, rp)
+			if err != nil {
+				return nil, err
+			}
+			return tea.ExecProcess(cmd, func(err error) tea.Msg { return editorDoneMsg{Path: path, Err: err} }), nil
+		}
 		remoteCmd := integration.TerminalEditorCommand() + " " + remoteShellPath(rp)
 		cmd := exec.Command("ssh", sshCommandArgs(c, remoteCmd, "-t")...)
 		return tea.ExecProcess(cmd, func(err error) tea.Msg { return editorDoneMsg{Path: path, Err: err} }), nil

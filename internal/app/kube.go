@@ -25,7 +25,8 @@ import (
 //	kube://<context>                       namespaces
 //	kube://<context>/<ns>                  deployments
 //	kube://<context>/<ns>/<deploy>         pods of the deployment
-//	kube://<context>/<ns>/<deploy>/<pod>   a pod; Enter shows `kubectl describe`
+//	kube://<context>/<ns>/<deploy>/<pod>   a pod; Enter opens its files (remote_tools.go),
+//	                                       Shift+Enter shows `kubectl describe`
 //
 // Segments are URL path-escaped because context names often contain "/" or ":".
 const kubeScheme = "kube://"
@@ -118,9 +119,10 @@ func kubeCrumbs(p string) []crumb {
 
 // kubeItem is what the explorer knows about one listed object.
 type kubeItem struct {
-	Status string      // short status shown next to the name (e.g. "2/3 ready")
-	Warn   bool        // status needs attention (not ready, failing)
-	Meta   [][2]string // details for the info pane and the metadata line
+	Status     string      // short status shown next to the name (e.g. "2/3 ready")
+	Warn       bool        // status needs attention (not ready, failing)
+	Meta       [][2]string // details for the info pane and the metadata line
+	Containers []string    // a pod's containers (Enter opens their files)
 }
 
 // kubeListedMsg delivers a listing for a kube pane.
@@ -394,9 +396,14 @@ func kubeList(loc kubeLoc) ([]fs.Entry, map[string]kubeItem, error) {
 			}
 			total := len(pod.Status.ContainerStatuses)
 			entries = append(entries, fs.Entry{Name: pod.Metadata.Name, Path: p, ModTime: pod.Status.StartTime})
+			var containers []string
+			for _, cs := range pod.Status.ContainerStatuses {
+				containers = append(containers, cs.Name)
+			}
 			items[p] = kubeItem{
-				Status: fmt.Sprintf("%d/%d %s", ready, total, reason),
-				Warn:   ready < total || (reason != "Running" && reason != "Succeeded"),
+				Containers: containers,
+				Status:     fmt.Sprintf("%d/%d %s", ready, total, reason),
+				Warn:       ready < total || (reason != "Running" && reason != "Succeeded"),
 				Meta: [][2]string{
 					{"Kind", "Pod"},
 					{"Status", reason},

@@ -83,6 +83,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.applyRichPreview(msg)
 	case pluginPreviewMsg:
 		return m, m.applyPluginPreview(msg)
+	case toolDiscoveredMsg:
+		m.applyToolDiscovery(msg)
+		return m, nil
 	case tea.PasteMsg:
 		// Pasted text only ever goes into a text input; in the file panes it is ignored so
 		// clipboard contents can never be interpreted as key commands.

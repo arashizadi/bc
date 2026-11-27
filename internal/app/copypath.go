@@ -52,6 +52,9 @@ func (m *model) clipboardForm(p string, nameOnly bool) string {
 			if nameOnly {
 				return path.Base(rp)
 			}
+			if isToolConn(c) {
+				return toolPathSpec(c, rp)
+			}
 			return sshTarget(c) + ":" + rp
 		}
 	}

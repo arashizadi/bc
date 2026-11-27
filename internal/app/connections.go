@@ -195,6 +195,9 @@ func (m *model) connectionProfileInUse(c remote.Profile) bool {
 }
 
 func connectionKey(c remote.Profile) string {
+	if isToolConn(c) {
+		return toolConnKey(c)
+	}
 	return strings.ToLower(c.Type + "|" + c.User + "|" + c.Host + "|" + strconv.Itoa(c.Port) + "|" + c.Name + "|" + expandHomePath(c.KeyPath))
 }
 

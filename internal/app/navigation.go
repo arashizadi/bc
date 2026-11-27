@@ -419,7 +419,10 @@ func (m *model) enter(forcePreview bool) tea.Cmd {
 			if e, ok := m.entryByPath(p); ok && e.IsDir {
 				dirs = append(dirs, p)
 			} else if len(paths) == 1 {
-				return m.describeKubePod(p)
+				if forcePreview {
+					return m.describeKubePod(p)
+				}
+				return m.openPodFiles(p)
 			}
 			continue
 		}
@@ -466,6 +469,9 @@ func (m *model) enter(forcePreview bool) tea.Cmd {
 	}
 	openCmd := m.openFiles(local)
 	for _, p := range paths {
+		if kind, ok := strings.CutPrefix(p, "remote://tools|"); ok {
+			return m.openToolPicker(kind)
+		}
 		if strings.HasPrefix(p, "remote://") {
 			if c, kind, ok := m.resolveRemotePathProfile(p); ok {
 				if c.Type == "kube" {
@@ -677,7 +683,7 @@ func (m *model) myComputerEntries() []fs.Entry {
 		}
 		out = append(out, fs.Entry{Name: "[" + strings.ToUpper(c.Type) + " " + d.source + "] " + name, Path: "remote://discovered|" + key, IsDir: true})
 	}
-	return out
+	return append(out, toolKindEntries()...)
 }
 
 func (m *model) resolveRemotePathProfile(path string) (remote.Profile, string, bool) {

@@ -24,7 +24,10 @@ Kubernetes clusters with the same keys.
 - **Remote**: SSH/SFTP with known-hosts verification, agent/key/password auth, pipelined
   transfers, and server-side copy/move between folders on the same host.
 - **Kubernetes**: opens k9s when installed (and returns to where you were), otherwise a
-  lean built-in explorer for namespaces, deployments and pods.
+  lean built-in explorer for namespaces, deployments and pods; Enter on a pod opens the
+  files inside it.
+- **Containers and cloud storage**: files inside Docker and Podman containers, and any
+  rclone remote (S3, GCS, Azure Blob, Drive, ...), browse, preview and copy like a host.
 - **Search & replace** across files, with regex, match case, a preview of every change,
   and backups for undo.
 - **Keys you already know**: `keymap: mc`, `tc` or `vim` switches to Midnight Commander,

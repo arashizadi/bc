@@ -57,6 +57,10 @@ func (m *model) openInCode() {
 		if !ok {
 			return
 		}
+		if isToolConn(c) {
+			m.status = uiText("m_status_open_here_unsupported", nil, "This place cannot be opened in another program")
+			return
+		}
 		if !isDir {
 			rp = filepathDirSlash(rp)
 		}

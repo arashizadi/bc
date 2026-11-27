@@ -57,6 +57,20 @@ connections:
   #   user: me
   #   key_path: ~/.ssh/id_ed25519
   #   backend: native      # native (SSH+SFTP) | cli (ssh/scp binaries)
+  # Containers, pods and cloud storage open like hosts (My Computer also lists running
+  # containers and rclone remotes when docker, podman or rclone is installed):
+  # - name: web container
+  #   type: docker         # or podman; needs sh, cat and tar inside the container
+  #   host: web-1          # container name
+  # - name: api pod
+  #   type: kubepod        # kubectl exec; Enter on a pod in the Kubernetes explorer works too
+  #   host: api-7d9f-abcde # pod
+  #   namespace: prod
+  #   container: app       # optional
+  #   context: prod-eks    # optional kube context
+  # - name: backups
+  #   type: rclone         # any rclone remote: S3, GCS, Azure Blob, Drive, ...
+  #   host: s3prod         # remote name from "rclone listremotes"
 
 monitors:
   gpu: true
@@ -213,7 +227,10 @@ func newDoctorCmd(cfg config.Config) *cobra.Command {
 			check("ffmpeg", "video thumbnails")
 			check("chafa", "image previews in the terminal")
 			check("pdftotext", "PDF previews")
-			check("kubectl", "Kubernetes explorer")
+			check("kubectl", "Kubernetes explorer and files inside pods")
+			check("docker", "files inside Docker containers")
+			check("podman", "files inside Podman containers")
+			check("rclone", "cloud storage (S3, GCS, Azure, Drive, ...)")
 			check("k9s", "Kubernetes (opened instead of the explorer when installed)")
 			if p, ok := monitor.GPUTool(cfg.Tools["nvidia-smi"]); ok {
 				fmt.Fprintf(w, "  ok       %-12s GPU monitor (%s)\n", "nvidia-smi", p)

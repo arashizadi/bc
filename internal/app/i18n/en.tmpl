@@ -313,6 +313,13 @@ Rename/Create:
 - Insert opens Create modal (file/folder path creation).
 - Ctrl+N is a fallback for terminals that do not emit Insert sequences.
 
+Containers, pods and cloud storage:
+- My Computer lists Docker containers, Podman containers and rclone remotes when the tool is
+  installed: Enter shows what is running or configured and opens the one you pick. In the
+  Kubernetes explorer, Enter on a pod opens its files (Shift+Enter shows kubectl describe).
+- Copy, move, delete, rename, preview and new folder work as on an SSH host. Containers and pods
+  need sh, cat and tar inside; rclone remotes cannot be edited in place.
+
 Plugins:
 - Folders with a plugin.yaml in <config dir>/plugins add commands (Ctrl+R, Ctrl+E), previewers
   for matching files (Tab shows the file itself) and hooks run after operations. The command
@@ -1100,3 +1107,16 @@ namespaces → deployments → pods; Enter on a pod shows kubectl describe.{{end
 {{define "plugins_error"}}error: {{.Error}}{{end}}
 {{define "plugins_title"}}Plugins{{end}}
 {{define "plugins_meta_dir"}}Folder: {{.Dir}}{{end}}
+{{define "tool_kind_docker"}}Docker containers{{end}}
+{{define "tool_kind_podman"}}Podman containers{{end}}
+{{define "tool_kind_rclone"}}rclone remotes (S3, GCS, Azure, Drive, ...){{end}}
+{{define "m_status_tool_discovering"}}Looking for {{.Kind}} connections...{{end}}
+{{define "m_status_tool_discovery_failed"}}{{.Kind}}: {{.Error}}{{end}}
+{{define "m_status_tool_none_found"}}No {{.Kind}} connections found (containers must be running){{end}}
+{{define "m_title_tool_pick"}}Open {{.Kind}}{{end}}
+{{define "m_title_pick_container"}}Container of {{.Pod}}{{end}}
+{{define "m_err_rclone_edit"}}Files on rclone remotes cannot be edited in place: copy the file to a local folder{{end}}
+{{define "m_err_tool_target_required"}}a container, pod or remote name is required{{end}}
+{{define "m_err_tool_value_invalid"}}names must not start with '-' or contain line breaks{{end}}
+{{define "m_err_tool_namespace_required"}}a pod needs its namespace{{end}}
+{{define "m_err_rclone_remote_invalid"}}an rclone remote name has no ':' or '/'{{end}}
