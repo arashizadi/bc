@@ -97,3 +97,17 @@ func TestDialog_HostileTitleIsInert(t *testing.T) {
 	m.openConfirm("delete", "Delete these items?\n  "+hostileOSC8+"\n  "+hostileBidi, []string{"No", "Delete " + hostileClear}, 0)
 	assertInert(t, renderedView(t, m))
 }
+
+func TestCompactSGR_DropsEmptyStyling(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{"plain", "plain"},
+		{"\x1b[1m\x1b[m", ""},
+		{"\x1b[31m \x1b[m\x1b[31m\x1b[m", "\x1b[31m \x1b[m"},
+		{"\x1b[31ma\x1b[m\x1b[32m\x1b[m\x1b[33mb\x1b[m\x1b[34m", "\x1b[31ma\x1b[m\x1b[33mb\x1b[m"},
+		{"a\x1b[0m\x1b[0mb", "ab"},
+	} {
+		if got := compactSGR(tc.in); got != tc.want {
+			t.Errorf("compactSGR(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}

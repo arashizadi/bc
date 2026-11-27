@@ -132,12 +132,21 @@ func (m *model) openArchivePreview(p string) tea.Cmd {
 		return nil
 	}
 	content := uiText("preview_binary_hint", nil, "(binary file preview not available)")
-	if isLikelyText(b) {
+	text := isLikelyText(b)
+	if text {
 		content = string(bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n")))
 	}
 	m.openPreviewText(p, path.Base(inner), safeLines(content),
 		[]string{uiText("preview_meta_path", map[string]any{"Value": safeName(a + " › " + inner)}, "Path: "+inner)})
-	return nil
+	if !text && isImageExt(strings.ToLower(path.Ext(inner))) && m.previewMediaOn && m.previewImageOn {
+		opts := m.probeOptions()
+		if lines, info, err := renderImageBytes(b, opts.Cols, opts.Rows, opts.Dark); err == nil {
+			m.previewLines, m.previewMode = lines, previewImage
+			m.previewMeta = append(m.previewMeta, "Image: "+info)
+		}
+		return nil
+	}
+	return m.startRichPreview(path.Base(inner), m.previewReqSeq, text)
 }
 
 // executeArchiveTask copies items out of an archive: they are extracted into a staging

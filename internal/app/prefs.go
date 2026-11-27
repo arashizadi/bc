@@ -440,6 +440,19 @@ func (m *model) applyCurrentTheme() {
 		log.Warn("theme", "error", err)
 	}
 	applyTheme(tokens)
+	richDark.Store(m.themeIsDark())
+}
+
+// themeIsDark reports a dark background: from the preset, or for the "terminal" preset
+// from the color the terminal reported (dark until it answers).
+func (m model) themeIsDark() bool {
+	switch m.themePreset() {
+	case "minimal-light":
+		return false
+	case "terminal":
+		return m.termBg != "light"
+	}
+	return true
 }
 
 func (m *model) setTheme(name string) {

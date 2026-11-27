@@ -180,6 +180,11 @@ func drawBox(content string, w int, b boxSpec) string {
 		out.WriteString(e.left)
 		out.WriteString(e.bgOn)
 		out.WriteString(pad)
+		if e.bgOn != "" && strings.Contains(line, "\x1b[") {
+			// A full reset inside the line would also clear the fill; restore it at once.
+			line = strings.ReplaceAll(line, "\x1b[m", "\x1b[m"+e.bgOn)
+			line = strings.ReplaceAll(line, "\x1b[0m", "\x1b[0m"+e.bgOn)
+		}
 		out.WriteString(line)
 		if e.bgOn != "" {
 			// Inner styles end with a full reset; restore the fill for the padding.

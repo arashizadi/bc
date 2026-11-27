@@ -20,12 +20,13 @@ builds:
       - -trimpath
     ldflags:
       - -s -w
-  # Same program without AI chat: leaves the Anthropic SDK (and the AWS/GCP SDKs it pulls
-  # in) out, for a binary less than half the size (31 MB -> 14 MB on windows/amd64).
+  # Same program without AI chat (leaves the Anthropic SDK and the AWS/GCP SDKs it pulls
+  # in out) and without syntax highlighting / rendered Markdown (chroma, glamour): about
+  # 14 MB instead of 37 MB on windows/amd64.
   - id: bc-lean
     main: ./cmd/bc
     binary: bc
-    tags: [noai]
+    tags: [noai, norich]
     env:
       - CGO_ENABLED=0
     goos: [linux, darwin, windows]

@@ -292,6 +292,12 @@ type model struct {
 	previewMeta        []string
 	previewScroll      int
 	previewReqSeq      int
+	previewName        string      // file name that picks the language (inside archives too)
+	previewMode        previewMode // plain, rendered Markdown, or a picture
+	previewSource      []string    // plain lines, for Tab and re-rendering
+	previewCode        []string    // highlighted source, or nil
+	previewRendered    []string    // rendered Markdown, or nil
+	termBg             string      // "dark"/"light" once the terminal reported its background
 	lastMouseAt        time.Time
 	lastMouseX         int
 	lastMouseY         int
@@ -477,7 +483,7 @@ func (m model) Init() tea.Cmd {
 	if m.authEvents != nil {
 		cmds = append(cmds, waitAuthEvent(m.authEvents))
 	}
-	cmds = append(cmds, wtKeyHintCmd(), m.recoverCmd())
+	cmds = append(cmds, wtKeyHintCmd(), m.recoverCmd(), tea.RequestBackgroundColor)
 	return tea.Batch(cmds...)
 }
 

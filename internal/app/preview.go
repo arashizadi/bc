@@ -6,6 +6,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -25,6 +26,7 @@ type previewProbeMsg struct {
 	Path     string
 	Meta     []string
 	Rendered []string
+	Picture  bool // Rendered is an image (no line numbers)
 }
 
 type previewProbeOptions struct {
@@ -34,23 +36,39 @@ type previewProbeOptions struct {
 	Audio   bool
 	PDF     bool
 	Backend string
+	// Cols×Rows is the cell area a rendered image should fit; Dark picks the backdrop for
+	// transparent pixels.
+	Cols, Rows int
+	Dark       bool
+}
+
+// probeOptions are the media probe settings for a new preview.
+func (m model) probeOptions() previewProbeOptions {
+	return previewProbeOptions{
+		Media:   m.previewMediaOn,
+		Image:   m.previewImageOn,
+		Video:   m.previewVideoOn,
+		Audio:   m.previewAudioOn,
+		PDF:     m.previewPDFOn,
+		Backend: m.previewBackend,
+		Cols:    m.previewBodyWidth(),
+		Rows:    max(6, min(m.height-24, 26)), // leaves room for the metadata the probe adds
+		Dark:    richDark.Load(),
+	}
 }
 
 func (m *model) openFilePreview(path string) tea.Cmd {
 	if strings.HasPrefix(path, "ssh://") {
 		return m.openRemoteFilePreview(path)
 	}
-	b, err := os.ReadFile(path)
+	b, err := readFileHead(path, previewMaxBytes)
 	if err != nil {
 		m.status = uiText("st_preview_failed", map[string]any{"Value": err.Error()}, "Preview failed: "+err.Error())
 		return nil
 	}
-	const maxBytes = 256 * 1024
-	if len(b) > maxBytes {
-		b = b[:maxBytes]
-	}
 	content := uiText("preview_binary_hint", nil, "(binary file preview not available)")
-	if isLikelyText(b) {
+	text := isLikelyText(b)
+	if text {
 		content = string(bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n")))
 	}
 	info, err := os.Stat(path)
@@ -72,14 +90,8 @@ func (m *model) openFilePreview(path string) tea.Cmd {
 	m.status = uiText("preview_status_opened", nil, "Opened file preview")
 	m.previewReqSeq++
 	seq := m.previewReqSeq
-	return previewProbeCmd(seq, path, previewProbeOptions{
-		Media:   m.previewMediaOn,
-		Image:   m.previewImageOn,
-		Video:   m.previewVideoOn,
-		Audio:   m.previewAudioOn,
-		PDF:     m.previewPDFOn,
-		Backend: m.previewBackend,
-	})
+	rich := m.startRichPreview(filepath.Base(path), seq, text)
+	return tea.Batch(rich, previewProbeCmd(seq, path, m.probeOptions()))
 }
 
 // openPreviewText shows generated text (e.g. kubectl describe) in the preview window.
@@ -93,6 +105,7 @@ func (m *model) openPreviewText(path, title string, lines, meta []string) {
 	m.previewMeta = meta
 	m.previewScroll = 0
 	m.previewReqSeq++ // drop any media probe still in flight
+	m.startRichPreview("", m.previewReqSeq, false)
 	m.openPrompt(prompt.KindFilePreview, title, "")
 	m.status = uiText("preview_status_opened", nil, "Opened file preview")
 }
@@ -123,9 +136,13 @@ func (m *model) openRemoteFilePreview(path string) tea.Cmd {
 	seq := m.previewReqSeq
 	m.status = uiText("st_preview_loading", nil, "Loading preview...")
 	var data []byte
+	limit := int64(256 << 10)
+	if isImageExt(strings.ToLower(filepath.Ext(rp))) && m.previewMediaOn && m.previewImageOn {
+		limit = 16 << 20 // an image is only decodable when it is read whole
+	}
 	run := m.remoteCmd(c, func(ctx context.Context, fsys remoteFS) error {
 		var err error
-		data, err = fsys.readHead(ctx, rp, 256*1024)
+		data, err = fsys.readHead(ctx, rp, limit)
 		return err
 	})
 	return func() tea.Msg {
@@ -148,10 +165,15 @@ func (m *model) showRemotePreview(msg remotePreviewMsg) tea.Cmd {
 	if !ok {
 		return nil
 	}
-	out := msg.Data
+	out := msg.Data // the whole file for images; text shows the first previewMaxBytes
 	content := uiText("preview_binary_hint", nil, "(binary file preview not available)")
-	if isLikelyText(out) {
-		content = string(bytes.ReplaceAll(out, []byte("\r\n"), []byte("\n")))
+	head := out
+	if len(head) > previewMaxBytes {
+		head = trimPartialRune(head[:previewMaxBytes])
+	}
+	text := isLikelyText(head)
+	if text {
+		content = string(bytes.ReplaceAll(head, []byte("\r\n"), []byte("\n")))
 	}
 	m.previewPath = path
 	m.previewLines = safeLines(content)
@@ -165,21 +187,65 @@ func (m *model) showRemotePreview(msg remotePreviewMsg) tea.Cmd {
 		uiText("preview_meta_permissions", map[string]any{"Value": "remote"}, "Permissions: remote"),
 		uiText("preview_meta_modified", map[string]any{"Value": "remote"}, "Modified: remote"),
 		"Connection: " + name,
-		uiText("preview_meta_probe_pending", nil, "Media metadata: loading..."),
 	}
 	m.previewScroll = 0
 	m.openPrompt(prompt.KindFilePreview, uiText("preview_title", nil, "File Preview"), "")
 	m.status = uiText("preview_status_opened", nil, "Opened file preview")
 	m.previewReqSeq++
 	seq := m.previewReqSeq
-	return previewProbeCmd(seq, path, previewProbeOptions{
-		Media:   m.previewMediaOn,
-		Image:   m.previewImageOn,
-		Video:   m.previewVideoOn,
-		Audio:   m.previewAudioOn,
-		PDF:     m.previewPDFOn,
-		Backend: m.previewBackend,
-	})
+	rich := m.startRichPreview(filepath.Base(rp), seq, text)
+	if !text && isImageExt(strings.ToLower(filepath.Ext(rp))) && m.previewMediaOn && m.previewImageOn {
+		// External tools cannot read a remote file; the picture is decoded here.
+		opts := m.probeOptions()
+		lines, info, err := renderImageBytes(out, opts.Cols, opts.Rows, opts.Dark)
+		if err == nil {
+			m.previewLines, m.previewMode = lines, previewImage
+			m.previewMeta = append(m.previewMeta, "Image: "+info)
+		} else {
+			m.previewMeta = append(m.previewMeta, uiText("preview_image_render_failed", nil, "Image render: unavailable")+" ("+err.Error()+")")
+		}
+	}
+	return rich
+}
+
+// previewMaxBytes is how much of a file the preview window shows.
+const previewMaxBytes = 256 << 10
+
+// readFileHead reads at most n bytes of a file (a preview never loads a whole large file).
+// A multi-byte character cut at the end is dropped, so the head of a text file is still
+// valid UTF-8.
+func readFileHead(path string, n int) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	buf := make([]byte, n)
+	got, err := io.ReadFull(f, buf)
+	if err != nil && err != io.ErrUnexpectedEOF && err != io.EOF {
+		return nil, err
+	}
+	if got == n {
+		return trimPartialRune(buf), nil
+	}
+	return buf[:got], nil
+}
+
+// trimPartialRune drops an incomplete UTF-8 sequence at the end of b.
+func trimPartialRune(b []byte) []byte {
+	for i := 1; i <= utf8.UTFMax && i <= len(b); i++ {
+		c := b[len(b)-i]
+		if c < 0x80 {
+			return b // ASCII: nothing was cut
+		}
+		if utf8.RuneStart(c) {
+			if r, size := utf8.DecodeRune(b[len(b)-i:]); r == utf8.RuneError && size <= 1 {
+				return b[:len(b)-i] // a lead byte whose sequence was cut
+			}
+			return b
+		}
+	}
+	return b
 }
 
 func isLikelyText(b []byte) bool {
@@ -195,19 +261,30 @@ func isLikelyText(b []byte) bool {
 func previewProbeCmd(seq int, path string, opts previewProbeOptions) tea.Cmd {
 	return func() tea.Msg {
 		meta, rendered := probeMediaDetails(path, opts)
-		return previewProbeMsg{Seq: seq, Path: path, Meta: meta, Rendered: rendered}
+		picture := false
+		if len(rendered) > 0 && rendered[0] == pictureMark {
+			picture, rendered = true, rendered[1:]
+		}
+		return previewProbeMsg{Seq: seq, Path: path, Meta: meta, Rendered: rendered, Picture: picture}
 	}
 }
+
+// pictureMark leads rendered lines that are a picture rather than text.
+const pictureMark = "\x00picture"
 
 func probeMediaDetails(path string, opts previewProbeOptions) ([]string, []string) {
 	if !opts.Media {
 		return []string{uiText("preview_meta_probe_disabled", nil, "Media metadata: disabled in Preferences")}, nil
 	}
-	if opts.Backend == mediaBackendBuiltin {
-		return []string{uiText("preview_meta_backend_builtin", nil, "Media backend: builtin-fallback (external probing disabled)")}, nil
-	}
 	_, name := filepath.Split(path)
 	ext := strings.ToLower(filepath.Ext(name))
+	if opts.Backend == mediaBackendBuiltin {
+		meta := []string{uiText("preview_meta_backend_builtin", nil, "Media backend: builtin-fallback (external probing disabled)")}
+		if isImageExt(ext) && opts.Image {
+			return builtinImagePreview(path, meta, opts, true)
+		}
+		return meta, nil
+	}
 	if isPDFExt(ext) {
 		if !opts.PDF {
 			return []string{uiText("preview_pdf_disabled", nil, "PDF preview: disabled in Preferences")}, renderMediaTextPreview([]string{uiText("preview_pdf_disabled", nil, "PDF preview: disabled in Preferences")})
@@ -218,7 +295,7 @@ func probeMediaDetails(path string, opts previewProbeOptions) ([]string, []strin
 		if !opts.Image {
 			return []string{uiText("preview_image_disabled", nil, "Image preview: disabled in Preferences")}, nil
 		}
-		return probeImageDetails(path)
+		return probeImageDetails(path, opts)
 	}
 	audio := isAudioExt(ext)
 	video := isVideoExt(ext)
@@ -233,7 +310,7 @@ func probeMediaDetails(path string, opts previewProbeOptions) ([]string, []strin
 	}
 	if lines, ok := probeMediaViaFFprobe(path); ok {
 		if video {
-			if thumb, ok := probeVideoThumbnail(path); ok {
+			if thumb, ok := probeVideoThumbnail(path, opts); ok {
 				return lines, thumb
 			}
 		}
@@ -241,7 +318,7 @@ func probeMediaDetails(path string, opts previewProbeOptions) ([]string, []strin
 	}
 	if lines, ok := probeMediaViaFFmpeg(path); ok {
 		if video {
-			if thumb, ok := probeVideoThumbnail(path); ok {
+			if thumb, ok := probeVideoThumbnail(path, opts); ok {
 				return lines, thumb
 			}
 		}
@@ -385,15 +462,34 @@ func renderMediaTextPreview(lines []string) []string {
 	return out
 }
 
-func probeVideoThumbnail(path string) ([]string, bool) {
+// chafaSize is chafa's --size for the preview area.
+func chafaSize(opts previewProbeOptions) string {
+	cols, rows := opts.Cols, opts.Rows
+	if cols <= 0 || rows <= 0 {
+		cols, rows = 72, 28
+	}
+	return fmt.Sprintf("--size=%dx%d", cols, rows)
+}
+
+// builtinImagePreview draws an image without external tools.
+func builtinImagePreview(path string, meta []string, opts previewProbeOptions, withInfo bool) ([]string, []string) {
+	lines, info, err := renderImageFile(path, opts.Cols, opts.Rows, opts.Dark)
+	if err != nil {
+		return append(meta, uiText("preview_image_render_failed", nil, "Image render: unavailable")+" ("+err.Error()+")"), nil
+	}
+	if withInfo {
+		meta = append(meta, "Image: "+info)
+	}
+	meta = append(meta, uiText("preview_image_builtin", nil, "Image render: built-in (install chafa for finer detail)"))
+	return meta, append([]string{pictureMark}, lines...)
+}
+
+func probeVideoThumbnail(path string, opts previewProbeOptions) ([]string, bool) {
 	ffmpegPath, err := lookTool("ffmpeg")
 	if err != nil {
 		return nil, false
 	}
-	chafaPath, err := lookTool("chafa")
-	if err != nil {
-		return nil, false
-	}
+	chafaPath, chafaErr := lookTool("chafa")
 	tmp, err := os.CreateTemp("", "bc-video-thumb-*.png")
 	if err != nil {
 		return nil, false
@@ -408,14 +504,22 @@ func probeVideoThumbnail(path string) ([]string, bool) {
 	if err := extract.Run(); err != nil {
 		return nil, false
 	}
+	if chafaErr != nil {
+		lines, _, err := renderImageFile(tmpPath, opts.Cols, opts.Rows, opts.Dark)
+		if err != nil {
+			return nil, false
+		}
+		return append([]string{pictureMark}, lines...), true
+	}
 	ctx2, cancel2 := context.WithTimeout(context.Background(), 1500*time.Millisecond)
 	defer cancel2()
-	render := exec.CommandContext(ctx2, chafaPath, "--format=symbols", "--size=72x26", tmpPath)
+	render := exec.CommandContext(ctx2, chafaPath, "--format=symbols", chafaSize(opts), tmpPath)
 	out, err := render.Output()
 	if err != nil || len(out) == 0 {
 		return nil, false
 	}
-	return strings.Split(string(bytes.ReplaceAll(out, []byte("\r\n"), []byte("\n"))), "\n"), true
+	lines := strings.Split(string(bytes.ReplaceAll(out, []byte("\r\n"), []byte("\n"))), "\n")
+	return append([]string{pictureMark}, lines...), true
 }
 
 func probePDFDetails(path string, opts previewProbeOptions) ([]string, []string) {
@@ -455,7 +559,7 @@ func probePDFDetails(path string, opts previewProbeOptions) ([]string, []string)
 	return []string{uiText("preview_meta_probe_ready", nil, "Media metadata:"), "Format: pdf"}, lines
 }
 
-func probeImageDetails(path string) ([]string, []string) {
+func probeImageDetails(path string, opts previewProbeOptions) ([]string, []string) {
 	ffprobePath, ffprobeErr := lookTool("ffprobe")
 	chafaPath, chafaErr := lookTool("chafa")
 	meta := []string{uiText("preview_meta_probe_ready", nil, "Media metadata:")}
@@ -497,19 +601,17 @@ func probeImageDetails(path string) ([]string, []string) {
 		}
 	}
 	if chafaErr != nil {
-		meta = append(meta, uiText("preview_image_render_unavailable", nil, "Image render: chafa not installed"))
-		return meta, nil
+		return builtinImagePreview(path, meta, opts, len(meta) == 1)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 450*time.Millisecond)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, chafaPath, "--format=symbols", "--size=72x28", path)
+	cmd := exec.CommandContext(ctx, chafaPath, "--format=symbols", chafaSize(opts), path)
 	out, err := cmd.Output()
 	if err != nil {
-		meta = append(meta, uiText("preview_image_render_failed", nil, "Image render: unavailable"))
-		return meta, nil
+		return builtinImagePreview(path, meta, opts, len(meta) == 1)
 	}
 	rendered := strings.Split(string(bytes.ReplaceAll(out, []byte("\r\n"), []byte("\n"))), "\n")
-	return meta, rendered
+	return meta, append([]string{pictureMark}, rendered...)
 }
 
 // editorDoneMsg is delivered when an editor that took over the terminal exits.

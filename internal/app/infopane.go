@@ -236,6 +236,9 @@ func fileHead(path string) ([]string, string) {
 		l = strings.TrimRight(l, "\r\n")
 		lines = append(lines, sanitizeLine(strings.ReplaceAll(l, "\t", "    ")))
 	}
+	if hl := highlightLines(filepath.Base(path), lines, richDark.Load()); hl != nil {
+		return hl, ""
+	}
 	return lines, ""
 }
 

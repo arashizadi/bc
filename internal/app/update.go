@@ -71,7 +71,16 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.prompts.Kind == prompt.KindMonitors {
 			m.rebuildMonitorCacheIfNeeded()
 		}
+		return m, m.rerenderPreviewForWidth()
+	case tea.BackgroundColorMsg:
+		m.termBg = "light"
+		if msg.IsDark() {
+			m.termBg = "dark"
+		}
+		m.applyCurrentTheme()
 		return m, nil
+	case richPreviewMsg:
+		return m, m.applyRichPreview(msg)
 	case tea.PasteMsg:
 		// Pasted text only ever goes into a text input; in the file panes it is ignored so
 		// clipboard contents can never be interpreted as key commands.
@@ -231,6 +240,10 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.previewLines[i] = keepSGR(l)
 			}
 			m.previewScroll = 0
+			m.previewCode, m.previewRendered = nil, nil
+			if msg.Picture {
+				m.previewMode = previewImage
+			}
 		}
 		return m, nil
 	case tea.KeyPressMsg:

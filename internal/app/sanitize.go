@@ -169,3 +169,43 @@ func escapeLen(s string) int {
 	}
 	return 2
 }
+
+// compactSGR drops color sequences that style no text and ends a styled line with a single
+// reset. s must already be clean (keepSGR output).
+func compactSGR(s string) string {
+	if !strings.Contains(s, "\x1b[") {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	var pending []string // sequences since the last visible character
+	styled := false
+	for i := 0; i < len(s); {
+		if s[i] == 0x1b {
+			n := escapeLen(s[i:])
+			seq := s[i : i+n]
+			if seq == "\x1b[m" || seq == "\x1b[0m" {
+				pending = pending[:0] // what was set since the last text styled nothing
+				if styled {
+					pending = append(pending, seq)
+				}
+			} else {
+				pending = append(pending, seq)
+			}
+			i += n
+			continue
+		}
+		for _, p := range pending {
+			b.WriteString(p)
+			styled = p != "\x1b[m" && p != "\x1b[0m"
+		}
+		pending = pending[:0]
+		_, size := utf8.DecodeRuneInString(s[i:])
+		b.WriteString(s[i : i+size])
+		i += size
+	}
+	if styled {
+		b.WriteString("\x1b[m")
+	}
+	return b.String()
+}

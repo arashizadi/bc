@@ -388,8 +388,8 @@ func (m model) renderPromptModal() string {
 
 func (m model) renderFilePreviewModal() string {
 	modalWidth := max(68, min(m.width-8, 132))
-	bodyW := max(20, modalWidth-6)
-	maxBodyRows := max(6, min(m.height-14-len(m.previewMeta), 26))
+	bodyW := m.previewBodyWidth()
+	maxBodyRows := m.previewBodyRows()
 	scroll := min(max(m.previewScroll, 0), max(0, len(m.previewLines)-1))
 	end := min(len(m.previewLines), scroll+maxBodyRows)
 	lines := make([]string, 0, maxBodyRows+8+len(m.previewMeta))
@@ -397,6 +397,11 @@ func (m model) renderFilePreviewModal() string {
 	lines = append(lines, mutedText(ansi.Truncate(displayPath(m.previewPath), bodyW, "…")), "")
 	if len(m.previewLines) == 0 {
 		lines = append(lines, mutedText(uiText("preview_empty", nil, "(empty file)")))
+	} else if m.previewMode != previewPlain {
+		// Rendered Markdown and pictures have no source line numbers.
+		for i := scroll; i < end; i++ {
+			lines = append(lines, ansi.Truncate(m.previewLines[i], bodyW, "…"))
+		}
 	} else {
 		// A line-number gutter makes long files easier to follow while scrolling.
 		gw := len(strconv.Itoa(len(m.previewLines)))
@@ -424,6 +429,13 @@ func (m model) renderFilePreviewModal() string {
 	hint := uiText("hint_preview", nil, "Enter: open read-only  Shift+Enter: open writable  Up/Down/PgUp/PgDn/Home/End: scroll  Esc: close")
 	if m.previewIsText() {
 		hint = uiText("hint_preview_text", nil, "↑↓ PgUp PgDn: scroll  Enter: close  Esc: close")
+	}
+	if m.previewRendered != nil {
+		key := "hint_preview_markdown_source"
+		if m.previewMode != previewMarkdown {
+			key = "hint_preview_markdown_rendered"
+		}
+		hint = uiText(key, nil, "Tab: source") + "  " + hint
 	}
 	lines = append(lines, "", hintBar(hint, bodyW))
 	rendered := modalFrame(modalWidth).Render(strings.Join(lines, "\n"))

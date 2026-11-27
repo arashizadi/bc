@@ -109,6 +109,10 @@ func (m *model) handleMonitorKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 // handlePreviewKey scrolls and opens the file preview.
 func (m *model) handlePreviewKey(msg tea.KeyPressMsg, raw string) (tea.Cmd, bool) {
 	switch raw {
+	case "tab":
+		if m.togglePreviewSource() {
+			return nil, true
+		}
 	case "up":
 		if m.previewScroll > 0 {
 			m.previewScroll--

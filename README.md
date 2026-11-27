@@ -9,6 +9,9 @@ Kubernetes clusters with the same keys.
 
 - **Panes your way**: two classic panes, a scrolling accordion, Windows-style snap/grid
   layouts with saved templates, and an info pane that previews whatever the cursor is on.
+- **Rich previews**: syntax highlighting for code (in the preview window and the info pane),
+  rendered Markdown (Tab shows the source), and pictures drawn in true color without any
+  external tool (chafa is used when installed; ffmpeg adds video thumbnails).
 - **Safe file operations**: copies and moves run in the background with progress, pause
   and cancel; existing folders are merged (never replaced); overwrites are staged and
   swapped in only when complete; a crash leaves nothing hidden behind. Deletes go to the
@@ -35,7 +38,8 @@ go install github.com/arash/bc/cmd/bc@latest
 ```
 
 or clone and run `make build` (the binary lands in `./bin`). `make build-lean` (or
-`go build -tags noai`) leaves AI chat out, for a binary less than half the size. Release
+`go build -tags noai,norich`) leaves AI chat and syntax highlighting / rendered Markdown
+out, for a binary less than half the size (either tag also works alone). Release
 archives for Linux, macOS and Windows (amd64/arm64) come in both variants (`bc` and
 `bc-lean`); see `.goreleaser.yaml`.
 

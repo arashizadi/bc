@@ -28,10 +28,11 @@ build:
 	mkdir -p $(BIN_DIR)
 	go build -o $(BIN_DIR)/$(APP_NAME)$(EXE) $(CMD_PATH)
 
-# A smaller binary without AI chat (leaves the Anthropic SDK out).
+# A smaller binary without AI chat (leaves the Anthropic SDK out) and without syntax
+# highlighting / rendered Markdown (leaves chroma and glamour out).
 build-lean:
 	mkdir -p $(BIN_DIR)
-	go build -tags noai -trimpath -ldflags "-s -w" -o $(BIN_DIR)/$(APP_NAME)$(EXE) $(CMD_PATH)
+	go build -tags noai,norich -trimpath -ldflags "-s -w" -o $(BIN_DIR)/$(APP_NAME)$(EXE) $(CMD_PATH)
 
 test:
 	go test ./...
