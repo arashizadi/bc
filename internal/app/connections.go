@@ -125,7 +125,7 @@ func (m *model) deleteConnectionSelection() bool {
 			name = m.cfg.Connections[m.connDeleteIndex].User + "@" + m.cfg.Connections[m.connDeleteIndex].Host
 		}
 		m.cfg.Connections = append(m.cfg.Connections[:m.connDeleteIndex], m.cfg.Connections[m.connDeleteIndex+1:]...)
-		m.saveConfig()
+		m.saveConfigKeys("connections")
 		m.status = uiText("st_deleted_connection", map[string]any{"Value": name}, "Deleted connection: "+name)
 		m.openConnectionsRoot()
 		return true
@@ -285,7 +285,7 @@ func (m *model) importDiscoveredConnection(c remote.Profile) {
 		}
 	}
 	m.cfg.Connections = append(m.cfg.Connections, c)
-	m.saveConfig()
+	m.saveConfigKeys("connections")
 	m.status = uiText("st_imported_connection", map[string]any{"Value": c.Name}, "Imported connection: "+c.Name)
 }
 

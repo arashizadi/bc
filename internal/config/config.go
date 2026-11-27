@@ -8,7 +8,6 @@ import (
 
 	"github.com/arash/bc/internal/atomicfile"
 	"github.com/arash/bc/internal/remote"
-	"go.yaml.in/yaml/v3"
 )
 
 type Config struct {
@@ -178,20 +177,4 @@ func migrateLegacy(home, dir string) {
 		}
 		_ = atomicfile.WriteFile(c[1], data, 0o644)
 	}
-}
-
-// Save atomically writes the complete configuration to <config dir>/config.yaml.
-func Save(cfg Config) error {
-	dir, err := Dir()
-	if err != nil {
-		return err
-	}
-	b, err := yaml.Marshal(cfg)
-	if err != nil {
-		return fmt.Errorf("encode config: %w", err)
-	}
-	if err := atomicfile.WriteFile(filepath.Join(dir, "config.yaml"), b, 0o644); err != nil {
-		return fmt.Errorf("write config: %w", err)
-	}
-	return nil
 }

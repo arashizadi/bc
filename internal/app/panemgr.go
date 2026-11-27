@@ -280,7 +280,7 @@ func (m *model) submitPaneManagerPrompt(kind prompt.Kind, choice string) bool {
 		if i := m.wmPending - len(gridPresets); choice == uiText("m_opt_delete", nil, "Delete") && i >= 0 && i < len(m.cfg.Layouts) {
 			name := m.cfg.Layouts[i].Name
 			m.cfg.Layouts = append(m.cfg.Layouts[:i], m.cfg.Layouts[i+1:]...)
-			m.saveConfig()
+			m.saveConfigKeys("layouts")
 			m.wmTplSel = max(0, m.wmTplSel-1)
 			m.status = uiText("wm_template_deleted", map[string]any{"Name": name}, "Deleted template "+name)
 		}
@@ -315,7 +315,7 @@ func (m *model) saveGridTemplate(name string) {
 		m.cfg.Layouts = append(m.cfg.Layouts, t)
 		idx = len(m.cfg.Layouts) - 1
 	}
-	m.saveConfig()
+	m.saveConfigKeys("layouts")
 	m.grid.Name = name
 	m.wmTplSel = len(gridPresets) + idx
 	m.status = uiText("wm_template_saved", map[string]any{"Name": name}, "Saved template "+name)

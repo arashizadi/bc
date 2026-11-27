@@ -1081,6 +1081,7 @@ Re-baselined 2026-10-04 after the platform upgrade and RFC feature pass.
 Data safety:
 * `..`, drive roots, and connection launchers are excluded from every file operation (select, copy, move, rename, delete).
 * Overwrite stages the new content next to the destination and swaps it in only after it is complete; overwriting a folder that contains the source is refused.
+* (2026-11) `config.yaml` belongs to the user: bc never rewrites it on quit. Saving a connection or a layout template edits only that key's lines (comments elsewhere and inside the key are kept); environment overrides, defaults and derived paths are never written back, and a file bc cannot parse is left untouched with an error.
 * (2026-11) Existing folders are **merged**: the conflict policy applies per file, and files that exist only at the destination are kept (previously "Overwrite" replaced the whole folder). A move swaps a staged file in before deleting its source, and a failed swap puts the source back.
 * Copying a folder into itself is refused; Windows/macOS paths compare case-insensitively.
 * Rename never replaces an existing item and rejects separators/`..`; delete confirmation lists the items.

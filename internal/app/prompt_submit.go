@@ -237,7 +237,7 @@ func (m *model) submitPrompt() {
 				return
 			}
 			m.cfg.Connections[m.connEditIndex] = updated
-			m.saveConfig()
+			m.saveConfigKeys("connections")
 			m.status = uiText("m_status_connection_edited", map[string]any{"Name": name}, "Connection updated: "+name)
 			m.openConnectionsRoot()
 			return
@@ -292,7 +292,7 @@ func (m *model) submitPrompt() {
 				Type:    "ssh",
 				KeyPath: m.connDraftKeyPath,
 			})
-			m.saveConfig()
+			m.saveConfigKeys("connections")
 			m.status = uiText("m_status_connection_added_typed", map[string]any{"Name": m.connDraftName, "Type": "ssh"}, "Connection added: "+m.connDraftName+" (ssh)")
 			m.openConnectionsRoot()
 			return
@@ -327,7 +327,7 @@ func (m *model) submitPrompt() {
 			Type:    m.addConnType,
 			KeyPath: keyPath,
 		})
-		m.saveConfig()
+		m.saveConfigKeys("connections")
 		m.status = uiText("m_status_connection_added_typed", map[string]any{"Name": name, "Type": m.addConnType}, "Connection added: "+name+" ("+m.addConnType+")")
 		m.openConnectionsRoot()
 		return
@@ -718,7 +718,7 @@ func (m *model) submitConfirmPrompt() {
 			if choice == "Yes" {
 				if m.connEditIndex >= 0 && m.connEditIndex < len(m.cfg.Connections) {
 					m.cfg.Connections[m.connEditIndex] = m.connEditPending
-					m.saveConfig()
+					m.saveConfigKeys("connections")
 					name := m.connEditPending.Name
 					if name == "" {
 						name = m.connEditPending.User + "@" + m.connEditPending.Host

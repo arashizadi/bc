@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/arash/bc/internal/remote"
 )
 
 func TestLoad_Table(t *testing.T) {
@@ -110,33 +112,6 @@ func TestDir_HonorsXDG(t *testing.T) {
 	}
 }
 
-func TestSave_RoundTrip(t *testing.T) {
-	home := t.TempDir()
-	setHomeEnv(t, home)
-	clearEnv(t)
-	cfg, err := Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	cfg.SortBy = "type"
-	if err := Save(cfg); err != nil {
-		t.Fatal(err)
-	}
-	again, err := Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if again.SortBy != "type" {
-		t.Fatalf("round trip lost sort_by: %#v", again)
-	}
-	entries, _ := os.ReadDir(filepath.Join(home, ".config", "bc"))
-	for _, e := range entries {
-		if e.Name() != "config.yaml" {
-			t.Fatalf("unexpected file left behind: %s", e.Name())
-		}
-	}
-}
-
 func setHomeEnv(t *testing.T, home string) {
 	t.Helper()
 	t.Setenv("HOME", home)
@@ -215,15 +190,15 @@ connections:
 	if cfg.Keybindings["quit"] != "f10" || len(cfg.Connections) != 1 {
 		t.Fatalf("keybindings/connections not loaded: %#v", cfg)
 	}
-	cfg.SortBy = "size"
-	if err := Save(cfg); err != nil {
+	cfg.Connections = append(cfg.Connections, remote.Profile{Name: "pi", Type: "ssh", Host: "pi.local"})
+	if err := SaveKeys(cfg, "connections"); err != nil {
 		t.Fatal(err)
 	}
 	again, err := Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if again.SortBy != "size" || len(again.Openers) != 2 || len(again.Commands) != 1 || again.Theme.Overrides["accent"] != "#ff00ff" {
+	if len(again.Connections) != 2 || len(again.Openers) != 2 || len(again.Commands) != 1 || again.Theme.Overrides["accent"] != "#ff00ff" {
 		t.Fatalf("save dropped sections: %#v", again)
 	}
 }

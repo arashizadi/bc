@@ -231,14 +231,18 @@ func (m *model) saveSession() {
 	}
 	_ = session.Save(m.cfg.SessionPath, st)
 	m.saveUserData()
-	m.saveConfig()
 }
 
-func (m *model) saveConfig() {
-	if err := config.Save(m.cfg); err != nil {
+// saveConfigKeys writes only the named settings (e.g. "connections") into config.yaml; the
+// rest of the file, comments included, is left as the user wrote it.
+func (m *model) saveConfigKeys(keys ...string) {
+	if err := saveConfigKeysFunc(m.cfg, keys...); err != nil {
 		m.status = uiText("st_config_save_failed", map[string]any{"Value": err.Error()}, "Config save failed: "+err.Error())
 	}
 }
+
+// saveConfigKeysFunc is replaced in tests that must not write a config file.
+var saveConfigKeysFunc = config.SaveKeys
 
 func (m *model) saveUserData() {
 	keyOverrides := map[string]string{}
