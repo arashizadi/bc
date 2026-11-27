@@ -48,7 +48,8 @@ func (m *model) submitPrompt() {
 			m.status = uiText("st_create_canceled", nil, "Create canceled")
 			break
 		}
-		dir := strings.HasSuffix(input, "/") || strings.HasSuffix(input, "\\")
+		dir := m.createDir || strings.HasSuffix(input, "/") || strings.HasSuffix(input, "\\")
+		m.createDir = false
 		name := strings.TrimRight(input, "/\\")
 		switch cmd, err := m.createInPane(name, dir); {
 		case err != nil:

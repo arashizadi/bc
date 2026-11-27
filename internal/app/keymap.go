@@ -100,6 +100,9 @@ const (
 	ActionBulkRenameEditor
 	ActionCompare
 	ActionSync
+	ActionView
+	ActionEdit
+	ActionMkdir
 )
 
 func mapKey(msg tea.KeyPressMsg) KeyAction {
@@ -377,6 +380,9 @@ var actionSpecs = []actionSpec{
 	{ActionBulkRenameEditor, "bulk_rename_editor", "Bulk Rename in $EDITOR", "alt+shift+n"},
 	{ActionCompare, "compare", "Compare Folders (select differences)", "alt+="},
 	{ActionSync, "sync", "Sync to Other Pane (missing and newer)", "alt+shift+="},
+	{ActionView, "view", "View File (preview)", ""},
+	{ActionEdit, "edit", "Edit File", ""},
+	{ActionMkdir, "mkdir", "New Folder", ""},
 	{ActionToggleHidden, "toggle_hidden", "Toggle Hidden Files", "."},
 	{ActionCreatePrompt, "create", "Create File/Folder", "insert"},
 	{ActionDeletePrompt, "delete", "Delete", "delete"},

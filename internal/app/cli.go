@@ -71,6 +71,10 @@ ai:
 # Re-read every copied file and compare it with its source (slower, catches bad media).
 # verify_copies: false
 
+# Key preset: default | mc (Midnight Commander) | tc (Total Commander) | vim (ranger/lf
+# style: j/k/h/l, gg/G, yy copy, dd move, dD delete). "keybindings:" entries win over it.
+# keymap: default
+
 # How many operations run at once (1-8). Operations on overlapping paths always wait
 # for each other. Alt+O shows them all.
 # parallel_jobs: 2

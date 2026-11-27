@@ -27,6 +27,8 @@ Kubernetes clusters with the same keys.
   lean built-in explorer for namespaces, deployments and pods.
 - **Search & replace** across files, with regex, match case, a preview of every change,
   and backups for undo.
+- **Keys you already know**: `keymap: mc`, `tc` or `vim` switches to Midnight Commander,
+  Total Commander or vim-style (ranger/lf) keys; your own `keybindings:` still win.
 - **Your config stays yours**: `config.yaml` is never rewritten; bc edits only the setting
   it saves, keeping your comments.
 

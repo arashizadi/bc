@@ -275,6 +275,7 @@ func (m *model) saveUserData() {
 		ThemePreset:         m.themeOverride,
 		ReducedMotion:       m.reducedMotion,
 		KeyOverrides:        keyOverrides,
+		KeymapPreset:        m.keymapOverride,
 		Bookmarks:           m.bookmarks,
 		Visits:              m.visits,
 	})
@@ -282,6 +283,10 @@ func (m *model) saveUserData() {
 
 func (m *model) applyUserData(st userdata.State) {
 	m.bookmarks, m.visits = st.Bookmarks, st.Visits
+	if p := presetByName(st.KeymapPreset); p != nil && p.name != m.keymapName() {
+		m.keymapOverride = p.name
+		m.applyConfigKeybindings() // the preset is the base that remaps below are relative to
+	}
 	m.renderShadows = st.RenderShadows
 	m.renderIcons = st.RenderIcons
 	m.previewOnEnter = st.PreviewOnEnter
@@ -360,6 +365,9 @@ func (m model) resolveAction(msg tea.KeyPressMsg) KeyAction {
 	if a, ok := m.keyOverrideByKey[key]; ok {
 		return a
 	}
+	if a, ok := m.presetKeys[keyToken(msg)]; ok {
+		return a
+	}
 	a := mapKey(msg)
 	// A default key stops working once its action has been rebound elsewhere.
 	if spec, ok := specFor(a); ok && spec.key == key && normalizeKey(m.keyActionToCombo[a]) != key {
@@ -371,8 +379,9 @@ func (m model) resolveAction(msg tea.KeyPressMsg) KeyAction {
 func (m *model) openKeymapMenu(selected int) {
 	m.prefsMode = "keymap"
 	actions := remappableActions()
-	opts := make([]string, 0, len(actions)+2)
+	opts := make([]string, 0, len(actions)+3)
 	m.keymapOptions = actions
+	opts = append(opts, m.keymapPresetLabel())
 	for _, a := range actions {
 		opts = append(opts, actionDisplayName(a)+" => "+m.keyActionToCombo[a])
 	}
@@ -492,6 +501,7 @@ func (m model) shadowsOn() bool {
 // The result is the base that Preferences remaps (saved in user data) are compared to.
 func (m *model) applyConfigKeybindings() {
 	m.keyActionToCombo = defaultActionBindings()
+	m.applyKeymapPreset()
 	explicit := map[KeyAction]bool{}
 	for _, name := range slices.Sorted(maps.Keys(m.cfg.Keybindings)) {
 		combo := m.cfg.Keybindings[name]
@@ -503,13 +513,15 @@ func (m *model) applyConfigKeybindings() {
 		m.keyActionToCombo[a] = normalizeKey(combo)
 		explicit[a] = true
 	}
-	// An explicitly configured key takes precedence over a default it collides with.
+	// An explicitly configured key takes precedence over a default or preset key it
+	// collides with.
 	for a := range explicit {
 		for b, combo := range m.keyActionToCombo {
 			if b != a && !explicit[b] && combo == m.keyActionToCombo[a] {
 				m.keyActionToCombo[b] = ""
 			}
 		}
+		delete(m.presetKeys, m.keyActionToCombo[a])
 	}
 	m.baseKeyBindings = maps.Clone(m.keyActionToCombo)
 	m.rebuildKeyOverrideIndex()

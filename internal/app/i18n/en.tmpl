@@ -313,6 +313,13 @@ Rename/Create:
 - Insert opens Create modal (file/folder path creation).
 - Ctrl+N is a fallback for terminals that do not emit Insert sequences.
 
+Keymap presets:
+- keymap: mc | tc | vim in config.yaml (or Preferences > Keyboard Mapping) switches to Midnight
+  Commander keys (F3 view, F4 edit, F5 copy, F6 move, F7 new folder, F8 delete), Total Commander
+  keys (the same plus Ctrl+Q quick view, Ctrl+D hotlist, Alt+F5 pack, Alt+F9 unpack), or vim keys
+  (j/k/h/l, gg/G, Ctrl+D/U, yy copy, dd move, dD delete, pp paste the queue, r rename, u undo,
+  i view, e edit, zh hidden files, q quit). Your own keybindings: entries still win.
+
 Background execution:
 - Copy/move runs in the background with a progress line (speed, time left) above the status bar.
 - Up to two operations run at once (parallel_jobs in config.yaml); operations on overlapping
@@ -1067,3 +1074,15 @@ namespaces → deployments → pods; Enter on a pod shows kubectl describe.{{end
 {{define "job_status_unqueued"}}Removed from the queue: {{.Title}}{{end}}
 {{define "job_status_backlog_resumed"}}Queued operations resumed{{end}}
 {{define "hint_job_center"}}↑↓ select  P pause/resume  X cancel  R resume queue  Esc close{{end}}
+{{define "m_status_key_sequence"}}{{.Key}}… (waiting for the next key){{end}}
+{{define "m_status_keymap_set"}}Keymap: {{.Name}}{{end}}
+{{define "m_opt_keymap_preset"}}Keymap preset: {{.Name}} (Enter switches){{end}}
+{{define "m_title_mkdir"}}New folder{{end}}
+{{define "m_status_edit_needs_file"}}Put the cursor on a file to edit it{{end}}
+{{define "fk_view"}}View{{end}}
+{{define "fk_edit"}}Edit{{end}}
+{{define "fk_mkdir"}}MkDir{{end}}
+{{define "fk_command_palette"}}Menu{{end}}
+{{define "fk_jump"}}Hotlist{{end}}
+{{define "fk_extract"}}Unpack{{end}}
+{{define "fk_compress"}}Pack{{end}}

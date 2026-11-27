@@ -30,6 +30,7 @@ type State struct {
 	ThemePreset         string            `json:"theme_preset,omitzero"`
 	ReducedMotion       bool              `json:"reduced_motion,omitzero"`
 	KeyOverrides        map[string]string `json:"key_overrides,omitzero"`
+	KeymapPreset        string            `json:"keymap_preset,omitzero"`
 	// Bookmarks are pinned folders; Visits counts folder visits for the jump list.
 	Bookmarks []string         `json:"bookmarks,omitzero"`
 	Visits    map[string]Visit `json:"visits,omitzero"`

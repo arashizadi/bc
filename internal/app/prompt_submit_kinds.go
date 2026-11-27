@@ -115,15 +115,20 @@ func (m *model) submitPrefsChoice(choice string) bool {
 			m.openKeymapMenu(0)
 			return true
 		}
-		if sel < len(m.keymapOptions) {
-			target := m.keymapOptions[sel]
+		if sel == 0 {
+			m.setKeymapPreset(m.nextKeymapPreset())
+			m.openKeymapMenu(0)
+			return true
+		}
+		if sel-1 < len(m.keymapOptions) {
+			target := m.keymapOptions[sel-1]
 			m.keymapCapture = target
 			m.prefsMode = "keymap_capture"
 			m.openPrompt(prompt.KindPrefs, "Remap "+actionDisplayName(target)+" (current: "+m.keyActionToCombo[target]+")", m.keyActionToCombo[target])
 			m.status = uiText("st_type_new_key_combo_and_press_enter", nil, "Type new key combo and press Enter")
 			return true
 		}
-		if sel == len(m.keymapOptions) {
+		if sel-1 == len(m.keymapOptions) {
 			m.resetKeyBindingsToDefault()
 			m.status = uiText("st_reset_keyboard_mappings_to_defaults", nil, "Reset keyboard mappings to defaults")
 			m.openKeymapMenu(sel)

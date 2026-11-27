@@ -693,7 +693,15 @@ func (m *model) handleAction(msg tea.KeyPressMsg, action KeyAction) (tea.Cmd, bo
 	case ActionDeleteFilesOnly:
 		m.requestDelete(true)
 	case ActionCreatePrompt:
+		m.createDir = false
 		m.openPrompt("create", "Create (file or folder; suffix / for dir)", "")
+	case ActionMkdir:
+		m.createDir = true
+		m.openPrompt("create", uiText("m_title_mkdir", nil, "New folder"), "")
+	case ActionView:
+		return m.enter(true), true
+	case ActionEdit:
+		return m.editCursorFile(), true
 	case ActionRenamePrompt:
 		m.beginRename()
 	case ActionSearchPrompt:

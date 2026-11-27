@@ -228,6 +228,13 @@ type model struct {
 	keyActionToCombo   map[KeyAction]string
 	baseKeyBindings    map[KeyAction]string
 	keyOverrideByKey   map[string]KeyAction
+	keymapOverride     string               // preset chosen in Preferences ("" = config)
+	presetKeys         map[string]KeyAction // preset keys beyond each action's main key
+	keySeqs            map[string]KeyAction // two-key sequences ("g g")
+	keySeqPrefixes     map[string]bool      // first keys of sequences
+	keySeqPending      string               // first key typed, waiting for the second
+	keySeqAt           time.Time            // when keySeqPending was typed
+	createDir          bool                 // the create prompt makes a folder (New Folder)
 	keymapOptions      []KeyAction
 	keymapCapture      KeyAction
 	searchMode         bool

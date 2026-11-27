@@ -31,6 +31,9 @@ type Config struct {
 	Commands []UserCommand `yaml:"commands,omitempty"`
 	// Keybindings maps an action id (see Preferences > Keyboard) to a key, e.g. quit: "f10".
 	Keybindings map[string]string `yaml:"keybindings,omitempty"`
+	// Keymap picks a key preset: default, mc (Midnight Commander), tc (Total Commander)
+	// or vim. Keybindings above still win over it.
+	Keymap string `yaml:"keymap,omitempty"`
 	// Layout is the default layout preset name.
 	Layout string `yaml:"layout,omitempty"`
 	// Layouts are grid layout templates saved from the Pane Manager.

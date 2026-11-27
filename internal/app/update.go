@@ -498,6 +498,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if i, ok := m.userCommandForKey(rawKey); ok {
 			return m, m.requestUserCommand(i)
 		}
+		if cmd, ok := m.handleKeySequence(msg); ok {
+			return m, cmd
+		}
 		action := m.resolveAction(msg)
 		if time.Now().Before(m.shiftOnlyUntil) && !strings.HasPrefix(rawKey, "shift+") {
 			action = shiftFallbackAction(action, rawKey)
