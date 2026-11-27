@@ -86,6 +86,7 @@ const (
 	ActionCopyName
 	ActionToggleBookmark
 	ActionJump
+	ActionCommandPalette
 )
 
 func mapKey(msg tea.KeyPressMsg) KeyAction {
@@ -233,6 +234,8 @@ func mapKey(msg tea.KeyPressMsg) KeyAction {
 		return ActionToggleBookmark
 	case "alt+j":
 		return ActionJump
+	case "ctrl+e", "alt+x":
+		return ActionCommandPalette
 	}
 	if a, ok := fkeyLayerAction(s); ok {
 		return a
@@ -322,6 +325,7 @@ var actionSpecs = []actionSpec{
 	{ActionCopyName, "copy_name", "Copy Name to Clipboard", "alt+shift+c"},
 	{ActionToggleBookmark, "toggle_bookmark", "Bookmark This Folder", "alt+b"},
 	{ActionJump, "jump", "Jump to Folder (bookmarks, frequent)", "alt+j"},
+	{ActionCommandPalette, "command_palette", "Command Palette", "ctrl+e"},
 	{ActionToggleHidden, "toggle_hidden", "Toggle Hidden Files", "."},
 	{ActionCreatePrompt, "create", "Create File/Folder", "insert"},
 	{ActionDeletePrompt, "delete", "Delete", "delete"},

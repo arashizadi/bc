@@ -799,6 +799,9 @@ func (m *model) handleAction(msg tea.KeyPressMsg, action KeyAction) (tea.Cmd, bo
 	case ActionJump:
 		m.openJumpList()
 		return nil, true
+	case ActionCommandPalette:
+		m.openCommandPalette()
+		return nil, true
 	case ActionPrintItem:
 		m.openExportMenu(false)
 	case ActionPrintGlobal:
