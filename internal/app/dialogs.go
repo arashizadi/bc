@@ -93,7 +93,7 @@ func (m model) fitDialogWidth() int {
 func (m model) layoutDialog() dialogLayout {
 	w := m.fitDialogWidth()
 	inner := w - 6
-	title, sub, _ := strings.Cut(m.prompts.Title, " | ")
+	title, sub, _ := strings.Cut(safeBlock(m.prompts.Title), " | ")
 	lines := []string{}
 	add := func(s ...string) { lines = append(lines, s...) }
 	add(strings.Split(modalTitle(title, inner), "\n")...)
@@ -111,7 +111,7 @@ func (m model) layoutDialog() dialogLayout {
 		chips := make([]string, len(m.prompts.Options))
 		total := 0
 		for i, o := range m.prompts.Options {
-			chips[i] = buttonChip(" "+o+" ", i == m.prompts.Selected)
+			chips[i] = buttonChip(" "+safeName(o)+" ", i == m.prompts.Selected)
 			total += ansi.StringWidth(chips[i])
 		}
 		total += 3 * (len(chips) - 1)
@@ -141,7 +141,7 @@ func (m model) layoutDialog() dialogLayout {
 		}
 		for i := start; i < end; i++ {
 			lay.hits = append(lay.hits, optionHit{row: len(lines), col0: 0, col1: inner, idx: i})
-			add(menuRow(m.prompts.Options[i], i == m.prompts.Selected, inner))
+			add(menuRow(safeName(m.prompts.Options[i]), i == m.prompts.Selected, inner))
 		}
 		if end < n {
 			add(mutedText("   ↓ " + uiText("dlg_more", map[string]any{"Count": n - end}, "more")))

@@ -68,7 +68,7 @@ func breadcrumbLine(crumbs []crumb, w int) (string, [][2]int) {
 			b.WriteString(crumbSep)
 		}
 		start := ansi.StringWidth(b.String())
-		b.WriteString(c.label)
+		b.WriteString(safeName(c.label))
 		spans[i] = [2]int{start, ansi.StringWidth(b.String())}
 	}
 	full := b.String()

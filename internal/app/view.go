@@ -102,9 +102,9 @@ func (m model) renderBase() string {
 	} else {
 		panes = m.renderPanes()
 	}
-	statusText := m.status
+	statusText := safeName(m.status)
 	if m.jumpBuffer != "" && time.Now().Before(m.jumpUntil) {
-		statusText = renderUI("jump_status", map[string]any{"Status": m.status, "Jump": m.jumpBuffer})
+		statusText = renderUI("jump_status", map[string]any{"Status": statusText, "Jump": safeName(m.jumpBuffer)})
 	}
 	status := statusStyle.Render(ansi.Truncate(statusText, max(1, m.width), "…"))
 
@@ -238,9 +238,9 @@ func (m model) renderPane(p pane, focused bool, width, rows int) string {
 	if width < 24 {
 		width = 24
 	}
-	pathLine := filepath.Clean(p.Path)
+	pathLine := safeName(filepath.Clean(p.Path))
 	if p.Path == myComputerPath || strings.HasPrefix(p.Path, kubeScheme) {
-		pathLine = displayPath(p.Path)
+		pathLine = safeName(displayPath(p.Path))
 	}
 	if p.Filter != "" || p.ExtFilter != "" {
 		pathLine = renderUI("pane_path", map[string]any{
@@ -267,7 +267,7 @@ func (m model) renderPane(p pane, focused bool, width, rows int) string {
 		}
 	}
 	if p.Error != "" {
-		lines = append(lines, renderUI("pane_error", map[string]any{"Error": p.Error}))
+		lines = append(lines, renderUI("pane_error", map[string]any{"Error": safeName(p.Error)}))
 	} else if p.Loading && len(p.Entries) == 0 {
 		lines = append(lines, renderUI("pane_loading", nil))
 	} else if len(p.Entries) == 0 || (jumpFilterActive && len(filteredIdx) == 0) {
@@ -294,7 +294,7 @@ func (m model) renderPane(p pane, focused bool, width, rows int) string {
 				i = filteredIdx[row]
 			}
 			e := p.Entries[i]
-			name := e.Name
+			name := safeName(e.Name)
 			if e.IsDir {
 				name = dirStyle.Render(name + "/")
 			}
@@ -867,7 +867,7 @@ func (m model) renderSearchModal() string {
 		lines = append(lines, ansi.Truncate(renderUI(lineTpl, map[string]any{
 			"Dir":    h.IsDir,
 			"Prefix": prefix,
-			"Path":   h.Path,
+			"Path":   safeName(h.Path),
 			"Line":   h.Line,
 			"Col":    h.Col,
 		}), contentWidth, "..."))
@@ -877,7 +877,7 @@ func (m model) renderSearchModal() string {
 	}
 	lines = append(lines, "")
 	lines = append(lines, renderUI("search_preview_title", nil))
-	preview := m.searchPreview
+	preview := safeName(m.searchPreview)
 	if preview == "" {
 		preview = renderUI("search_preview_empty", nil)
 	}

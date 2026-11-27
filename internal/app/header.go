@@ -23,7 +23,7 @@ func (m model) renderHeader() (string, []tabSpan) {
 	x := ansi.StringWidth(left)
 	spans := make([]tabSpan, 0, len(m.navTabs.Items))
 	for i, t := range m.navTabs.Items {
-		chip := buttonChip(t.Name, i == m.navTabs.Active)
+		chip := buttonChip(safeName(t.Name), i == m.navTabs.Active)
 		w := ansi.StringWidth(chip)
 		left += " " + chip
 		spans = append(spans, tabSpan{start: x + 1, end: x + 1 + w, tab: i})

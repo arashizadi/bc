@@ -59,9 +59,9 @@ func (m *model) openFilePreview(path string) tea.Cmd {
 		return nil
 	}
 	m.previewPath = path
-	m.previewLines = strings.Split(content, "\n")
+	m.previewLines = safeLines(content)
 	m.previewMeta = []string{
-		uiText("preview_meta_path", map[string]any{"Value": path}, "Path: "+path),
+		uiText("preview_meta_path", map[string]any{"Value": safeName(path)}, "Path: "+safeName(path)),
 		uiText("preview_meta_size", map[string]any{"Value": fmt.Sprintf("%d B", info.Size())}, fmt.Sprintf("Size: %d B", info.Size())),
 		uiText("preview_meta_permissions", map[string]any{"Value": info.Mode().Perm().String()}, "Permissions: "+info.Mode().Perm().String()),
 		uiText("preview_meta_modified", map[string]any{"Value": info.ModTime().Format(time.RFC3339)}, "Modified: "+info.ModTime().Format(time.RFC3339)),
@@ -86,7 +86,10 @@ func (m *model) openFilePreview(path string) tea.Cmd {
 // Such previews are read-only: Enter just closes them.
 func (m *model) openPreviewText(path, title string, lines, meta []string) {
 	m.previewPath = path
-	m.previewLines = lines
+	m.previewLines = make([]string, len(lines))
+	for i, l := range lines {
+		m.previewLines[i] = safeLine(l)
+	}
 	m.previewMeta = meta
 	m.previewScroll = 0
 	m.previewReqSeq++ // drop any media probe still in flight
@@ -121,13 +124,13 @@ func (m *model) openRemoteFilePreview(path string) tea.Cmd {
 		content = string(bytes.ReplaceAll(out, []byte("\r\n"), []byte("\n")))
 	}
 	m.previewPath = path
-	m.previewLines = strings.Split(content, "\n")
+	m.previewLines = safeLines(content)
 	name := c.Name
 	if name == "" {
 		name = c.User + "@" + c.Host
 	}
 	m.previewMeta = []string{
-		uiText("preview_meta_path", map[string]any{"Value": rp}, "Path: "+rp),
+		uiText("preview_meta_path", map[string]any{"Value": safeName(rp)}, "Path: "+safeName(rp)),
 		uiText("preview_meta_size", map[string]any{"Value": "remote"}, "Size: remote"),
 		uiText("preview_meta_permissions", map[string]any{"Value": "remote"}, "Permissions: remote"),
 		uiText("preview_meta_modified", map[string]any{"Value": "remote"}, "Modified: remote"),

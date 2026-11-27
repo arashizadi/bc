@@ -125,7 +125,7 @@ func (m model) renderAIChatModal() string {
 		}
 		lines = append(lines, style.Bold(true).Render(who))
 		for _, para := range strings.Split(text, "\n") {
-			lines = append(lines, strings.Split(ansi.Wordwrap(para, textW, ""), "\n")...)
+			lines = append(lines, strings.Split(ansi.Wordwrap(safeLine(para), textW, ""), "\n")...)
 		}
 		lines = append(lines, "")
 	}

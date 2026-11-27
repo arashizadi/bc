@@ -164,12 +164,18 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			base = append(base, line)
 		}
 		if len(msg.Meta) > 0 {
-			m.previewMeta = append(base, msg.Meta...)
+			for _, l := range msg.Meta {
+				base = append(base, safeLine(l))
+			}
+			m.previewMeta = base
 		} else {
 			m.previewMeta = append(base, uiText("preview_meta_probe_none", nil, "Media metadata: not applicable"))
 		}
 		if len(msg.Rendered) > 0 {
-			m.previewLines = msg.Rendered
+			m.previewLines = make([]string, len(msg.Rendered))
+			for i, l := range msg.Rendered {
+				m.previewLines[i] = keepSGR(l)
+			}
 			m.previewScroll = 0
 		}
 		return m, nil
