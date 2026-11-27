@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/arash/bc/internal/ops"
@@ -433,7 +435,10 @@ func (m *model) executeSCPTask(t ops.Task, ctl ops.Control) error {
 		prog.TotalBytes += src.size(src.path)
 	}
 	lastEmit := time.Time{}
+	var progMu sync.Mutex // transfers report from several goroutines
 	tr := remote.Transfer{Ctx: ctx, Checkpoint: checkpoint, Progress: func(n int64) {
+		progMu.Lock()
+		defer progMu.Unlock()
 		prog.DoneBytes += n
 		if time.Since(lastEmit) > 100*time.Millisecond {
 			lastEmit = time.Now()
@@ -528,9 +533,17 @@ func (x *remoteXfer) place(src side, sp, dst string, policy ops.ConflictPolicy, 
 		if dk == remote.KindDir {
 			return fmt.Errorf("cannot overwrite the folder %s with a file", dst)
 		}
+		if x.sameHost(src) && x.kind == ops.TaskMove {
+			// A move within one server replaces the destination with a rename.
+			if err := x.target.fsys.replace(x.ctx, sp, dst); err == nil {
+				x.prog.DoneBytes += src.size(dst)
+				x.emit()
+				return nil
+			}
+		}
 		// Stage next to the destination and swap only once the copy is complete.
 		staged := x.target.sibling(dst, "bc-new")
-		if err := transferBetween(x.ctx, x.tr, src.at(sp), x.target, staged); err != nil {
+		if err := x.stage(src, sp, staged); err != nil {
 			_ = x.target.removeAll(context.Background(), staged)
 			return err
 		}
@@ -545,12 +558,51 @@ func (x *remoteXfer) place(src side, sp, dst string, policy ops.ConflictPolicy, 
 }
 
 // transferNew copies src to dst, which does not exist yet; a failed copy is removed again.
+// Within one server a move is a rename and a copy runs on the server, so no data crosses
+// the network; the relay through this machine is the fallback.
 func (x *remoteXfer) transferNew(src side, sp, dst string) error {
+	if x.sameHost(src) {
+		if x.kind == ops.TaskMove {
+			if err := x.target.fsys.rename(x.ctx, sp, dst); err == nil {
+				x.prog.DoneBytes += src.size(dst)
+				x.emit()
+				return nil
+			}
+		}
+		if err := x.target.fsys.serverCopy(x.ctx, sp, dst); err == nil {
+			x.prog.DoneBytes += src.size(dst)
+			x.emit()
+			return x.finishMove(src, sp, dst)
+		}
+		if x.ctx.Err() != nil {
+			_ = x.target.removeAll(context.Background(), dst)
+			return ops.ErrCanceled
+		}
+		_ = x.target.removeAll(context.Background(), dst) // partial server copy
+	}
 	if err := transferBetween(x.ctx, x.tr, src.at(sp), x.target, dst); err != nil {
 		_ = x.target.removeAll(context.Background(), dst)
 		return err
 	}
 	return x.finishMove(src, sp, dst)
+}
+
+// sameHost reports a source on the target's own server (same connection).
+func (x *remoteXfer) sameHost(src side) bool {
+	return src.remote && x.target.remote && connectionKey(src.prof) == connectionKey(x.target.prof)
+}
+
+// stage writes src into the hidden staging path next to dst, on the server when possible.
+func (x *remoteXfer) stage(src side, sp, staged string) error {
+	if x.sameHost(src) {
+		if err := x.target.fsys.serverCopy(x.ctx, sp, staged); err == nil {
+			x.prog.DoneBytes += src.size(staged)
+			x.emit()
+			return nil
+		}
+		_ = x.target.removeAll(context.Background(), staged)
+	}
+	return transferBetween(x.ctx, x.tr, src.at(sp), x.target, staged)
 }
 
 // finishMove deletes a moved source once its copy is verified at dst.
@@ -589,6 +641,9 @@ func (x *remoteXfer) merge(src side, sp, dst string, policy ops.ConflictPolicy) 
 	return nil
 }
 
+// relayed counts transfers staged through this machine (tests check same-server moves skip it).
+var relayed atomic.Int64
+
 // transferBetween copies src (file or folder) to the exact path dst on target.
 // Remote-to-remote transfers are staged through a private local temp folder.
 func transferBetween(ctx context.Context, tr remote.Transfer, src, target side, dst string) error {
@@ -598,6 +653,7 @@ func transferBetween(ctx context.Context, tr remote.Transfer, src, target side, 
 	case src.remote && !target.remote:
 		return src.fsys.download(tr, src.path, dst)
 	case src.remote && target.remote:
+		relayed.Add(1)
 		tmp, err := os.MkdirTemp("", "bc-relay-")
 		if err != nil {
 			return err

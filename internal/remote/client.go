@@ -11,7 +11,9 @@ import (
 	"path"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/pkg/sftp"
@@ -505,32 +507,84 @@ func (t Transfer) check() error {
 	return nil
 }
 
-func (t Transfer) copy(dst io.Writer, src io.Reader) error {
-	buf := make([]byte, 256<<10)
-	for {
-		if err := t.check(); err != nil {
-			return err
-		}
-		n, rerr := src.Read(buf)
-		if n > 0 {
-			if _, err := dst.Write(buf[:n]); err != nil {
+// progressReader feeds a remote write: it reports bytes and waits at pause/cancel
+// checkpoints between chunks.
+type progressReader struct {
+	r io.Reader
+	t Transfer
+}
+
+func (p progressReader) Read(b []byte) (int, error) {
+	if err := p.t.check(); err != nil {
+		return 0, err
+	}
+	n, err := p.r.Read(b)
+	if n > 0 && p.t.Progress != nil {
+		p.t.Progress(int64(n))
+	}
+	return n, err
+}
+
+// progressWriter receives a remote read, with the same reporting and checkpoints.
+type progressWriter struct {
+	w io.Writer
+	t Transfer
+}
+
+func (p progressWriter) Write(b []byte) (int, error) {
+	if err := p.t.check(); err != nil {
+		return 0, err
+	}
+	n, err := p.w.Write(b)
+	if n > 0 && p.t.Progress != nil {
+		p.t.Progress(int64(n))
+	}
+	return n, err
+}
+
+// transferWorkers is how many files of one folder are transferred at the same time. Small
+// files are dominated by round trips, so overlapping them is several times faster on
+// high-latency links; large files already keep many requests in flight each.
+var transferWorkers = 4
+
+// parallel runs fn(0..n-1) on up to transferWorkers goroutines and returns the first error;
+// after an error no new items are started.
+func parallel(n int, fn func(i int) error) error {
+	if n <= 1 || transferWorkers <= 1 {
+		for i := range n {
+			if err := fn(i); err != nil {
 				return err
 			}
-			if t.Progress != nil {
-				t.Progress(int64(n))
-			}
 		}
-		if rerr == io.EOF {
-			return nil
-		}
-		if rerr != nil {
-			return rerr
-		}
+		return nil
 	}
+	var next atomic.Int64
+	var stop atomic.Bool
+	var wg sync.WaitGroup
+	errs := make(chan error, transferWorkers)
+	for range min(transferWorkers, n) {
+		wg.Go(func() {
+			for !stop.Load() {
+				i := int(next.Add(1) - 1)
+				if i >= n {
+					return
+				}
+				if err := fn(i); err != nil {
+					stop.Store(true)
+					errs <- err
+					return
+				}
+			}
+		})
+	}
+	wg.Wait()
+	close(errs)
+	return <-errs
 }
 
 // Upload copies a local file or folder tree to remote path dst (which must not exist).
 // A transfer stuck in a stalled write after t.Ctx ends closes the connection.
+// t.Progress may be called from several goroutines at once.
 func (c *Client) Upload(t Transfer, src, dst string) error {
 	defer c.guard(t.Ctx)()
 	return c.upload(t, src, dst)
@@ -542,21 +596,41 @@ func (c *Client) upload(t Transfer, src, dst string) error {
 	if err != nil {
 		return err
 	}
-	if info.IsDir() {
-		if err := c.sftp.MkdirAll(dst); err != nil {
+	if !info.IsDir() {
+		return c.uploadFile(t, src, dst, info)
+	}
+	if err := c.sftp.MkdirAll(dst); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(src)
+	if err != nil {
+		return err
+	}
+	var files, dirs []os.DirEntry
+	for _, e := range entries {
+		if fi, err := os.Stat(filepath.Join(src, e.Name())); err == nil && fi.IsDir() {
+			dirs = append(dirs, e)
+		} else {
+			files = append(files, e)
+		}
+	}
+	if err := parallel(len(files), func(i int) error {
+		return c.upload(t, filepath.Join(src, files[i].Name()), path.Join(dst, files[i].Name()))
+	}); err != nil {
+		return err
+	}
+	for _, d := range dirs {
+		if err := c.upload(t, filepath.Join(src, d.Name()), path.Join(dst, d.Name())); err != nil {
 			return err
 		}
-		entries, err := os.ReadDir(src)
-		if err != nil {
-			return err
-		}
-		for _, e := range entries {
-			if err := c.upload(t, filepath.Join(src, e.Name()), path.Join(dst, e.Name())); err != nil {
-				return err
-			}
-		}
-		_ = c.sftp.Chmod(dst, info.Mode().Perm())
-		return nil
+	}
+	_ = c.sftp.Chmod(dst, info.Mode().Perm())
+	return nil
+}
+
+func (c *Client) uploadFile(t Transfer, src, dst string, info os.FileInfo) error {
+	if err := t.check(); err != nil {
+		return err
 	}
 	in, err := os.Open(src)
 	if err != nil {
@@ -567,7 +641,8 @@ func (c *Client) upload(t Transfer, src, dst string) error {
 	if err != nil {
 		return err
 	}
-	if err := t.copy(out, in); err != nil {
+	// ReadFrom keeps many write requests in flight instead of one buffer per round trip.
+	if _, err := out.ReadFrom(progressReader{in, t}); err != nil {
 		out.Close()
 		_ = c.sftp.Remove(dst)
 		return err
@@ -583,6 +658,7 @@ func (c *Client) upload(t Transfer, src, dst string) error {
 
 // Download copies a remote file or folder tree to local path dst (which must not exist).
 // A transfer stuck in a stalled read after t.Ctx ends closes the connection.
+// t.Progress may be called from several goroutines at once.
 func (c *Client) Download(t Transfer, src, dst string) error {
 	defer c.guard(t.Ctx)()
 	return c.download(t, src, dst)
@@ -594,20 +670,40 @@ func (c *Client) download(t Transfer, src, dst string) error {
 	if err != nil {
 		return err
 	}
-	if info.IsDir() {
-		if err := os.MkdirAll(dst, 0o755); err != nil {
+	if !info.IsDir() {
+		return c.downloadFile(t, src, dst, info)
+	}
+	if err := os.MkdirAll(dst, 0o755); err != nil {
+		return err
+	}
+	infos, err := c.sftp.ReadDir(src)
+	if err != nil {
+		return err
+	}
+	var files, dirs []os.FileInfo
+	for _, fi := range infos {
+		if fi.IsDir() || (fi.Mode()&os.ModeSymlink != 0 && c.IsDir(path.Join(src, fi.Name()))) {
+			dirs = append(dirs, fi)
+		} else {
+			files = append(files, fi)
+		}
+	}
+	if err := parallel(len(files), func(i int) error {
+		return c.download(t, path.Join(src, files[i].Name()), filepath.Join(dst, files[i].Name()))
+	}); err != nil {
+		return err
+	}
+	for _, d := range dirs {
+		if err := c.download(t, path.Join(src, d.Name()), filepath.Join(dst, d.Name())); err != nil {
 			return err
 		}
-		infos, err := c.sftp.ReadDir(src)
-		if err != nil {
-			return err
-		}
-		for _, fi := range infos {
-			if err := c.download(t, path.Join(src, fi.Name()), filepath.Join(dst, fi.Name())); err != nil {
-				return err
-			}
-		}
-		return nil
+	}
+	return nil
+}
+
+func (c *Client) downloadFile(t Transfer, src, dst string, info os.FileInfo) error {
+	if err := t.check(); err != nil {
+		return err
 	}
 	in, err := c.sftp.Open(src)
 	if err != nil {
@@ -621,7 +717,8 @@ func (c *Client) download(t Transfer, src, dst string) error {
 	if err != nil {
 		return err
 	}
-	if err := t.copy(out, in); err != nil {
+	// WriteTo keeps many read requests in flight instead of one buffer per round trip.
+	if _, err := in.WriteTo(progressWriter{out, t}); err != nil {
 		out.Close()
 		_ = os.Remove(dst)
 		return err
@@ -632,6 +729,26 @@ func (c *Client) download(t Transfer, src, dst string) error {
 	}
 	_ = os.Chtimes(dst, info.ModTime(), info.ModTime())
 	return nil
+}
+
+// CopyOnServer copies src to dst (a file or a folder tree) on the server itself with
+// "cp -pR", so nothing crosses the network. dst must not exist. It fails on servers
+// without a POSIX shell; callers fall back to a relayed copy.
+func (c *Client) CopyOnServer(ctx context.Context, src, dst string) error {
+	src, dst = c.Resolve(src), c.Resolve(dst)
+	if _, err := c.Run(ctx, "cp -pR -- "+ShellQuote(src)+" "+ShellQuote(dst)); err != nil {
+		return err
+	}
+	// Verify: a server whose exec does something else must not look like a success.
+	if k, err := c.Kind(ctx, dst); err != nil || k == KindNone {
+		return fmt.Errorf("server-side copy did not create %s", dst)
+	}
+	return nil
+}
+
+// ShellQuote quotes s for a POSIX shell.
+func ShellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // Run executes a command and returns its standard output.

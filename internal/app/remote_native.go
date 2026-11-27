@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path"
 	"path/filepath"
@@ -30,6 +31,8 @@ type remoteFS interface {
 	upload(t remote.Transfer, local, rp string) error
 	download(t remote.Transfer, rp, local string) error
 	replace(ctx context.Context, staged, dst string) error
+	// serverCopy copies src to dst on the server itself (dst must not exist).
+	serverCopy(ctx context.Context, src, dst string) error
 	treeSize(rp string) int64
 	resolve(rp string) string
 }
@@ -105,8 +108,11 @@ func (n nativeFS) create(ctx context.Context, rp string, d bool) error { return 
 func (n nativeFS) upload(t remote.Transfer, l, rp string) error        { return n.c.Upload(t, l, rp) }
 func (n nativeFS) download(t remote.Transfer, rp, l string) error      { return n.c.Download(t, rp, l) }
 func (n nativeFS) replace(ctx context.Context, s, d string) error      { return n.c.Replace(ctx, s, d) }
-func (n nativeFS) treeSize(rp string) int64                            { return n.c.TreeSize(context.Background(), rp) }
-func (n nativeFS) resolve(rp string) string                            { return n.c.Resolve(rp) }
+func (n nativeFS) serverCopy(ctx context.Context, src, dst string) error {
+	return n.c.CopyOnServer(ctx, src, dst)
+}
+func (n nativeFS) treeSize(rp string) int64 { return n.c.TreeSize(context.Background(), rp) }
+func (n nativeFS) resolve(rp string) string { return n.c.Resolve(rp) }
 
 type cliFS struct{ prof remote.Profile }
 
@@ -176,6 +182,16 @@ func (c cliFS) replace(ctx context.Context, staged, dst string) error {
 	b := remoteShellPath(path.Join(path.Dir(dst), "."+path.Base(dst)+".bc-old-"+strconv.FormatInt(time.Now().UnixNano(), 36)))
 	_, err := runSSH(ctx, c.prof, "mv -- "+q+" "+b+" || exit 1; if mv -- "+s+" "+q+"; then rm -rf -- "+b+"; else mv -- "+b+" "+q+"; exit 1; fi")
 	return err
+}
+func (c cliFS) serverCopy(ctx context.Context, src, dst string) error {
+	_, err := runSSH(ctx, c.prof, "cp -pR -- "+remoteShellPath(src)+" "+remoteShellPath(dst))
+	if err != nil {
+		return err
+	}
+	if k, err := c.kind(ctx, dst); err != nil || k == remote.KindNone {
+		return fmt.Errorf("server-side copy did not create %s", dst)
+	}
+	return nil
 }
 func (c cliFS) treeSize(string) int64    { return 0 }
 func (c cliFS) resolve(rp string) string { return rp }

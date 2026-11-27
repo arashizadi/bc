@@ -193,3 +193,48 @@ func TestRemote_CreateRunsInBackground(t *testing.T) {
 		t.Fatalf("status = %q", m.status)
 	}
 }
+
+func TestRemote_SameServerMoveIsARename(t *testing.T) {
+	m, prof, c := remoteFixture(t)
+	putRemote(t, c, "/a/big.bin", strings.Repeat("x", 300<<10))
+	putRemote(t, c, "/a/dir/inner.txt", "i")
+	if err := c.Create(context.Background(), "/b", true); err != nil {
+		t.Fatal(err)
+	}
+	key := connectionKey(prof)
+	before := relayed.Load()
+	task := ops.Task{Type: ops.TaskMove, Sources: []string{buildSSHPanePath(key, "/a/big.bin"), buildSSHPanePath(key, "/a/dir")}, Target: buildSSHPanePath(key, "/b"), ConflictPolicy: ops.ConflictSkip}
+	if err := m.executeSCPTask(task, ops.Control{}); err != nil {
+		t.Fatal(err)
+	}
+	if relayed.Load() != before {
+		t.Fatal("a move within one server must not relay data through this machine")
+	}
+	if got := remoteTree(t, c, "/b"); len(got) != 2 || !strings.HasPrefix(got[0], "big.bin=") || got[1] != "dir/inner.txt=i" {
+		t.Fatalf("destination = %q", got)
+	}
+	if got := remoteTree(t, c, "/a"); len(got) != 0 {
+		t.Fatalf("source should be empty: %q", got)
+	}
+}
+
+func TestRemote_SameServerCopyFallsBackToRelay(t *testing.T) {
+	// The test server's exec does not run cp, so the verified server-side copy fails and the
+	// relayed copy must still produce the right result.
+	m, prof, c := remoteFixture(t)
+	putRemote(t, c, "/a/f.txt", "data")
+	if err := c.Create(context.Background(), "/b", true); err != nil {
+		t.Fatal(err)
+	}
+	key := connectionKey(prof)
+	task := ops.Task{Type: ops.TaskCopy, Sources: []string{buildSSHPanePath(key, "/a/f.txt")}, Target: buildSSHPanePath(key, "/b")}
+	if err := m.executeSCPTask(task, ops.Control{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := remoteTree(t, c, "/b"); len(got) != 1 || got[0] != "f.txt=data" {
+		t.Fatalf("destination = %q", got)
+	}
+	if got := remoteTree(t, c, "/a"); len(got) != 1 {
+		t.Fatalf("copy must keep the source: %q", got)
+	}
+}

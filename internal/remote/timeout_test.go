@@ -3,6 +3,10 @@ package remote
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -100,5 +104,86 @@ func TestClose_IsSafeConcurrently(t *testing.T) {
 	}
 	for range 8 {
 		<-done
+	}
+}
+
+func TestTransfers_ParallelTreeRoundTrip(t *testing.T) {
+	c := dialTest(t, sshtest.Options{})
+	src := t.TempDir()
+	var want int64
+	for i := range 25 {
+		dir := src
+		if i%5 == 0 {
+			dir = filepath.Join(src, "sub", strconv.Itoa(i))
+		}
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		data := strings.Repeat(strconv.Itoa(i), 1000+i*997)
+		want += int64(len(data))
+		if err := os.WriteFile(filepath.Join(dir, "f"+strconv.Itoa(i)+".txt"), []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var up atomic.Int64
+	if err := c.Upload(Transfer{Ctx: context.Background(), Progress: func(n int64) { up.Add(n) }}, src, "/tree"); err != nil {
+		t.Fatal(err)
+	}
+	if up.Load() != want || c.TreeSize(context.Background(), "/tree") != want {
+		t.Fatalf("uploaded %d / remote %d, want %d", up.Load(), c.TreeSize(context.Background(), "/tree"), want)
+	}
+	back := filepath.Join(t.TempDir(), "back")
+	var down atomic.Int64
+	if err := c.Download(Transfer{Ctx: context.Background(), Progress: func(n int64) { down.Add(n) }}, "/tree", back); err != nil {
+		t.Fatal(err)
+	}
+	if down.Load() != want {
+		t.Fatalf("downloaded %d, want %d", down.Load(), want)
+	}
+	err := filepath.WalkDir(src, func(p string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		rel, _ := filepath.Rel(src, p)
+		a, _ := os.ReadFile(p)
+		b, err := os.ReadFile(filepath.Join(back, rel))
+		if err != nil || string(a) != string(b) {
+			t.Errorf("%s differs after the round trip (%v)", rel, err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestParallel_StopsAfterFirstError(t *testing.T) {
+	var ran atomic.Int64
+	err := parallel(100, func(i int) error {
+		ran.Add(1)
+		if i == 3 {
+			return errors.New("boom")
+		}
+		time.Sleep(time.Millisecond)
+		return nil
+	})
+	if err == nil || ran.Load() >= 100 {
+		t.Fatalf("err=%v ran=%d", err, ran.Load())
+	}
+}
+
+func TestCopyOnServer_RejectsAServerThatDidNotCopy(t *testing.T) {
+	c := dialTest(t, sshtest.Options{}) // its exec prints metrics instead of running cp
+	if err := c.Create(context.Background(), "/x.txt", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.CopyOnServer(context.Background(), "/x.txt", "/y.txt"); err == nil {
+		t.Fatal("an unverified server-side copy must fail")
+	}
+}
+
+func TestShellQuote(t *testing.T) {
+	if got := ShellQuote("it's"); got != `'it'\''s'` {
+		t.Fatalf("ShellQuote = %s", got)
 	}
 }
