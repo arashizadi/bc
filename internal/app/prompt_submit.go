@@ -36,6 +36,11 @@ func (m *model) submitPrompt() {
 		m.prompts.Close()
 		m.submitProtected(input)
 		return
+	case prompt.KindBulkRename:
+		pattern := m.prompts.Input
+		m.prompts.Close()
+		m.submitBulkRename(pattern)
+		return
 	case prompt.KindSearch:
 		m.status = uiText("st_search_closed", nil, "Search closed")
 	case prompt.KindCreate:

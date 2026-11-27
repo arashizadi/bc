@@ -95,6 +95,8 @@ const (
 	ActionTrashBrowser
 	ActionExtract
 	ActionCompress
+	ActionBulkRename
+	ActionBulkRenameEditor
 )
 
 func mapKey(msg tea.KeyPressMsg) KeyAction {
@@ -260,6 +262,10 @@ func mapKey(msg tea.KeyPressMsg) KeyAction {
 		return ActionExtract
 	case "alt+z":
 		return ActionCompress
+	case "alt+n":
+		return ActionBulkRename
+	case "alt+shift+n", "alt+N":
+		return ActionBulkRenameEditor
 	}
 	if a, ok := fkeyLayerAction(s); ok {
 		return a
@@ -358,6 +364,8 @@ var actionSpecs = []actionSpec{
 	{ActionTrashBrowser, "trash_browser", "Recycle Bin / Trash (restore)", "alt+r"},
 	{ActionExtract, "extract", "Extract Archive Here", "alt+e"},
 	{ActionCompress, "compress", "Zip Selection", "alt+z"},
+	{ActionBulkRename, "bulk_rename", "Bulk Rename (pattern)", "alt+n"},
+	{ActionBulkRenameEditor, "bulk_rename_editor", "Bulk Rename in $EDITOR", "alt+shift+n"},
 	{ActionToggleHidden, "toggle_hidden", "Toggle Hidden Files", "."},
 	{ActionCreatePrompt, "create", "Create File/Folder", "insert"},
 	{ActionDeletePrompt, "delete", "Delete", "delete"},

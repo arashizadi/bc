@@ -41,6 +41,7 @@ const (
 	KindProtected          Kind = "protected"
 	KindPick               Kind = "pick"
 	KindUndoCopy           Kind = "undo_copy"
+	KindBulkRename         Kind = "bulk_rename"
 )
 
 type Manager struct {

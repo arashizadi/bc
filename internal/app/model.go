@@ -162,6 +162,8 @@ type model struct {
 	undo               []undoRec                 // reversible changes of this session (Ctrl+Z)
 	pendingUndo        *undoRec                  // a copy undo waiting for confirmation
 	trashItems         []trash.Item              // the trash browser's items
+	bulkItems          []string                  // items of the open bulk rename
+	bulkLast           string                    // the pattern the preview was built for
 	cmdSeq             int
 	paletteRuns        []int  // run IDs at the top of the Ctrl+R palette
 	themeOverride      string // preset chosen in Preferences; "" follows config

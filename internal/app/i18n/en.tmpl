@@ -213,6 +213,8 @@ Primary function keys:
 - F6: open connections manager.
 - F7/F8/F9: move/copy/paste queue execution flow.
 - F10: quit prompt (safe exit path).
+- Alt+N renames the selection with a pattern ({name}, {n:3}, s/regex/repl/) and a live preview;
+  Alt+Shift+N edits the names in $EDITOR.
 - Enter opens .zip/.tar/.tar.gz/.tar.bz2 archives like folders (copy items out with F8);
   Alt+E extracts the archive under the cursor into a new folder, Alt+Z zips the selection.
 - Ctrl+Z undoes the last rename, create, move or copy into a free place, move to the trash,
@@ -1016,3 +1018,15 @@ namespaces → deployments → pods; Enter on a pod shows kubectl describe.{{end
 {{define "m_status_compress_local"}}Zip works on local folders{{end}}
 {{define "info_archive_hint"}}Inside an archive — Enter previews, F8 copies it out{{end}}
 {{define "m_status_nothing_selected"}}Nothing selected{{end}}
+{{define "m_err_bulk_local"}}Bulk rename works in local folders{{end}}
+{{define "m_err_bulk_nothing"}}Select the items to rename{{end}}
+{{define "m_title_bulk_rename"}}Bulk rename {{.Count}} item(s) — Enter renames, Esc cancels{{end}}
+{{define "bulk_help"}}{name} {ext} {n} {n:3} {date} {parent}  ·  or s/regex/replacement/ (flag i)  ·  Alt+Shift+N: edit names in $EDITOR{{end}}
+{{define "m_err_bulk_sed"}}use s/regex/replacement/ (flags: i){{end}}
+{{define "m_err_bulk_dup"}}same new name as {{.Name}}{{end}}
+{{define "m_err_bulk_taken"}}an item with that name already exists{{end}}
+{{define "m_err_bulk_unchanged"}}No names change{{end}}
+{{define "m_status_bulk_failed"}}Bulk rename: {{.Error}}{{end}}
+{{define "m_status_bulk_done"}}Renamed {{.Count}} item(s) (Ctrl+Z undoes){{end}}
+{{define "m_err_bulk_editor"}}Set $EDITOR to rename in an editor{{end}}
+{{define "m_err_bulk_lines"}}The file must keep one line per item ({{.Want}} expected, {{.Got}} found); nothing was renamed{{end}}

@@ -823,6 +823,11 @@ func (m *model) handleAction(msg tea.KeyPressMsg, action KeyAction) (tea.Cmd, bo
 	case ActionCompress:
 		m.compressSelection()
 		return nil, true
+	case ActionBulkRename:
+		m.openBulkRename()
+		return nil, true
+	case ActionBulkRenameEditor:
+		return m.bulkRenameInEditor(), true
 	case ActionPrintItem:
 		m.openExportMenu(false)
 	case ActionPrintGlobal:
