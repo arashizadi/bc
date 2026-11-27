@@ -4,7 +4,48 @@ All notable changes to bc. Dates are UTC.
 
 ## Unreleased
 
-Fixes from the [2026-11 audit](docs/AUDIT-2026-11.md).
+Fixes and features from the [2026-11 audit](docs/AUDIT-2026-11.md).
+
+### New features
+
+- **Clipboard**: copy paths (Alt+C) and names (Alt+Shift+C) to the system clipboard;
+  over SSH through the terminal (OSC 52).
+- **Bookmarks and jumps**: Alt+B bookmarks a folder, Alt+J jumps to bookmarks and
+  frequently used folders (frecency).
+- **Shell integration**: `bc shell-init` wrappers change the shell's folder on exit;
+  the folder is reported to the terminal (OSC 7) so new tabs open there.
+- **Command palette** (Ctrl+E or Alt+X): fuzzy search over every action and user command.
+- **Folder sizes** on demand (Alt+S), **SHA-256 checksums** (Alt+H, checked against
+  `.sha256`/`SHA256SUMS`), and optional **verify after copy** (`verify_copies`).
+- **Notifications** when a long job finishes in the background (terminal or desktop).
+- **Open in VS Code** (Alt+V, Remote-SSH for SSH folders) and **a terminal here** (Alt+T).
+- **Undo** (Ctrl+Z) for moves, renames, creates and trash; a **trash browser** with
+  restore (Alt+R).
+- **Archives as folders** (zip, jar, tar, tar.gz, tar.bz2), extract (Alt+E) and zip
+  (Alt+Z), refusing entries that would escape the destination.
+- **Bulk rename** with a live preview (Alt+N) or in `$EDITOR` (Alt+Shift+N).
+- **Compare folders** (Alt+=) and **sync** missing and newer items (Alt+Shift+=).
+- **Git awareness**: status marks in panes, the branch in the header; content search
+  uses ripgrep when installed.
+- **Rich previews**: syntax highlighting (chroma), rendered Markdown (glamour, Tab shows
+  the source), and pictures drawn in true color without external tools; previews read
+  only the first 256 KB of a file.
+- **Job center** (Alt+O): two operations at once by default (`parallel_jobs`), with
+  speed, time left, per-job pause and cancel; operations on overlapping paths keep their
+  order, and a failure holds the queue.
+- **Keymap presets**: `keymap: mc`, `tc` or `vim` (also in Preferences), with new view,
+  edit and new-folder actions.
+- **Plugins**: folders with a `plugin.yaml` add commands, previewers and hooks
+  ([docs/PLUGINS.md](docs/PLUGINS.md)).
+- **Containers, pods and cloud storage**: Docker and Podman containers, files inside
+  Kubernetes pods (Enter on a pod) and any rclone remote (S3, GCS, Azure Blob, Drive,
+  SMB, WebDAV, ...) browse, preview and copy like an SSH host.
+- **AI chat context and plans**: Alt+A attaches files or folder listings explicitly;
+  asked to change files, the AI proposes a plan that bc checks and shows as a dry run,
+  and nothing runs until it is applied.
+- **Named workspaces** (Alt+W, `bc --workspace NAME`): tabs, panes and layout saved and
+  reopened by name.
+- **Drag and drop** between panes with the mouse (a menu asks Copy or Move).
 
 ### Data safety
 
@@ -66,4 +107,9 @@ Fixes from the [2026-11 audit](docs/AUDIT-2026-11.md).
 
 - Dependencies: Bubble Tea 2.2.0, Lip Gloss 2.1.1, ultraviolet 2026-11-25, x/ansi 0.12.0,
   x/vt 0.1.0 (the Anthropic SDK stays at 1.78.0: 1.84 adds 2.3 MB of OpenTelemetry).
+  New: chroma 2.27, glamour 2 (goldmark 1.8.7), x/image 0.48.
 - staticcheck is clean on Linux, macOS and Windows and runs in CI.
+- Build tags `noai` (no AI chat) and `norich` (no highlighting or rendered Markdown);
+  the lean build uses both: about 14 MB instead of 37 MB on windows/amd64.
+- Fuzz tests for the hand-written parsers; release archives carry SBOMs and a keyless
+  signature; GitHub Actions are pinned by SHA.
