@@ -160,7 +160,13 @@ func fakeContainer(t *testing.T) (string, shellRunner) {
 			s, _ := localDirSize(local(args[0]), time.Now().Add(time.Minute))
 			fmt.Fprint(stdout, s.Bytes/1024)
 		case "tarout":
-			return writeTar(stdout, local(args[0]), remote.Transfer{})
+			if err := writeTar(stdout, local(args[0]), remote.Transfer{}); err != nil {
+				return err
+			}
+			// Real tar pads the archive to a whole record after its end marker; the
+			// reader must take that too, or the command fails writing into a closed pipe.
+			_, err := stdout.Write(make([]byte, 10240))
+			return err
 		case "tarin":
 			if err := os.MkdirAll(local(args[0]), 0o755); err != nil {
 				return err
@@ -541,4 +547,18 @@ func copyTree(src, dst string) error {
 		return os.WriteFile(dst, b, 0o644)
 	}
 	return os.CopyFS(dst, os.DirFS(src))
+}
+
+func TestToolErrorLine_PicksTheCause(t *testing.T) {
+	for in, want := range map[string]string{
+		"sh: 1: cd: can't cd to /nope\ncommand terminated with exit code 1\n":                                                                          "sh: 1: cd: can't cd to /nope",
+		"tar: ./private: Cannot open: Permission denied\ntar: Exiting with failure status due to previous errors\ncommand terminated with exit code 2": "tar: ./private: Cannot open: Permission denied",
+		"Defaulted container \"app\" out of: app, sidecar\nerror: unable to upgrade connection: container not found (\"app\")":                         "error: unable to upgrade connection: container not found (\"app\")",
+		"command terminated with exit code 137\n": "command terminated with exit code 137",
+		"": "",
+	} {
+		if got := toolErrorLine(in); got != want {
+			t.Errorf("toolErrorLine(%q) = %q, want %q", in, got, want)
+		}
+	}
 }

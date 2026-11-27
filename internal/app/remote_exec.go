@@ -150,8 +150,8 @@ func openToolFS(c remote.Profile) (remoteFS, error) {
 	return nil, fmt.Errorf("unknown connection type %q", c.Type)
 }
 
-// runTool runs a CLI with optional stdin/stdout; a failure carries the tool's last error
-// line.
+// runTool runs a CLI with optional stdin/stdout; a failure carries the line that explains
+// it (see toolErrorLine).
 func runTool(ctx context.Context, stdin io.Reader, stdout io.Writer, name string, args ...string) error {
 	bin, err := lookTool(name)
 	if err != nil {
@@ -167,12 +167,40 @@ func runTool(ctx context.Context, stdin io.Reader, stdout io.Writer, name string
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if msg := strings.TrimSpace(stderr.String()); msg != "" {
-			return &toolError{code: exitCodeOf(err), msg: safeLine(lastLine(msg))}
+		if msg := toolErrorLine(stderr.String()); msg != "" {
+			return &toolError{code: exitCodeOf(err), msg: safeLine(msg)}
 		}
 		return &toolError{code: exitCodeOf(err), msg: err.Error()}
 	}
 	return nil
+}
+
+// toolErrorLine picks the line of a failed command's error output that explains it: the
+// first one that is not a routine notice. kubectl ends with "command terminated with exit
+// code N" and tar with "Exiting with failure status due to previous errors"; the cause
+// ("can't cd to ...", "Cannot open: Permission denied") comes before them.
+func toolErrorLine(s string) string {
+	var lines []string
+	for l := range strings.Lines(s) {
+		if l = strings.TrimSpace(l); l != "" {
+			lines = append(lines, l)
+		}
+	}
+	for _, l := range lines {
+		switch {
+		case strings.HasPrefix(l, "command terminated with exit code"),
+			strings.HasPrefix(l, "Defaulted container"),
+			strings.HasPrefix(l, "Unable to use a TTY"),
+			strings.Contains(l, "Exiting with failure status due to previous errors"),
+			strings.Contains(l, "Removing leading"):
+			continue
+		}
+		return l
+	}
+	if len(lines) > 0 {
+		return lines[len(lines)-1]
+	}
+	return ""
 }
 
 // toolError is a failed CLI call: its exit code and last error line.
@@ -480,13 +508,18 @@ func (s *shellFS) download(t remote.Transfer, rp, local string) error {
 	done := make(chan error, 1)
 	go func() {
 		err := readTar(pr, local, t)
+		if err == nil {
+			// tar pads the archive past its end marker (to a whole record); read the rest
+			// so the command can finish writing instead of failing on a closed pipe.
+			_, err = io.Copy(io.Discard, pr)
+		}
 		pr.CloseWithError(err)
 		done <- err
 	}()
 	err = s.run(ctx, nil, pw, opTarOut, s.abs(ctx, rp))
 	pw.CloseWithError(err)
-	if terr := <-done; err == nil {
-		err = terr
+	if terr := <-done; terr != nil {
+		err = terr // the reader's own error (e.g. an unsafe name) says more than the pipe's
 	}
 	if err != nil {
 		_ = os.RemoveAll(local)
