@@ -1,0 +1,91 @@
+# Bold Commander (bc)
+
+A keyboard-first, multi-pane terminal file manager in the tradition of Norton and Midnight
+Commander, written in Go with [Bubble Tea](https://github.com/charmbracelet/bubbletea).
+It runs on Windows, Linux and macOS, and browses local drives, SSH/SFTP hosts and
+Kubernetes clusters with the same keys.
+
+## Highlights
+
+- **Panes your way**: two classic panes, a scrolling accordion, Windows-style snap/grid
+  layouts with saved templates, and an info pane that previews whatever the cursor is on.
+- **Safe file operations**: copies and moves run in the background with progress, pause
+  and cancel; existing folders are merged (never replaced); overwrites are staged and
+  swapped in only when complete; a crash leaves nothing hidden behind. Deletes go to the
+  Recycle Bin/Trash, and bc says up front when something cannot be recovered. System
+  folders and your home folder need their name typed before they can be deleted.
+- **Fast**: frames render in well under a millisecond, slow drives and hosts never freeze
+  the UI, and Windows copies use the system copy engine (keeping the Mark-of-the-Web and
+  other metadata).
+- **Remote**: SSH/SFTP with known-hosts verification, agent/key/password auth, pipelined
+  transfers, and server-side copy/move between folders on the same host.
+- **Kubernetes**: opens k9s when installed (and returns to where you were), otherwise a
+  lean built-in explorer for namespaces, deployments and pods.
+- **Search & replace** across files, with regex, match case, a preview of every change,
+  and backups for undo.
+- **Your config stays yours**: `config.yaml` is never rewritten; bc edits only the setting
+  it saves, keeping your comments.
+
+## Install
+
+Build from source with Go 1.27 or newer:
+
+```sh
+go install github.com/arash/bc/cmd/bc@latest
+```
+
+or clone and run `make build` (the binary lands in `./bin`). Release archives for Linux,
+macOS and Windows (amd64/arm64) are produced by GoReleaser; see `.goreleaser.yaml`.
+
+Run `bc doctor` to see which optional tools were found (ssh, ffmpeg, chafa, pdftotext,
+kubectl, k9s, nvidia-smi) and whether your terminal passes bc's keys through.
+
+### Windows Terminal
+
+Windows Terminal uses **F11** for fullscreen, so bc's Pane Manager key never arrives.
+Run `bc setup windows-terminal` once to unbind it (a backup of your settings is kept, and
+Alt+Enter still toggles fullscreen), or use **Ctrl+G**.
+
+## Using bc
+
+`bc [left] [right]` opens the two folders (or the last session). The footer shows the
+F-keys; holding Shift or Ctrl switches it to the next layer of commands.
+
+| Key | Action |
+|---|---|
+| Tab / Shift+Tab | Next / previous pane |
+| Enter, Backspace | Open, go up |
+| Space, Shift+Space | Select (this pane / everywhere) |
+| F2 / F3 | Rename / search & replace |
+| F5 | Refresh |
+| F7 / F8 then F9 | Queue a move / copy, then run the queue |
+| Del | Delete (to the trash, or permanently) |
+| F11 or Ctrl+G | Pane Manager (layouts, grids, info pane) |
+| Ctrl+R | User commands and their output |
+| Ctrl+Y | Operation history (retry failed or interrupted jobs) |
+| Ctrl+O | Embedded terminal |
+| Ctrl+K | AI chat (optional, shows exactly what it sends) |
+| F1 | Help for everything else |
+
+## Configuration
+
+`bc config init` writes an annotated example to the config folder (`bc config path`
+prints where). Everything is optional: themes, openers per file type, user commands
+(`commands:` with `timeout`, `confirm`, `terminal`), key bindings, SSH connections,
+`protected_paths`, and AI settings. Environment variables `BC_*` override settings for one
+run and are never written back.
+
+## Development
+
+```sh
+make test          # unit and integration tests
+make vet
+BC_E2E=1 go test ./internal/app -run E2E -v   # drives the real binary in a ConPTY/PTY
+```
+
+CI runs gofmt, vet, tests (with the race detector on Linux and macOS), staticcheck for
+all three systems, cross-compiles every release target, and runs govulncheck.
+
+Design notes live in [RFC.md](RFC.md); terminal compatibility in
+[docs/TERMINALS.md](docs/TERMINALS.md); the November 2026 audit and what changed because
+of it in [docs/AUDIT-2026-11.md](docs/AUDIT-2026-11.md) and [CHANGELOG.md](CHANGELOG.md).

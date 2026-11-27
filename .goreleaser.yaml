@@ -29,6 +29,8 @@ archives:
         formats: [zip]
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     files:
+      - README.md
+      - CHANGELOG.md
       - RFC.md
 
 checksum:
