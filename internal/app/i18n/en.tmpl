@@ -213,6 +213,8 @@ Primary function keys:
 - F6: open connections manager.
 - F7/F8/F9: move/copy/paste queue execution flow.
 - F10: quit prompt (safe exit path).
+- Alt+B bookmarks the current folder; Alt+J jumps to a bookmark or a frequently used
+  folder (type to filter; zoxide's folders are included when it is installed).
 - Alt+C copies the selected paths to the clipboard (Alt+Shift+C: just the names); over SSH
   they go through the terminal, so they land on your own computer.
 - F11 or Ctrl+G: pane manager (Shift+F11: tab manager). Windows Terminal takes F11 for
@@ -956,3 +958,12 @@ namespaces → deployments → pods; Enter on a pod shows kubectl describe.{{end
 {{define "m_status_nothing_to_copy"}}Nothing to copy{{end}}
 {{define "m_status_copied_paths"}}Copied {{if eq .Count 1}}{{.Text}}{{else}}{{.Count}} {{if .Names}}names{{else}}paths{{end}}{{end}} to the clipboard{{end}}
 {{define "m_status_copied_via_terminal"}} (through the terminal){{end}}
+{{define "pick_hint"}}type to filter{{end}}
+{{define "pick_filter"}}filter: {{.Filter}}{{end}}
+{{define "pick_none"}}(no matches){{end}}
+{{define "hint_pick"}}Type: filter  ↑↓ choose  Enter: open  Backspace: delete a letter  Esc: close{{end}}
+{{define "m_title_jump"}}Jump to folder{{end}}
+{{define "m_status_jump_empty"}}No bookmarks or visited folders yet (Alt+B bookmarks this folder){{end}}
+{{define "m_status_bookmark_here"}}This place cannot be bookmarked{{end}}
+{{define "m_status_bookmark_added"}}Bookmarked {{.Path}} (Alt+J jumps to bookmarks){{end}}
+{{define "m_status_bookmark_removed"}}Removed the bookmark for {{.Path}}{{end}}

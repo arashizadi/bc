@@ -392,6 +392,7 @@ func (m *model) navigateTo(p *pane, path string, addHistory bool) {
 	}
 	p.Path = next
 	p.Cursor = 0
+	m.recordVisit(next)
 	// The old folder's entries must not show under the new path while a slow (remote or
 	// background local) listing is still loading.
 	p.Entries = nil
@@ -635,6 +636,9 @@ func (m *model) myComputerEntries() []fs.Entry {
 			name += "  " + uiText("drive_kind_cdrom", nil, "optical")
 		}
 		out = append(out, fs.Entry{Name: name, Path: d.Root, IsDir: true})
+	}
+	for _, b := range m.bookmarks {
+		out = append(out, fs.Entry{Name: "★ " + displayPath(b), Path: b, IsDir: true})
 	}
 	for _, c := range m.cfg.Connections {
 		name := c.Name

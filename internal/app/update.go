@@ -416,6 +416,8 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.handleConnectionsTypeAhead(keyRunes(msg))
 				} else if m.prompts.ConfirmMode && m.prompts.Kind == prompt.KindCmdHistory {
 					m.handleCommandHistoryTypeAhead(keyRunes(msg))
+				} else if m.prompts.ConfirmMode && m.prompts.Kind == prompt.KindPick {
+					m.pickType(keyRunes(msg))
 				} else {
 					m.promptInsertRunes(keyRunes(msg))
 				}
@@ -441,6 +443,8 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					}
 				} else if m.prompts.ConfirmMode && m.prompts.Kind == prompt.KindCmdHistory && msg.String() == "backspace" {
 					m.handleCommandHistoryBackspace()
+				} else if m.prompts.ConfirmMode && m.prompts.Kind == prompt.KindPick && msg.String() == "backspace" {
+					m.pickBackspace()
 				} else if msg.String() == "backspace" && len(m.prompts.Input) > 0 {
 					m.promptBackspace()
 				}

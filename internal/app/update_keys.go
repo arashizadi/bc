@@ -793,6 +793,12 @@ func (m *model) handleAction(msg tea.KeyPressMsg, action KeyAction) (tea.Cmd, bo
 		return m.copyPaths(false), true
 	case ActionCopyName:
 		return m.copyPaths(true), true
+	case ActionToggleBookmark:
+		m.toggleBookmark()
+		return nil, true
+	case ActionJump:
+		m.openJumpList()
+		return nil, true
 	case ActionPrintItem:
 		m.openExportMenu(false)
 	case ActionPrintGlobal:

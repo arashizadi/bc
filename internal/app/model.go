@@ -152,7 +152,10 @@ type model struct {
 	historyEntries     []journal.Entry
 	watchedPaths       string
 	pendingUserCommand int
-	cmdRuns            []*userCmdRun // recent background user commands
+	cmdRuns            []*userCmdRun             // recent background user commands
+	bookmarks          []string                  // pinned folders (Alt+B)
+	visits             map[string]userdata.Visit // folder visits for the jump list (Alt+J)
+	pick               *pickList                 // the open type-to-filter list
 	cmdSeq             int
 	paletteRuns        []int  // run IDs at the top of the Ctrl+R palette
 	themeOverride      string // preset chosen in Preferences; "" follows config

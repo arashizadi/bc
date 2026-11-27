@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"os"
+	"time"
 
 	"github.com/arash/bc/internal/atomicfile"
 )
@@ -29,6 +30,15 @@ type State struct {
 	ThemePreset         string            `json:"theme_preset,omitzero"`
 	ReducedMotion       bool              `json:"reduced_motion,omitzero"`
 	KeyOverrides        map[string]string `json:"key_overrides,omitzero"`
+	// Bookmarks are pinned folders; Visits counts folder visits for the jump list.
+	Bookmarks []string         `json:"bookmarks,omitzero"`
+	Visits    map[string]Visit `json:"visits,omitzero"`
+}
+
+// Visit records how often and when a folder was last opened.
+type Visit struct {
+	Count float64   `json:"count"`
+	Last  time.Time `json:"last"`
 }
 
 // Save writes user state to disk in JSON format.

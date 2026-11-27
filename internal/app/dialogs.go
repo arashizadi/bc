@@ -213,6 +213,8 @@ func (m model) dialogHint() string {
 		return renderUI("hint_connections_existing", nil)
 	case m.prompts.ConfirmMode && m.prompts.Kind == prompt.KindCmdHistory:
 		return renderUI("hint_cmd_history", nil)
+	case m.prompts.ConfirmMode && m.prompts.Kind == prompt.KindPick:
+		return renderUI("hint_pick", nil)
 	case m.prompts.ConfirmMode:
 		return renderUI("hint_confirm", nil)
 	case m.prompts.Kind == prompt.KindQuickCD:

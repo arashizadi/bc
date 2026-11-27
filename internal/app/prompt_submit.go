@@ -221,6 +221,9 @@ func (m *model) submitConfirmPrompt() {
 		return
 	}
 	switch m.prompts.Kind {
+	case prompt.KindPick:
+		m.pendingCmds = append(m.pendingCmds, m.submitPick())
+		return
 	case prompt.KindConflict:
 		m.submitConflictPrompt()
 		return

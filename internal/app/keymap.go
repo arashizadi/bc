@@ -84,6 +84,8 @@ const (
 	ActionToggleInfoPane
 	ActionCopyPath
 	ActionCopyName
+	ActionToggleBookmark
+	ActionJump
 )
 
 func mapKey(msg tea.KeyPressMsg) KeyAction {
@@ -227,6 +229,10 @@ func mapKey(msg tea.KeyPressMsg) KeyAction {
 		return ActionCopyPath
 	case "alt+shift+c", "alt+C":
 		return ActionCopyName
+	case "alt+b":
+		return ActionToggleBookmark
+	case "alt+j":
+		return ActionJump
 	}
 	if a, ok := fkeyLayerAction(s); ok {
 		return a
@@ -314,6 +320,8 @@ var actionSpecs = []actionSpec{
 	{ActionDriveSwitchPrompt, "drive_switch", "Drive Switch", "shift+d"},
 	{ActionCopyPath, "copy_path", "Copy Path to Clipboard", "alt+c"},
 	{ActionCopyName, "copy_name", "Copy Name to Clipboard", "alt+shift+c"},
+	{ActionToggleBookmark, "toggle_bookmark", "Bookmark This Folder", "alt+b"},
+	{ActionJump, "jump", "Jump to Folder (bookmarks, frequent)", "alt+j"},
 	{ActionToggleHidden, "toggle_hidden", "Toggle Hidden Files", "."},
 	{ActionCreatePrompt, "create", "Create File/Folder", "insert"},
 	{ActionDeletePrompt, "delete", "Delete", "delete"},

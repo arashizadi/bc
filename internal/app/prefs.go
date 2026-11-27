@@ -274,10 +274,13 @@ func (m *model) saveUserData() {
 		ThemePreset:         m.themeOverride,
 		ReducedMotion:       m.reducedMotion,
 		KeyOverrides:        keyOverrides,
+		Bookmarks:           m.bookmarks,
+		Visits:              m.visits,
 	})
 }
 
 func (m *model) applyUserData(st userdata.State) {
+	m.bookmarks, m.visits = st.Bookmarks, st.Visits
 	m.renderShadows = st.RenderShadows
 	m.renderIcons = st.RenderIcons
 	m.previewOnEnter = st.PreviewOnEnter
