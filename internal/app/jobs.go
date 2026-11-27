@@ -47,6 +47,10 @@ type opDoneMsg struct {
 	ID        int
 	Completed []string // IDs of tasks that finished
 	Err       error
+	// Failed is the ID of the task that stopped the job, and Remaining its sources that
+	// did not finish; a retry runs only those.
+	Failed    string
+	Remaining []string
 }
 
 type pendingJob struct {
@@ -129,9 +133,13 @@ func (m *model) startJob(source string, tasks []ops.Task) {
 func (w *model) runJob(ctx context.Context, job *opJob) {
 	completed := make([]string, 0, len(job.tasks))
 	var runErr error
+	var failed string
+	var remaining []string
 	for i, t := range job.tasks {
 		idx := i
+		var finished []string
 		ctl := ops.Control{
+			Done:  func(src string) { finished = append(finished, src) },
 			Ctx:   ctx,
 			Pause: job.gate,
 			Progress: func(p ops.Progress) {
@@ -155,12 +163,12 @@ func (w *model) runJob(ctx context.Context, job *opJob) {
 			},
 		}
 		if err := w.executeTaskWithControl(t, ctl); err != nil {
-			runErr = err
+			runErr, failed, remaining = err, t.ID, t.Without(finished)
 			break
 		}
 		completed = append(completed, t.ID)
 	}
-	job.events <- opDoneMsg{ID: job.id, Completed: completed, Err: runErr}
+	job.events <- opDoneMsg{ID: job.id, Completed: completed, Err: runErr, Failed: failed, Remaining: remaining}
 }
 
 // handleJobMsg processes worker events; ok is false when msg is not a job message.
@@ -249,11 +257,21 @@ func (m *model) finishJob(msg opDoneMsg) {
 	for _, id := range msg.Completed {
 		done[id] = struct{}{}
 	}
+	// Finished tasks leave the queue; the task that failed keeps only its unfinished sources.
+	unfinished := func(tasks []ops.Task) []ops.Task {
+		out := removeTasks(tasks, done)
+		for i := range out {
+			if out[i].ID == msg.Failed && msg.Failed != "" {
+				out[i].Sources = append([]string(nil), msg.Remaining...)
+			}
+		}
+		return out
+	}
 	switch job.source {
 	case "queue":
-		m.queue.Tasks = removeTasks(m.queue.Tasks, done)
+		m.queue.Tasks = unfinished(m.queue.Tasks)
 	case "shift":
-		m.shiftQueue.Tasks = removeTasks(m.shiftQueue.Tasks, done)
+		m.shiftQueue.Tasks = unfinished(m.shiftQueue.Tasks)
 	}
 	elapsed := time.Since(job.started).Round(100 * time.Millisecond)
 	entry := journal.Entry{Kind: jobKind(job.tasks), Source: job.source, Status: journal.StatusOK, Done: len(msg.Completed), Total: len(job.tasks), Elapsed: elapsed.String(), Tasks: job.tasks}
@@ -264,8 +282,8 @@ func (m *model) finishJob(msg opDoneMsg) {
 		entry.Status, entry.Error = journal.StatusFailed, msg.Err.Error()
 	}
 	if entry.Status != journal.StatusOK {
-		// Only unfinished tasks are worth retrying.
-		entry.Tasks = removeTasks(job.tasks, done)
+		// Only unfinished work is worth retrying.
+		entry.Tasks = unfinished(job.tasks)
 	}
 	m.record(entry)
 	switch {

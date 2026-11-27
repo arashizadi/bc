@@ -478,6 +478,9 @@ func (m *model) executeSCPTask(t ops.Task, ctl ops.Control) error {
 		}
 		prog.DoneItems++
 		emit()
+		if ctl.Done != nil {
+			ctl.Done(t.Sources[i])
+		}
 	}
 	return nil
 }

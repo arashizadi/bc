@@ -301,7 +301,8 @@ Background execution:
 - Pause (or Ctrl+P) pauses/resumes the running operation; Shift+Pause pauses all.
 - Ctrl+X cancels the running operation; partially written files are removed.
 - ScreenLock (or Ctrl+B) toggles blocking mode, which shows progress prominently.
-- A failed or canceled queue keeps the unfinished tasks; press F9 to retry.
+- A failed or canceled queue keeps only the unfinished items; press F9 to retry.
+- Retrying from Operation History (Ctrl+Y) asks about existing files instead of overwriting them.
 
 Conflict policy:
 - File-exists behavior is controlled under Preferences -> File Already Exist Policy.
@@ -656,7 +657,7 @@ Pause: Pause/Ctrl+P · Cancel: Ctrl+X · Unlock: ScreenLock/Ctrl+B{{end}}
 {{define "m_status_history_empty"}}No operations recorded yet{{end}}
 {{define "m_title_history"}}Operation history — newest first (↻ = Enter queues it for retry){{end}}
 {{define "m_status_history_not_retryable"}}Only failed or canceled copy/move operations can be retried{{end}}
-{{define "m_status_history_requeued"}}Queued {{.Count}} task(s) for retry; press F9 to run{{end}}
+{{define "m_status_history_requeued"}}Queued {{.Count}} task(s) for retry (unfinished items only; existing files will be asked about). Press F9{{end}}
 {{define "m_status_layout"}}Layout: {{.Name}}{{end}}
 {{define "m_title_tab_manager"}}Tab Manager{{end}}
 {{define "m_opt_tab_new"}}+ New tab{{end}}

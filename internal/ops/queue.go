@@ -34,12 +34,34 @@ type Task struct {
 	AddedAt        time.Time      `json:"added_at,omitzero"`
 }
 
-// Requeued returns a copy of t with a fresh ID, for retrying journaled work.
+// Requeued returns a copy of t with a fresh ID, for retrying journaled work. A retry
+// runs later, when the destination may hold newer edits, so "overwrite" becomes "ask".
 func (t Task) Requeued() Task {
 	t.ID = fmt.Sprintf("%d-%d", time.Now().UnixNano(), taskSeq.Add(1))
 	t.AddedAt = time.Now()
 	t.Sources = append([]string(nil), t.Sources...)
+	if t.ConflictPolicy == ConflictOverwrite {
+		t.ConflictPolicy = ConflictAsk
+	}
 	return t
+}
+
+// Without returns the sources of t that are not in done (in their original order).
+func (t Task) Without(done []string) []string {
+	if len(done) == 0 {
+		return append([]string(nil), t.Sources...)
+	}
+	skip := make(map[string]struct{}, len(done))
+	for _, d := range done {
+		skip[d] = struct{}{}
+	}
+	out := make([]string, 0, len(t.Sources))
+	for _, s := range t.Sources {
+		if _, ok := skip[s]; !ok {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 type Queue struct {

@@ -33,6 +33,9 @@ type Control struct {
 	Progress func(Progress)
 	// Ask resolves a conflict when the task policy is ConflictAsk. Returning ConflictAsk or "" skips.
 	Ask func(src, dst string) (ConflictPolicy, error)
+	// Done is called after each of the task's own sources has been placed or skipped, so a
+	// failed task can be retried for the sources that did not finish.
+	Done func(src string)
 }
 
 type runner struct {
@@ -91,6 +94,9 @@ func ExecuteTaskWithControl(task Task, ctl Control) error {
 		}
 		r.progress.DoneItems++
 		r.emit(true)
+		if ctl.Done != nil {
+			ctl.Done(src)
+		}
 	}
 	return nil
 }

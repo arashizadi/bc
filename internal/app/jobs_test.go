@@ -180,3 +180,39 @@ func TestJob_CanceledCopyIsJournaledAndRetryable(t *testing.T) {
 		t.Fatalf("journal = %+v", entries)
 	}
 }
+
+func TestJob_FailedTaskKeepsOnlyUnfinishedSources(t *testing.T) {
+	src, dst := t.TempDir(), t.TempDir()
+	a, missing, c := filepath.Join(src, "a.txt"), filepath.Join(src, "gone.txt"), filepath.Join(src, "c.txt")
+	writeFile(t, a, "A")
+	writeFile(t, c, "C")
+	m := newTestModel(t, src, dst)
+	m.queue.AddWithPolicy(ops.TaskCopy, []string{a, missing, c}, dst, ops.ConflictOverwrite)
+	m.executeQueue()
+	pumpJob(t, &m, nil)
+	if len(m.queue.Tasks) != 1 {
+		t.Fatalf("failed task should stay queued: %+v (%s)", m.queue.Tasks, m.status)
+	}
+	if got := m.queue.Tasks[0].Sources; len(got) != 2 || got[0] != missing || got[1] != c {
+		t.Fatalf("queue should keep only unfinished sources, got %v", got)
+	}
+	entries, _ := m.journal.Recent(1)
+	if len(entries) != 1 || entries[0].Status != journal.StatusFailed {
+		t.Fatalf("journal = %+v", entries)
+	}
+	if got := entries[0].Tasks[0].Sources; len(got) != 2 || got[0] != missing {
+		t.Fatalf("journal should record only unfinished sources, got %v", got)
+	}
+
+	// A retry never silently overwrites: the destination may have changed since.
+	m.queue.Clear()
+	m.openHistory()
+	m.prompts.Selected = 0
+	m.submitConfirmPrompt()
+	if len(m.queue.Tasks) != 1 || m.queue.Tasks[0].ConflictPolicy != ops.ConflictAsk {
+		t.Fatalf("retry should queue with the ask policy: %+v", m.queue.Tasks)
+	}
+	if got := m.queue.Tasks[0].Sources; len(got) != 2 || got[1] != c {
+		t.Fatalf("retry should cover the unfinished sources only: %v", got)
+	}
+}

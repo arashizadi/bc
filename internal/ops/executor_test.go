@@ -183,3 +183,37 @@ func mustMkdir(t *testing.T, path string) {
 		t.Fatal(err)
 	}
 }
+
+func TestExecuteTask_DoneReportsEachFinishedSource(t *testing.T) {
+	root := t.TempDir()
+	a, b := filepath.Join(root, "a.txt"), filepath.Join(root, "b.txt")
+	mustWrite(t, a, "a")
+	mustWrite(t, b, "b")
+	dst := filepath.Join(root, "dst")
+	mustMkdir(t, dst)
+	mustWrite(t, filepath.Join(dst, "b.txt"), "existing") // skipped, still "done"
+	missing := filepath.Join(root, "missing.txt")
+	var done []string
+	err := ExecuteTaskWithControl(Task{Type: TaskCopy, Sources: []string{a, b, missing, a}, Target: dst},
+		Control{Done: func(s string) { done = append(done, s) }})
+	if err == nil {
+		t.Fatal("expected an error for the missing source")
+	}
+	if len(done) != 2 || done[0] != a || done[1] != b {
+		t.Fatalf("done = %v", done)
+	}
+	task := Task{Sources: []string{a, b, missing, a}}
+	if rest := task.Without(done); len(rest) != 1 || rest[0] != missing {
+		t.Fatalf("Without = %v", rest)
+	}
+}
+
+func TestTask_RequeuedNeverOverwrites(t *testing.T) {
+	for policy, want := range map[ConflictPolicy]ConflictPolicy{
+		ConflictOverwrite: ConflictAsk, ConflictSkip: ConflictSkip, ConflictRename: ConflictRename, ConflictAsk: ConflictAsk,
+	} {
+		if got := (Task{ID: "x", ConflictPolicy: policy}).Requeued(); got.ConflictPolicy != want || got.ID == "x" {
+			t.Errorf("%s: got %s (id %s)", policy, got.ConflictPolicy, got.ID)
+		}
+	}
+}
