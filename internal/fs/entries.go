@@ -1,12 +1,15 @@
 package fs
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 type SortMode string
@@ -73,42 +76,103 @@ func ReadDir(path string, showHidden bool, sortBy SortMode, asc bool) ([]Entry, 
 	return entries, nil
 }
 
-func cmp(a, b int64, asc bool) bool {
-	if asc {
-		return a < b
-	}
-	return a > b
-}
-
-// SortEntries orders entries folders-first, then by the requested mode (ties by name).
+// SortEntries orders entries folders-first, then by the requested mode; names compare
+// naturally ("file2" before "file10") and case-insensitively, and break every tie.
 func SortEntries(entries []Entry, sortBy SortMode, asc bool) {
-	sort.SliceStable(entries, func(i, j int) bool {
-		a := entries[i]
-		b := entries[j]
+	dir := 1
+	if !asc {
+		dir = -1
+	}
+	slices.SortStableFunc(entries, func(a, b Entry) int {
 		if a.IsDir != b.IsDir {
-			return a.IsDir
+			if a.IsDir {
+				return -1
+			}
+			return 1
 		}
 		switch sortBy {
 		case SortSize:
-			if a.Size != b.Size {
-				return cmp(a.Size, b.Size, asc)
+			if c := cmp.Compare(a.Size, b.Size); c != 0 {
+				return c * dir
 			}
 		case SortTime:
-			if !a.ModTime.Equal(b.ModTime) {
-				return cmp(a.ModTime.UnixNano(), b.ModTime.UnixNano(), asc)
+			if c := a.ModTime.Compare(b.ModTime); c != 0 {
+				return c * dir
 			}
 		case SortType:
-			if a.Ext != b.Ext {
-				if asc {
-					return a.Ext < b.Ext
-				}
-				return a.Ext > b.Ext
+			if c := strings.Compare(a.Ext, b.Ext); c != 0 {
+				return c * dir
 			}
 		}
-		if asc {
-			return strings.ToLower(a.Name) < strings.ToLower(b.Name)
-		}
-		return strings.ToLower(a.Name) > strings.ToLower(b.Name)
+		return NaturalCompare(a.Name, b.Name) * dir
 	})
+}
 
+// NaturalCompare orders names the way people read them: case-insensitively, with runs of
+// digits compared by their value ("img9" < "img10" < "IMG11"). Names that differ only in
+// case or leading zeros fall back to a byte comparison, so the order is total and stable.
+// It allocates nothing.
+func NaturalCompare(a, b string) int {
+	i, j := 0, 0
+	for i < len(a) && j < len(b) {
+		ca, cb := a[i], b[j]
+		if isDigit(ca) && isDigit(cb) {
+			si, sj := i, j
+			for si < len(a) && a[si] == '0' {
+				si++
+			}
+			for sj < len(b) && b[sj] == '0' {
+				sj++
+			}
+			ei, ej := si, sj
+			for ei < len(a) && isDigit(a[ei]) {
+				ei++
+			}
+			for ej < len(b) && isDigit(b[ej]) {
+				ej++
+			}
+			if c := cmp.Compare(ei-si, ej-sj); c != 0 {
+				return c // more significant digits: a larger number
+			}
+			if c := strings.Compare(a[si:ei], b[sj:ej]); c != 0 {
+				return c
+			}
+			i, j = ei, ej
+			continue
+		}
+		var ra, rb rune
+		var na, nb int
+		if ca < utf8.RuneSelf {
+			ra, na = rune(ca), 1
+		} else {
+			ra, na = utf8.DecodeRuneInString(a[i:])
+		}
+		if cb < utf8.RuneSelf {
+			rb, nb = rune(cb), 1
+		} else {
+			rb, nb = utf8.DecodeRuneInString(b[j:])
+		}
+		if ra != rb {
+			if c := cmp.Compare(lower(ra), lower(rb)); c != 0 {
+				return c
+			}
+		}
+		i, j = i+na, j+nb
+	}
+	if c := cmp.Compare(len(a)-i, len(b)-j); c != 0 {
+		return c // the shorter name (a prefix of the other) first
+	}
+	return strings.Compare(a, b)
+}
+
+func isDigit(c byte) bool { return c >= '0' && c <= '9' }
+
+func lower(r rune) rune {
+	if r < utf8.RuneSelf {
+		if 'A' <= r && r <= 'Z' {
+			return r + 'a' - 'A'
+		}
+		return r
+	}
+	return unicode.ToLower(r)
 }
