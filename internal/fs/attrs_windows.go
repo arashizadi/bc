@@ -72,3 +72,9 @@ func Drives() []Drive {
 	}
 	return out
 }
+
+// isHiddenOnDisk reports the hidden or system attribute (how Explorer decides what to hide).
+func isHiddenOnDisk(info os.FileInfo) bool {
+	_, hidden, system := attrsOf(info)
+	return hidden || system
+}

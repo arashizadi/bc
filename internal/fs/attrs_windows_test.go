@@ -58,3 +58,47 @@ func TestReadDir_MarksOnlineOnlyFiles(t *testing.T) {
 		}
 	}
 }
+
+func setAttr(t *testing.T, path string, attr uint32) {
+	t.Helper()
+	p, _ := windows.UTF16PtrFromString(path)
+	a, err := windows.GetFileAttributes(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := windows.SetFileAttributes(p, a|attr); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestReadDir_HidesHiddenAndSystemItems(t *testing.T) {
+	dir := t.TempDir()
+	for _, n := range []string{"visible.txt", "desktop.ini", "secret.txt", ".dot"} {
+		if err := os.WriteFile(filepath.Join(dir, n), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(filepath.Join(dir, "AppData"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	setAttr(t, filepath.Join(dir, "desktop.ini"), windows.FILE_ATTRIBUTE_HIDDEN|windows.FILE_ATTRIBUTE_SYSTEM)
+	setAttr(t, filepath.Join(dir, "secret.txt"), windows.FILE_ATTRIBUTE_SYSTEM)
+	setAttr(t, filepath.Join(dir, "AppData"), windows.FILE_ATTRIBUTE_HIDDEN)
+	names := func(show bool) []string {
+		es, err := ReadDir(dir, show, SortName, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, e := range es {
+			out = append(out, e.Name)
+		}
+		return out
+	}
+	if got := names(false); len(got) != 1 || got[0] != "visible.txt" {
+		t.Fatalf("hidden off: %v", got)
+	}
+	if got := names(true); len(got) != 5 {
+		t.Fatalf("hidden on should show everything: %v", got)
+	}
+}

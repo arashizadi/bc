@@ -35,6 +35,7 @@ type Entry struct {
 }
 
 // ReadDir returns directory entries filtered by hidden mode and sorted by the requested mode.
+// Hidden means a dot-name, or on Windows the hidden or system attribute.
 func ReadDir(path string, showHidden bool, sortBy SortMode, asc bool) ([]Entry, error) {
 	nodes, err := os.ReadDir(path)
 	if err != nil {
@@ -50,6 +51,9 @@ func ReadDir(path string, showHidden bool, sortBy SortMode, asc bool) ([]Entry, 
 		info, err := n.Info()
 		if err != nil {
 			continue
+		}
+		if !showHidden && isHiddenOnDisk(info) {
+			continue // Windows hidden/system items: AppData, desktop.ini, $Recycle.Bin...
 		}
 		full := filepath.Join(path, name)
 		isDir := n.IsDir()

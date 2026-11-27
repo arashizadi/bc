@@ -21,3 +21,6 @@ type Drive struct {
 func Drives() []Drive {
 	return []Drive{{Root: string(os.PathSeparator), Kind: "fixed", Ready: true}}
 }
+
+// isHiddenOnDisk is false here: Unix hides dot-names, which ReadDir checks itself.
+func isHiddenOnDisk(os.FileInfo) bool { return false }
