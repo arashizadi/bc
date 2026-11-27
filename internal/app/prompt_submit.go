@@ -2,6 +2,7 @@ package app
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/arash/bc/internal/export"
@@ -52,6 +53,7 @@ func (m *model) submitPrompt() {
 			m.pendingCmds = append(m.pendingCmds, cmd)
 		default:
 			m.status = uiText("st_created", map[string]any{"Value": name}, "Created "+name)
+			m.pushUndo(undoRec{kind: undoCreate, pairs: [][2]string{{filepath.Join(p.Path, name), ""}}})
 			m.refreshAll()
 		}
 	case prompt.KindRename:
@@ -68,6 +70,7 @@ func (m *model) submitPrompt() {
 			m.pendingCmds = append(m.pendingCmds, cmd)
 		default:
 			m.status = uiText("st_renamed_to", map[string]any{"Value": input}, "Renamed to "+input)
+			m.pushUndo(undoRec{kind: undoRename, pairs: [][2]string{{e.Path, filepath.Join(filepath.Dir(e.Path), input)}}})
 			m.refreshAll()
 		}
 	case prompt.KindMove, prompt.KindCopy:
@@ -223,6 +226,9 @@ func (m *model) submitConfirmPrompt() {
 	switch m.prompts.Kind {
 	case prompt.KindPick:
 		m.pendingCmds = append(m.pendingCmds, m.submitPick())
+		return
+	case prompt.KindUndoCopy:
+		m.submitUndoCopy(m.prompts.Selected)
 		return
 	case prompt.KindConflict:
 		m.submitConflictPrompt()

@@ -40,6 +40,9 @@ type Control struct {
 	Done func(src string)
 	// Verify re-reads every copied file and compares SHA-256 hashes of source and copy.
 	Verify bool
+	// Placed reports a task's own item that landed at a path that did not exist before (no
+	// merge, no overwrite), which makes it undoable.
+	Placed func(src, dst string)
 }
 
 type runner struct {
@@ -152,10 +155,7 @@ func (r *runner) place(kind TaskType, src, dst string, policy ConflictPolicy, to
 	}
 	dstInfo, err := os.Lstat(dst)
 	if errors.Is(err, fs.ErrNotExist) {
-		if kind == TaskMove {
-			return r.movePath(src, dst)
-		}
-		return r.copyPath(src, dst)
+		return r.placeNew(kind, src, dst, top)
 	}
 	if err != nil {
 		return fmt.Errorf("stat %s: %w", dst, err)
@@ -191,11 +191,7 @@ func (r *runner) place(kind TaskType, src, dst string, policy ConflictPolicy, to
 		r.addBytes(treeSize(src))
 		return nil
 	case ConflictRename:
-		renamed := nextAvailableName(dst)
-		if kind == TaskMove {
-			return r.movePath(src, renamed)
-		}
-		return r.copyPath(src, renamed)
+		return r.placeNew(kind, src, nextAvailableName(dst), top)
 	case ConflictOverwrite:
 		switch {
 		case same:
@@ -209,6 +205,20 @@ func (r *runner) place(kind TaskType, src, dst string, policy ConflictPolicy, to
 	default:
 		return fmt.Errorf("unknown conflict policy %q", p)
 	}
+}
+
+// placeNew transfers src to the free path dst and reports it when it is a task's own item.
+func (r *runner) placeNew(kind TaskType, src, dst string, top bool) error {
+	var err error
+	if kind == TaskMove {
+		err = r.movePath(src, dst)
+	} else {
+		err = r.copyPath(src, dst)
+	}
+	if err == nil && top && r.ctl.Placed != nil {
+		r.ctl.Placed(src, dst)
+	}
+	return err
 }
 
 // mergeDir merges the folder src into the existing folder dst, resolving each colliding

@@ -812,6 +812,11 @@ func (m *model) handleAction(msg tea.KeyPressMsg, action KeyAction) (tea.Cmd, bo
 	case ActionTerminalHere:
 		m.openTerminalHere()
 		return nil, true
+	case ActionUndo:
+		return m.undoLast(), true
+	case ActionTrashBrowser:
+		m.openTrashBrowser()
+		return nil, true
 	case ActionPrintItem:
 		m.openExportMenu(false)
 	case ActionPrintGlobal:

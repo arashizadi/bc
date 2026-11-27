@@ -40,6 +40,7 @@ const (
 	KindTrashFallback      Kind = "trash_fallback"
 	KindProtected          Kind = "protected"
 	KindPick               Kind = "pick"
+	KindUndoCopy           Kind = "undo_copy"
 )
 
 type Manager struct {

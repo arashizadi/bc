@@ -159,6 +159,9 @@ type model struct {
 	reportedCwd        string                    // last folder reported to the terminal (OSC 7)
 	dirSizes           map[string]dirSize        // folder sizes computed on demand (Alt+S)
 	focused            bool                      // the terminal has focus (focus reports; assumed until told otherwise)
+	undo               []undoRec                 // reversible changes of this session (Ctrl+Z)
+	pendingUndo        *undoRec                  // a copy undo waiting for confirmation
+	trashItems         []trash.Item              // the trash browser's items
 	cmdSeq             int
 	paletteRuns        []int  // run IDs at the top of the Ctrl+R palette
 	themeOverride      string // preset chosen in Preferences; "" follows config

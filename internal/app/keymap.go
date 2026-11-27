@@ -91,6 +91,8 @@ const (
 	ActionChecksum
 	ActionOpenInCode
 	ActionTerminalHere
+	ActionUndo
+	ActionTrashBrowser
 )
 
 func mapKey(msg tea.KeyPressMsg) KeyAction {
@@ -248,6 +250,10 @@ func mapKey(msg tea.KeyPressMsg) KeyAction {
 		return ActionOpenInCode
 	case "alt+t":
 		return ActionTerminalHere
+	case "ctrl+z":
+		return ActionUndo
+	case "alt+r":
+		return ActionTrashBrowser
 	}
 	if a, ok := fkeyLayerAction(s); ok {
 		return a
@@ -342,6 +348,8 @@ var actionSpecs = []actionSpec{
 	{ActionChecksum, "checksum", "SHA-256 Checksum", "alt+h"},
 	{ActionOpenInCode, "open_in_code", "Open in VS Code", "alt+v"},
 	{ActionTerminalHere, "terminal_here", "Open a Terminal Here", "alt+t"},
+	{ActionUndo, "undo", "Undo", "ctrl+z"},
+	{ActionTrashBrowser, "trash_browser", "Recycle Bin / Trash (restore)", "alt+r"},
 	{ActionToggleHidden, "toggle_hidden", "Toggle Hidden Files", "."},
 	{ActionCreatePrompt, "create", "Create File/Folder", "insert"},
 	{ActionDeletePrompt, "delete", "Delete", "delete"},

@@ -486,6 +486,7 @@ func (m *model) recordReplace(set *backup.Set, files []string, matches int) {
 	e := journal.Entry{Kind: "replace", Status: journal.StatusOK, Done: matches, Total: matches, Paths: files}
 	if set != nil {
 		e.Backup = set.Dir
+		m.pushUndo(undoRec{kind: undoReplace, dir: set.Dir})
 	}
 	m.record(e)
 }

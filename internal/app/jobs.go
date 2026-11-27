@@ -55,6 +55,8 @@ type opDoneMsg struct {
 	Err       error
 	// Finished lists every source that completed, across all tasks.
 	Finished []string
+	// Placed lists {task type, source, destination} for items that landed in a free place.
+	Placed [][3]string
 	// Failed is the ID of the task that stopped the job, and Remaining its sources that
 	// did not finish; a retry runs only those.
 	Failed    string
@@ -160,11 +162,14 @@ func (w *model) runJob(ctx context.Context, job *opJob) {
 	var runErr error
 	var failed string
 	var remaining, all []string
+	var placed [][3]string
 	for i, t := range job.tasks {
 		idx := i
 		var finished []string
+		kind := string(t.Type)
 		ctl := ops.Control{
 			Verify: w.cfg.VerifyCopies,
+			Placed: func(src, dst string) { placed = append(placed, [3]string{kind, src, dst}) },
 			Done: func(src string) {
 				finished = append(finished, src)
 				all = append(all, src)
@@ -197,7 +202,7 @@ func (w *model) runJob(ctx context.Context, job *opJob) {
 		}
 		completed = append(completed, t.ID)
 	}
-	job.events <- opDoneMsg{ID: job.id, Completed: completed, Err: runErr, Failed: failed, Remaining: remaining, Finished: all}
+	job.events <- opDoneMsg{ID: job.id, Completed: completed, Err: runErr, Failed: failed, Remaining: remaining, Finished: all, Placed: placed}
 }
 
 // handleJobMsg processes worker events; ok is false when msg is not a job message.
@@ -346,6 +351,7 @@ func (m *model) finishJob(msg opDoneMsg) {
 		m.finishDeleteJob(job, msg, elapsed)
 		return
 	}
+	m.recordPlaced(job.tasks, msg.Placed)
 	entry := journal.Entry{ID: job.journalID, Kind: jobKind(job.tasks), Source: job.source, Status: journal.StatusOK, Done: len(msg.Completed), Total: len(job.tasks), Elapsed: elapsed.String(), Tasks: job.tasks}
 	switch {
 	case errors.Is(msg.Err, ops.ErrCanceled):
@@ -407,6 +413,25 @@ func (m *model) finishDeleteJob(job *opJob, msg opDoneMsg, elapsed time.Duration
 		for i := range m.panes {
 			delete(m.panes[i].LocalSelection, p)
 		}
+	}
+	// What went to the trash can be restored with Ctrl+Z.
+	trashed := map[string]bool{}
+	for _, t := range job.tasks {
+		if t.Type == ops.TaskTrash {
+			for _, s := range t.Sources {
+				trashed[s] = true
+			}
+		}
+	}
+	undoT := undoRec{kind: undoTrash}
+	for _, p := range msg.Finished {
+		if trashed[p] {
+			undoT.pairs = append(undoT.pairs, [2]string{p, ""})
+		}
+	}
+	if len(undoT.pairs) > 0 {
+		m.pushUndo(undoT)
+		m.undo[len(m.undo)-1].when = job.started
 	}
 	entry := journal.Entry{ID: job.journalID, Kind: kind, Source: job.source, Status: journal.StatusOK, Done: len(msg.Finished), Total: len(paths), Elapsed: elapsed.String(), Paths: paths}
 	switch {
