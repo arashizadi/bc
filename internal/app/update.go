@@ -46,6 +46,10 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.closeAIChat()
 			return m, nil
 		}
+		if km.String() == "ctrl+f" {
+			m.aiShareFolder = !m.aiShareFolder
+			return m, nil
+		}
 	}
 	// While the embedded terminal is shown it owns the keyboard (except the toggle key)
 	// and receives pasted text; prompts raised by background work still take precedence.

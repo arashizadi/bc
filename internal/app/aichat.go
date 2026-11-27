@@ -28,6 +28,9 @@ type aiDoneMsg struct{ err error }
 
 // openAIChat shows the chat panel (RFC K5), creating the provider on first use.
 func (m *model) openAIChat() {
+	if m.ai == nil && m.aiLog == nil {
+		m.aiShareFolder = m.cfg.AI.SharesFolder()
+	}
 	if m.ai == nil {
 		p, err := aichat.New(aichat.Config{
 			Provider: m.cfg.AI.Provider, Model: m.cfg.AI.Model, APIKeyEnv: m.cfg.AI.APIKeyEnv, System: aiSystemPrompt,
@@ -54,7 +57,10 @@ func (m *model) sendAI() tea.Cmd {
 	ctx, cancel := context.WithCancel(context.Background())
 	m.aiCancel = cancel
 	provider, events := m.ai, m.aiEvents
-	message := text + "\n\n(Current folder in bc: " + displayPath(m.active().Path) + ")"
+	message := text
+	if m.aiShareFolder {
+		message += "\n\n(Current folder in bc: " + displayPath(m.active().Path) + ")"
+	}
 	go func() {
 		err := provider.Send(ctx, message, func(s string) {
 			select {
@@ -140,8 +146,15 @@ func (m model) renderAIChatModal() string {
 		input = lipgloss.NewStyle().Foreground(colMuted).Render(uiText("m_ai_busy", nil, "Replying… (Esc cancels)"))
 	}
 	body := strings.Join(lines, "\n") + "\n" + strings.Repeat("─", textW) + "\n" + input
+	// Say exactly what leaves the machine with each message.
+	shared := uiText("m_ai_shares_messages", nil, "Sends: your messages only · Ctrl+F also sends the folder path")
+	if m.aiShareFolder {
+		shared = uiText("m_ai_shares_folder", map[string]any{"Path": safeName(displayPath(m.active().Path))},
+			"Sends: your messages + the folder path · Ctrl+F stops sharing it")
+	}
 	rendered := modalStyle().Padding(0, 2).Width(modalW).Render(
-		headerStyle.Render(uiText("m_title_ai_chat", nil, "AI chat")) + "\n\n" + body)
+		headerStyle.Render(uiText("m_title_ai_chat", nil, "AI chat")) + "\n" +
+			lipgloss.NewStyle().Foreground(colMuted).Render(ansi.Truncate(shared, textW, "…")) + "\n\n" + body)
 	if m.shadowsOn() {
 		rendered = withShadow(rendered)
 	}

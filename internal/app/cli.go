@@ -59,6 +59,7 @@ monitors:
 ai:
   # provider: anthropic    # API key from ANTHROPIC_API_KEY or "ant auth login"
   # model: claude-opus-5-5
+  # share_folder: false    # don't send the active folder's path (Ctrl+F in the chat toggles it)
 
 # Explicit tool paths when they are not on PATH.
 tools:

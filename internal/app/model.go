@@ -95,41 +95,43 @@ type model struct {
 	deleteCanTrash  bool
 	// deleteForce lists items the user chose to delete permanently because they cannot
 	// go to the trash; deleteSkip lists those left in place instead.
-	deleteForce        map[string]bool
-	deleteSkip         map[string]bool
-	trashProblems      []trash.Problem
-	prompts            prompt.Manager
-	navTabs            tabs.Manager
-	utilityVisible     bool
-	utilityTabs        []string
-	utilityIndex       int
-	quickMatches       []int
-	queuePolicy        ops.ConflictPolicy
-	opsPaused          bool
-	job                *opJob
-	jobSeq             int
-	jobBacklog         []pendingJob
-	pendingCmds        []tea.Cmd
-	lastJobErr         string
-	allOpsPaused       bool
-	blockingMode       bool
-	jumpBuffer         string
-	jumpUntil          time.Time
-	observedKeys       map[string]int
-	lastKeys           []string
-	pendingOpType      ops.TaskType
-	pendingSources     []string
-	pendingTarget      string
-	pendingQueueOnly   bool
-	quitRequested      bool
-	quitAfterJob       bool
-	reducedMotion      bool
-	openErr            string
-	watcher            *fs.Watcher
-	ai                 aichat.Provider
-	aiEvents           chan tea.Msg
-	aiLog              []aiLine
-	aiBusy             bool
+	deleteForce      map[string]bool
+	deleteSkip       map[string]bool
+	trashProblems    []trash.Problem
+	prompts          prompt.Manager
+	navTabs          tabs.Manager
+	utilityVisible   bool
+	utilityTabs      []string
+	utilityIndex     int
+	quickMatches     []int
+	queuePolicy      ops.ConflictPolicy
+	opsPaused        bool
+	job              *opJob
+	jobSeq           int
+	jobBacklog       []pendingJob
+	pendingCmds      []tea.Cmd
+	lastJobErr       string
+	allOpsPaused     bool
+	blockingMode     bool
+	jumpBuffer       string
+	jumpUntil        time.Time
+	observedKeys     map[string]int
+	lastKeys         []string
+	pendingOpType    ops.TaskType
+	pendingSources   []string
+	pendingTarget    string
+	pendingQueueOnly bool
+	quitRequested    bool
+	quitAfterJob     bool
+	reducedMotion    bool
+	openErr          string
+	watcher          *fs.Watcher
+	ai               aichat.Provider
+	aiEvents         chan tea.Msg
+	aiLog            []aiLine
+	aiBusy           bool
+	// aiShareFolder: send the active folder path with AI messages (shown in the chat header).
+	aiShareFolder      bool
 	aiCancel           context.CancelFunc
 	term               *termpane.Terminal
 	termFocus          bool
@@ -331,6 +333,7 @@ func newModel(cfg config.Config) (model, error) {
 		queuePolicy:      ops.ConflictSkip,
 		renderShadows:    true,
 		renderIcons:      true,
+		aiShareFolder:    cfg.AI.SharesFolder(),
 		previewOnEnter:   true,
 		previewMediaOn:   true,
 		previewImageOn:   true,

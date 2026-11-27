@@ -105,7 +105,13 @@ type AIConfig struct {
 	Model    string `yaml:"model,omitempty"`
 	// APIKeyEnv names the environment variable holding the API key (never store keys in config).
 	APIKeyEnv string `yaml:"api_key_env,omitempty"`
+	// ShareFolder sends the active folder's path with each message so answers can refer to
+	// it (default true). The chat header always shows what is shared; Ctrl+F toggles it.
+	ShareFolder *bool `yaml:"share_folder,omitempty"`
 }
+
+// SharesFolder reports whether AI messages include the active folder's path.
+func (a AIConfig) SharesFolder() bool { return a.ShareFolder == nil || *a.ShareFolder }
 
 // EffectiveThemePreset resolves the theme preset from the nested and legacy flat keys.
 func (c Config) EffectiveThemePreset() string {
