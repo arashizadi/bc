@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -39,9 +41,29 @@ type Control struct {
 }
 
 type runner struct {
-	ctl      Control
+	ctl Control
+	// mu guards progress and lastEmit: small files are copied by several goroutines.
+	mu       sync.Mutex
 	progress Progress
 	lastEmit time.Time
+	// syncWrites flushes copied files (and, on Unix, their folders) to disk before a move
+	// deletes the source, so a power cut cannot lose both copies.
+	syncWrites bool
+}
+
+// with updates the progress under the lock.
+func (r *runner) with(f func(p *Progress)) {
+	r.mu.Lock()
+	f(&r.progress)
+	r.mu.Unlock()
+}
+
+// addBytes records n more bytes done and reports progress (rate-limited).
+func (r *runner) addBytes(n int64) {
+	r.mu.Lock()
+	r.progress.DoneBytes += n
+	r.mu.Unlock()
+	r.emit(false)
 }
 
 func newRunner(ctl Control) *runner {
@@ -75,9 +97,23 @@ func ExecuteTaskWithControl(task Task, ctl Control) error {
 		if err := ValidateSource(src); err != nil {
 			return err
 		}
-		r.progress.TotalItems++
-		r.progress.TotalBytes += treeSize(src)
 	}
+	r.with(func(p *Progress) { p.TotalItems = len(task.Sources) })
+	// The total size is summed by a second goroutine while copying starts, instead of
+	// walking every tree twice before the first byte moves.
+	sized := make(chan struct{})
+	go func() {
+		defer close(sized)
+		var total int64
+		for _, src := range task.Sources {
+			if r.ctl.Ctx.Err() != nil {
+				return
+			}
+			total += treeSize(src)
+		}
+		r.with(func(p *Progress) { p.TotalBytes = total })
+	}()
+	defer func() { <-sized; r.emit(true) }()
 	for _, src := range task.Sources {
 		if err := r.checkpoint(); err != nil {
 			return err
@@ -91,12 +127,12 @@ func ExecuteTaskWithControl(task Task, ctl Control) error {
 		} else if IsWithin(src, task.Target) {
 			return fmt.Errorf("cannot %s %s into itself", task.Type, src)
 		}
-		r.progress.Current = src
+		r.with(func(p *Progress) { p.Current = src })
 		r.emit(true)
 		if err := r.place(task.Type, src, dst, policy, true); err != nil {
 			return err
 		}
-		r.progress.DoneItems++
+		r.with(func(p *Progress) { p.DoneItems++ })
 		r.emit(true)
 		if r.ctl.Done != nil {
 			r.ctl.Done(src)
@@ -148,8 +184,7 @@ func (r *runner) place(kind TaskType, src, dst string, policy ConflictPolicy, to
 	}
 	switch p {
 	case ConflictSkip:
-		r.progress.DoneBytes += treeSize(src)
-		r.emit(true)
+		r.addBytes(treeSize(src))
 		return nil
 	case ConflictRename:
 		renamed := nextAvailableName(dst)
@@ -203,7 +238,7 @@ func (r *runner) replace(kind TaskType, src, dst string) error {
 	if kind == TaskMove {
 		err := os.Rename(src, staged)
 		if err == nil {
-			r.progress.DoneBytes += treeSize(staged)
+			r.addBytes(treeSize(staged))
 			if err := swapIn(staged, dst); err != nil {
 				// staged *is* the source: put it back rather than delete it.
 				if rerr := os.Rename(staged, src); rerr != nil {
@@ -217,6 +252,7 @@ func (r *runner) replace(kind TaskType, src, dst string) error {
 			return fmt.Errorf("move %s to %s: %w", src, dst, err)
 		}
 	}
+	r.syncWrites = r.syncWrites || kind == TaskMove
 	if err := r.copyPath(src, staged); err != nil {
 		_ = os.RemoveAll(staged)
 		return err
@@ -265,15 +301,18 @@ func tempSibling(path, tag string) string {
 
 func (r *runner) movePath(src, dst string) error {
 	if err := os.Rename(src, dst); err == nil {
-		r.progress.DoneBytes += treeSize(dst)
+		r.addBytes(treeSize(dst))
 		return nil
 	} else if !isCrossDevice(err) {
 		return fmt.Errorf("move %s to %s: %w", src, dst, err)
 	}
+	// Across drives a move is a copy, flushed to disk, then a delete of the source.
+	r.syncWrites = true
 	if err := r.copyPath(src, dst); err != nil {
 		_ = os.RemoveAll(dst)
 		return err
 	}
+	syncDir(filepath.Dir(dst))
 	return os.RemoveAll(src)
 }
 
@@ -286,7 +325,7 @@ func (r *runner) copyPath(src, dst string) error {
 		return r.copySymlink(src, dst)
 	}
 	if info.IsDir() {
-		return r.copyDir(src, dst, info.Mode())
+		return r.copyDir(src, dst, info)
 	}
 	return r.copyFile(src, dst, info)
 }
@@ -304,28 +343,95 @@ func (r *runner) copySymlink(src, dst string) error {
 		return fmt.Errorf("resolve link %s: %w", src, err)
 	}
 	if info.IsDir() {
-		return r.copyDir(src, dst, info.Mode())
+		return r.copyDir(src, dst, info)
 	}
 	return r.copyFile(src, dst, info)
 }
 
-func (r *runner) copyDir(src, dst string, mode os.FileMode) error {
-	if err := os.MkdirAll(dst, dirPerm(mode)); err != nil {
+// copyWorkers is how many files of one folder are copied at once. Small files are
+// dominated by per-file overhead (open, create, close, metadata), which overlaps well on
+// SSDs and network shares; large files are limited by the drive either way.
+var copyWorkers = 4
+
+// copyDir copies the folder src to the new folder dst: its files in parallel, then its
+// subfolders, and finally the folder's own modification time (which copying changed).
+func (r *runner) copyDir(src, dst string, info os.FileInfo) error {
+	if err := os.MkdirAll(dst, dirPerm(info.Mode())); err != nil {
 		return fmt.Errorf("mkdir %s: %w", dst, err)
 	}
 	entries, err := os.ReadDir(src)
 	if err != nil {
 		return fmt.Errorf("read dir %s: %w", src, err)
 	}
+	var files, dirs []os.DirEntry
 	for _, e := range entries {
+		if e.IsDir() {
+			dirs = append(dirs, e)
+		} else {
+			files = append(files, e)
+		}
+	}
+	if err := r.parallel(len(files), func(i int) error {
+		return r.copyPath(filepath.Join(src, files[i].Name()), filepath.Join(dst, files[i].Name()))
+	}); err != nil {
+		return err
+	}
+	for _, d := range dirs {
 		if err := r.checkpoint(); err != nil {
 			return err
 		}
-		if err := r.copyPath(filepath.Join(src, e.Name()), filepath.Join(dst, e.Name())); err != nil {
+		if err := r.copyPath(filepath.Join(src, d.Name()), filepath.Join(dst, d.Name())); err != nil {
 			return err
 		}
 	}
+	if r.syncWrites {
+		syncDir(dst)
+	}
+	_ = os.Chtimes(dst, info.ModTime(), info.ModTime())
 	return nil
+}
+
+// parallel runs fn(0..n-1) on up to copyWorkers goroutines, checking for pause and cancel
+// before each item, and returns the first error (after which no new item starts).
+func (r *runner) parallel(n int, fn func(i int) error) error {
+	workers := min(copyWorkers, n)
+	if workers <= 1 || n < 4 {
+		for i := range n {
+			if err := r.checkpoint(); err != nil {
+				return err
+			}
+			if err := fn(i); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	var next atomic.Int64
+	var stop atomic.Bool
+	var wg sync.WaitGroup
+	errs := make(chan error, workers)
+	for range workers {
+		wg.Go(func() {
+			for !stop.Load() {
+				i := int(next.Add(1) - 1)
+				if i >= n {
+					return
+				}
+				err := r.checkpoint()
+				if err == nil {
+					err = fn(i)
+				}
+				if err != nil {
+					stop.Store(true)
+					errs <- err
+					return
+				}
+			}
+		})
+	}
+	wg.Wait()
+	close(errs)
+	return <-errs
 }
 
 func dirPerm(mode os.FileMode) os.FileMode {
@@ -336,16 +442,30 @@ func dirPerm(mode os.FileMode) os.FileMode {
 	return perm | 0o700
 }
 
+// platformCopyEnabled can be turned off to compare against (or test) the portable copy.
+var platformCopyEnabled = true
+
+// copyChunk is how much of a file is copied between checkpoints (pause, cancel, progress).
+const copyChunk = 4 << 20
+
+// copyFile copies one file. The platform's own copy is tried first (CopyFile2 on Windows,
+// which keeps alternate data streams such as the Mark-of-the-Web, attributes and times,
+// and copies server-side on SMB; clonefile on macOS); otherwise io.CopyN lets the kernel
+// use copy_file_range/sendfile (reflinks on Btrfs and XFS) chunk by chunk.
 func (r *runner) copyFile(src, dst string, info os.FileInfo) (err error) {
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return err
+	}
+	if platformCopyEnabled {
+		if handled, err := r.platformCopy(src, dst, info); handled {
+			return err
+		}
+	}
 	in, err := os.Open(src)
 	if err != nil {
 		return fmt.Errorf("open %s: %w", src, err)
 	}
 	defer in.Close()
-
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		return err
-	}
 	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, info.Mode().Perm())
 	if err != nil {
 		return fmt.Errorf("create %s: %w", dst, err)
@@ -358,29 +478,38 @@ func (r *runner) copyFile(src, dst string, info os.FileInfo) (err error) {
 			_ = os.Remove(dst)
 		}
 	}()
-
-	buf := make([]byte, 1<<20)
 	for {
 		if err := r.checkpoint(); err != nil {
 			return err
 		}
-		n, rerr := in.Read(buf)
+		n, cerr := io.CopyN(out, in, copyChunk)
 		if n > 0 {
-			if _, werr := out.Write(buf[:n]); werr != nil {
-				return fmt.Errorf("copy %s to %s: %w", src, dst, werr)
-			}
-			r.progress.DoneBytes += int64(n)
-			r.emit(false)
+			r.addBytes(n)
 		}
-		if rerr == io.EOF {
+		if cerr == io.EOF {
 			break
 		}
-		if rerr != nil {
-			return fmt.Errorf("copy %s to %s: %w", src, dst, rerr)
+		if cerr != nil {
+			return fmt.Errorf("copy %s to %s: %w", src, dst, cerr)
+		}
+	}
+	if r.syncWrites {
+		if err := out.Sync(); err != nil {
+			return fmt.Errorf("flush %s: %w", dst, err)
 		}
 	}
 	_ = os.Chtimes(dst, info.ModTime(), info.ModTime())
 	return nil
+}
+
+// syncFile flushes a finished copy to disk (used before a move deletes its source).
+func syncFile(path string) error {
+	f, err := os.OpenFile(path, os.O_RDWR, 0)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return f.Sync()
 }
 
 func (r *runner) checkpoint() error {
@@ -399,12 +528,16 @@ func (r *runner) emit(force bool) {
 	if r.ctl.Progress == nil {
 		return
 	}
+	r.mu.Lock()
 	now := time.Now()
 	if !force && now.Sub(r.lastEmit) < 100*time.Millisecond {
+		r.mu.Unlock()
 		return
 	}
 	r.lastEmit = now
-	r.ctl.Progress(r.progress)
+	p := r.progress
+	r.mu.Unlock()
+	r.ctl.Progress(p)
 }
 
 func treeSize(path string) int64 {

@@ -27,16 +27,16 @@ func DeleteWithControl(sources []string, ctl Control) error {
 		if err := ValidateSource(src); err != nil {
 			return err
 		}
-		r.progress.TotalItems++
-		r.progress.TotalBytes += treeSize(src)
+		size := treeSize(src)
+		r.with(func(p *Progress) { p.TotalItems++; p.TotalBytes += size })
 	}
 	for _, src := range sources {
-		r.progress.Current = src
+		r.with(func(p *Progress) { p.Current = src })
 		r.emit(true)
 		if err := r.deleteTree(src); err != nil {
 			return err
 		}
-		r.progress.DoneItems++
+		r.with(func(p *Progress) { p.DoneItems++ })
 		r.emit(true)
 		if ctl.Done != nil {
 			ctl.Done(src)
@@ -73,8 +73,7 @@ func (r *runner) deleteTree(p string) error {
 		return fmt.Errorf("delete %s: %w", p, err)
 	}
 	if !info.IsDir() {
-		r.progress.DoneBytes += info.Size()
-		r.emit(false)
+		r.addBytes(info.Size())
 	}
 	return nil
 }
