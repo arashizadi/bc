@@ -43,6 +43,8 @@ func (m *model) submitPrompt() {
 		return
 	case prompt.KindSearch:
 		m.status = uiText("st_search_closed", nil, "Search closed")
+	case prompt.KindWorkspaceName:
+		m.saveWorkspaceAs(input)
 	case prompt.KindCreate:
 		if input == "" {
 			m.status = uiText("st_create_canceled", nil, "Create canceled")
@@ -321,6 +323,11 @@ func (m *model) submitConfirmPrompt() {
 		}
 	case prompt.KindTrashFallback:
 		m.submitTrashFallback(m.prompts.Selected)
+	case prompt.KindWorkspaceDelete:
+		if m.prompts.Selected == 1 {
+			m.deleteWorkspace(m.pendingWorkspace)
+		}
+		m.pendingWorkspace = ""
 	case prompt.KindExit:
 		if choice == "Yes" && len(m.jobs) > 0 {
 			// Cancel first so the workers remove partial files; quit once they report back.

@@ -334,6 +334,10 @@ Plugins:
   for matching files (Tab shows the file itself) and hooks run after operations. The command
   palette's "Plugins (installed)" lists them; bc doctor reports plugins that failed to load.
 
+Workspaces:
+- Alt+W saves the window (tabs, panes and info panes, layout, focus) under a name and opens saved
+  ones; the header shows the open workspace. bc --workspace NAME starts in one.
+
 Keymap presets:
 - keymap: mc | tc | vim in config.yaml (or Preferences > Keyboard Mapping) switches to Midnight
   Commander keys (F3 view, F4 edit, F5 copy, F6 move, F7 new folder, F8 delete), Total Commander
@@ -1160,3 +1164,21 @@ namespaces → deployments → pods; Enter on a pod shows kubectl describe.{{end
 {{define "plan_note_conflict"}}an item with this name exists there: you will be asked{{end}}
 {{define "plan_note_exists"}}exists already{{end}}
 {{define "plan_note_trash"}}goes to the Recycle Bin/Trash{{end}}
+{{define "hdr_workspace"}}ws{{end}}
+{{define "fk_workspaces"}}Wkspace{{end}}
+{{define "ws_title"}}Workspaces{{end}}
+{{define "ws_save_as"}}Save the current window as a workspace…{{end}}
+{{define "ws_delete"}}Delete a workspace…{{end}}
+{{define "ws_delete_title"}}Delete which workspace?{{end}}
+{{define "ws_delete_confirm"}}Delete workspace {{.Name}}? (Its folders are not touched.){{end}}
+{{define "ws_delete_yes"}}Delete{{end}}
+{{define "ws_name_prompt"}}Save workspace as{{end}}
+{{define "ws_summary"}}{{.Tabs}} tab(s) · {{.Panes}} panes · {{.Layout}} · saved {{.Saved}}{{end}}
+{{define "ws_err_empty"}}A workspace needs a name{{end}}
+{{define "ws_err_long"}}Workspace names are at most 64 characters{{end}}
+{{define "ws_err_chars"}}Workspace names cannot contain control characters{{end}}
+{{define "ws_save_failed"}}Could not save the workspace: {{.Error}}{{end}}
+{{define "ws_saved"}}Saved workspace {{.Name}} (Alt+W opens it){{end}}
+{{define "ws_not_found"}}No workspace named {{.Name}}{{if .Known}} (saved: {{.Known}}){{end}}{{end}}
+{{define "ws_opened"}}Workspace {{.Name}}{{end}}
+{{define "ws_deleted"}}Deleted workspace {{.Name}}{{end}}

@@ -706,6 +706,8 @@ func (m *model) handleAction(msg tea.KeyPressMsg, action KeyAction) (tea.Cmd, bo
 		m.showPlugins()
 	case ActionAIAttach:
 		m.attachToAI()
+	case ActionWorkspaces:
+		m.openWorkspaceMenu()
 	case ActionRenamePrompt:
 		m.beginRename()
 	case ActionSearchPrompt:

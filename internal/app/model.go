@@ -152,6 +152,8 @@ type model struct {
 	aiPlanItems        []planItem
 	aiPlanSel          int
 	aiPlanRun          planRun // an applied plan whose job has not finished
+	workspace          string  // the workspace last opened or saved (shown in the header)
+	pendingWorkspace   string  // the workspace a delete confirmation is about
 	term               *termpane.Terminal
 	termFocus          bool
 	monitorGPU         []monitor.GPUStat
@@ -492,6 +494,9 @@ func newModel(cfg config.Config) (model, error) {
 		m.activePane = m.firstNavPane()
 	}
 	m.refreshAll()
+	if cfg.StartWorkspace != "" {
+		m.openWorkspace(cfg.StartWorkspace)
+	}
 	return m, nil
 }
 

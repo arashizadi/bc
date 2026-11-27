@@ -207,7 +207,7 @@ var fkeyShortLabels = map[KeyAction]string{
 	ActionFastExit: "Exit!", ActionCycleLayout: "Layout", ActionToggleInfoPane: "Info",
 	ActionDeletePrompt: "Delete", ActionDeleteFilesOnly: "DelFile", ActionToggleLocalSelection: "Select",
 	ActionView: "View", ActionEdit: "Edit", ActionMkdir: "MkDir", ActionCommandPalette: "Menu",
-	ActionJump: "Hotlist", ActionExtract: "Unpack", ActionCompress: "Pack",
+	ActionJump: "Hotlist", ActionExtract: "Unpack", ActionCompress: "Pack", ActionWorkspaces: "Wkspace",
 }
 
 // fkeyCellWidth is the width of one footer button; the 12 buttons share the line after

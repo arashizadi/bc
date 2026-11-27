@@ -105,6 +105,7 @@ const (
 	ActionMkdir
 	ActionPlugins
 	ActionAIAttach
+	ActionWorkspaces
 )
 
 func mapKey(msg tea.KeyPressMsg) KeyAction {
@@ -230,6 +231,8 @@ func mapKey(msg tea.KeyPressMsg) KeyAction {
 		return ActionJobCenter
 	case "alt+a":
 		return ActionAIAttach
+	case "alt+w":
+		return ActionWorkspaces
 	case "ctrl+r":
 		return ActionCustomFunctionPrompt
 	case "ctrl+y":
@@ -389,6 +392,7 @@ var actionSpecs = []actionSpec{
 	{ActionMkdir, "mkdir", "New Folder", ""},
 	{ActionPlugins, "plugins", "Plugins (installed)", ""},
 	{ActionAIAttach, "ai_attach", "Attach to AI Chat", "alt+a"},
+	{ActionWorkspaces, "workspaces", "Workspaces (save, open)", "alt+w"},
 	{ActionToggleHidden, "toggle_hidden", "Toggle Hidden Files", "."},
 	{ActionCreatePrompt, "create", "Create File/Folder", "insert"},
 	{ActionDeletePrompt, "delete", "Delete", "delete"},

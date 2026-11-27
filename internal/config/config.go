@@ -64,6 +64,8 @@ type Config struct {
 	StartPaths []string `yaml:"-"`
 	// CwdFile (--cwd-file) receives the active folder on exit, for "bc shell-init" wrappers.
 	CwdFile string `yaml:"-"`
+	// StartWorkspace (--workspace) opens a saved workspace at start.
+	StartWorkspace string `yaml:"-"`
 	// ReportCwd tells the terminal bc's folder (OSC 7) so new tabs open there (default on).
 	ReportCwd *bool `yaml:"report_cwd,omitempty"`
 	// Git shows git status marks and the branch for folders in a work tree (default on).

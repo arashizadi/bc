@@ -220,15 +220,7 @@ func applyPreference(m *model, input string) {
 }
 
 func (m *model) saveSession() {
-	m.syncCurrentPathsToTab()
-	st := session.State{
-		LeftPath: m.panes[0].Path, RightPath: m.panes[1].Path, ActivePane: m.activePane, ShowHidden: m.cfg.ShowHidden,
-		Tabs: m.navTabs.Items, ActiveTab: m.navTabs.Active, Layout: m.currentLayout(),
-		Panes: m.panePaths(), PrevPane: m.prevPane, PanesPerScreen: m.panesPerScreen, Grid: gridSpec(m.grid),
-	}
-	for _, p := range m.panes {
-		st.PaneModes = append(st.PaneModes, p.Mode)
-	}
+	st := m.sessionState()
 	if m.cfg.PersistentGlobalSelection {
 		st.GlobalSelection = slices.Sorted(maps.Keys(m.globalSelection))
 	}

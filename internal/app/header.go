@@ -68,6 +68,9 @@ func (m model) headerStats() string {
 	if b := m.gitHeader(); b != "" {
 		add(uiText("hdr_git", nil, "git"), b, value)
 	}
+	if m.workspace != "" {
+		add(uiText("hdr_workspace", nil, "ws"), safeName(m.workspace), value)
+	}
 	add(uiText("hdr_panes", nil, "panes"), strconv.Itoa(len(m.panes))+" "+strings.ToLower(layoutLabel(m.currentLayout())), value)
 	if m.utilityVisible && len(m.utilityTabs) > 0 {
 		add(uiText("hdr_utility", nil, "util"), m.utilityTabs[m.utilityIndex], value)
