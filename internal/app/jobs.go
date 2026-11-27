@@ -372,6 +372,9 @@ func (m *model) finishJob(msg opDoneMsg) {
 		}
 		m.status = uiText("m_status_job_done", map[string]any{"Total": len(job.tasks), "Elapsed": elapsed.String()}, "Operation completed")
 	}
+	if c := m.notifyDone(elapsed, m.status); c != nil {
+		m.pendingCmds = append(m.pendingCmds, c)
+	}
 	if m.prompts.Kind == prompt.KindConflict {
 		m.prompts.Close()
 	}
@@ -418,6 +421,9 @@ func (m *model) finishDeleteJob(job *opJob, msg opDoneMsg, elapsed time.Duration
 		m.status = uiText("m_status_deleted_count", map[string]any{"Count": len(msg.Finished), "Kept": job.kept}, "Deleted")
 	}
 	m.record(entry)
+	if c := m.notifyDone(elapsed, m.status); c != nil {
+		m.pendingCmds = append(m.pendingCmds, c)
+	}
 	m.opHistory = append(m.opHistory, fmt.Sprintf("%s %s: %d/%d item(s)", entry.Status, kind, len(msg.Finished), len(paths)))
 	if m.prompts.Kind == prompt.KindConflict {
 		m.prompts.Close()

@@ -39,6 +39,9 @@ type Config struct {
 	ReducedMotion bool          `yaml:"reduced_motion,omitempty"`
 	Monitors      MonitorConfig `yaml:"monitors,omitempty"`
 	AI            AIConfig      `yaml:"ai,omitempty"`
+	// Notify says how a long job that finished in the background is announced: auto
+	// (terminal and system), terminal, system, or off.
+	Notify string `yaml:"notify,omitempty"`
 	// VerifyCopies re-reads each copied file and compares it with its source (slower).
 	VerifyCopies bool `yaml:"verify_copies,omitempty"`
 	// ProtectedPaths are extra folders that need their name typed before they are deleted

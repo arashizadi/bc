@@ -336,6 +336,14 @@ func (m *model) handleUserCommandDone(msg userCommandDoneMsg) {
 	default:
 		m.status = uiText("m_status_user_command_done", map[string]any{"Name": msg.Name, "Output": last}, msg.Name+" finished")
 	}
+	if r := m.runByID(msg.ID); r != nil {
+		r.mu.Lock()
+		took := r.ended.Sub(r.started)
+		r.mu.Unlock()
+		if c := m.notifyDone(took, m.status); c != nil {
+			m.pendingCmds = append(m.pendingCmds, c)
+		}
+	}
 	m.opHistory = append(m.opHistory, "command "+msg.Name+": "+m.status)
 	entry := journal.Entry{Kind: "command", Source: msg.Name, Status: journal.StatusOK, Done: 1, Total: 1}
 	switch {

@@ -89,6 +89,12 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.shiftHintUntil = time.Now().Add(300 * time.Millisecond)
 		}
 		return m, m.trackModifiers(msg.Code, msg.Mod, true)
+	case tea.FocusMsg:
+		m.focused = true
+		return m, nil
+	case tea.BlurMsg:
+		m.focused = false
+		return m, nil
 	case checksumMsg:
 		m.handleChecksums(msg)
 		return m, nil

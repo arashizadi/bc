@@ -158,6 +158,7 @@ type model struct {
 	pick               *pickList                 // the open type-to-filter list
 	reportedCwd        string                    // last folder reported to the terminal (OSC 7)
 	dirSizes           map[string]dirSize        // folder sizes computed on demand (Alt+S)
+	focused            bool                      // the terminal has focus (focus reports; assumed until told otherwise)
 	cmdSeq             int
 	paletteRuns        []int  // run IDs at the top of the Ctrl+R palette
 	themeOverride      string // preset chosen in Preferences; "" follows config
@@ -350,6 +351,7 @@ func newModel(cfg config.Config) (model, error) {
 		renderShadows:    true,
 		renderIcons:      true,
 		aiShareFolder:    cfg.AI.SharesFolder(),
+		focused:          true,
 		previewOnEnter:   true,
 		previewMediaOn:   true,
 		previewImageOn:   true,

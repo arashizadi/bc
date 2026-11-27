@@ -65,6 +65,9 @@ ai:
   # model: claude-opus-5-5
   # share_folder: false    # don't send the active folder's path (Ctrl+F in the chat toggles it)
 
+# How a long job that finishes in the background is announced: auto | terminal | system | off
+# notify: auto
+
 # Re-read every copied file and compare it with its source (slower, catches bad media).
 # verify_copies: false
 

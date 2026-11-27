@@ -40,6 +40,7 @@ func TestMain(m *testing.M) {
 	localListBudget = 10 * time.Second
 	infoBudget = 10 * time.Second
 	clipboardWrite = func(string) error { return nil } // never touch the real clipboard
+	notifySystem = func(string, string) {}             // nor show desktop notifications
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)

@@ -36,6 +36,7 @@ func (m model) buildView() tea.View {
 	v.WindowTitle = m.windowTitle()
 	// Ask for press/release events so a bare Shift press can show the Shift key guide.
 	v.KeyboardEnhancements.ReportEventTypes = true
+	v.ReportFocus = true // long jobs notify only while the terminal is in the background
 	if m.job != nil {
 		v.ProgressBar = m.nativeProgressBar()
 	}
