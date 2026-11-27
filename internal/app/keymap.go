@@ -82,6 +82,8 @@ const (
 	ActionRemovePane
 	ActionCycleLayout
 	ActionToggleInfoPane
+	ActionCopyPath
+	ActionCopyName
 )
 
 func mapKey(msg tea.KeyPressMsg) KeyAction {
@@ -221,6 +223,10 @@ func mapKey(msg tea.KeyPressMsg) KeyAction {
 		return ActionCancel
 	case "shift+d":
 		return ActionDriveSwitchPrompt
+	case "alt+c":
+		return ActionCopyPath
+	case "alt+shift+c", "alt+C":
+		return ActionCopyName
 	}
 	if a, ok := fkeyLayerAction(s); ok {
 		return a
@@ -306,6 +312,8 @@ var actionSpecs = []actionSpec{
 	{ActionClearGlobalSelection, "clear_global_selection", "Clear Global Selection", "shift+clear"},
 	{ActionClearAllFilters, "clear_all_filters", "Clear All Filters", "ctrl+shift+clear"},
 	{ActionDriveSwitchPrompt, "drive_switch", "Drive Switch", "shift+d"},
+	{ActionCopyPath, "copy_path", "Copy Path to Clipboard", "alt+c"},
+	{ActionCopyName, "copy_name", "Copy Name to Clipboard", "alt+shift+c"},
 	{ActionToggleHidden, "toggle_hidden", "Toggle Hidden Files", "."},
 	{ActionCreatePrompt, "create", "Create File/Folder", "insert"},
 	{ActionDeletePrompt, "delete", "Delete", "delete"},

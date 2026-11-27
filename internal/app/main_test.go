@@ -39,6 +39,7 @@ func TestMain(m *testing.M) {
 	// background listings mid-test.
 	localListBudget = 10 * time.Second
 	infoBudget = 10 * time.Second
+	clipboardWrite = func(string) error { return nil } // never touch the real clipboard
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)
