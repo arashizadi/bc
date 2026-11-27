@@ -334,6 +334,10 @@ Plugins:
   for matching files (Tab shows the file itself) and hooks run after operations. The command
   palette's "Plugins (installed)" lists them; bc doctor reports plugins that failed to load.
 
+Mouse:
+- Drag items (or several selected ones) onto another pane, or onto a folder in a pane, and
+  release: a menu asks Copy, Move or Cancel (hold Shift on release to put Move first).
+
 Workspaces:
 - Alt+W saves the window (tabs, panes and info panes, layout, focus) under a name and opens saved
   ones; the header shows the open workspace. bc --workspace NAME starts in one.
@@ -1182,3 +1186,11 @@ namespaces → deployments → pods; Enter on a pod shows kubectl describe.{{end
 {{define "ws_not_found"}}No workspace named {{.Name}}{{if .Known}} (saved: {{.Known}}){{end}}{{end}}
 {{define "ws_opened"}}Workspace {{.Name}}{{end}}
 {{define "ws_deleted"}}Deleted workspace {{.Name}}{{end}}
+{{define "m_status_drag_moving"}}Dragging {{.Count}} item(s): drop on another pane or a folder{{end}}
+{{define "m_status_drag_over"}}Release to copy or move {{.Count}} item(s) to {{.Path}}{{end}}
+{{define "m_status_drag_no_target"}}Cannot drop into {{.Path}}{{end}}
+{{define "m_status_drag_canceled"}}Drag canceled{{end}}
+{{define "m_status_drag_same_folder"}}The items are already in that folder{{end}}
+{{define "m_title_drop"}}{{.Count}} item(s) to {{.Path}}{{end}}
+{{define "m_opt_drop_copy"}}Copy here{{end}}
+{{define "m_opt_drop_move"}}Move here{{end}}

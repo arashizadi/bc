@@ -10,6 +10,7 @@ Kubernetes clusters with the same keys.
 - **Panes your way**: two classic panes, a scrolling accordion, Windows-style snap/grid
   layouts with saved templates, and an info pane that previews whatever the cursor is on.
   Named workspaces (Alt+W, `bc --workspace NAME`) bring back tabs, panes and layout at once.
+  With the mouse, drag items between panes (a menu asks Copy or Move).
 - **Rich previews**: syntax highlighting for code (in the preview window and the info pane),
   rendered Markdown (Tab shows the source), and pictures drawn in true color without any
   external tool (chafa is used when installed; ffmpeg adds video thumbnails).

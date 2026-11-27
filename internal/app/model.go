@@ -151,9 +151,11 @@ type model struct {
 	aiPlan             *aichat.Plan   // plan under review
 	aiPlanItems        []planItem
 	aiPlanSel          int
-	aiPlanRun          planRun // an applied plan whose job has not finished
-	workspace          string  // the workspace last opened or saved (shown in the header)
-	pendingWorkspace   string  // the workspace a delete confirmation is about
+	aiPlanRun          planRun      // an applied plan whose job has not finished
+	workspace          string       // the workspace last opened or saved (shown in the header)
+	pendingWorkspace   string       // the workspace a delete confirmation is about
+	drag               *dragState   // a mouse drag in progress
+	pendingDrop        *pendingDrop // a drop waiting for Copy or Move
 	term               *termpane.Terminal
 	termFocus          bool
 	monitorGPU         []monitor.GPUStat

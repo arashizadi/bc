@@ -47,6 +47,7 @@ const (
 	KindAIPlan             Kind = "ai_plan"
 	KindWorkspaceName      Kind = "workspace_name"
 	KindWorkspaceDelete    Kind = "workspace_delete"
+	KindDrop               Kind = "drop"
 )
 
 type Manager struct {

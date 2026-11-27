@@ -88,12 +88,13 @@ func textKey(s string) tea.KeyPressMsg {
 
 // mouseEvent is the subset of mouse input the UI reacts to.
 type mouseEvent struct {
-	X, Y   int
-	Press  bool // button press (false for motion)
-	Wheel  int  // -1 up, +1 down, 0 none
-	Button tea.MouseButton
-	Ctrl   bool
-	Shift  bool
+	X, Y    int
+	Press   bool // button press (false for motion)
+	Release bool // button release
+	Wheel   int  // -1 up, +1 down, 0 none
+	Button  tea.MouseButton
+	Ctrl    bool
+	Shift   bool
 }
 
 func toMouseEvent(msg tea.MouseMsg) (mouseEvent, bool) {
@@ -102,6 +103,8 @@ func toMouseEvent(msg tea.MouseMsg) (mouseEvent, bool) {
 	switch msg.(type) {
 	case tea.MouseClickMsg:
 		ev.Press = true
+	case tea.MouseReleaseMsg:
+		ev.Release = true
 	case tea.MouseMotionMsg:
 	case tea.MouseWheelMsg:
 		switch m.Button {

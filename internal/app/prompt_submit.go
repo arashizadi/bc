@@ -323,6 +323,8 @@ func (m *model) submitConfirmPrompt() {
 		}
 	case prompt.KindTrashFallback:
 		m.submitTrashFallback(m.prompts.Selected)
+	case prompt.KindDrop:
+		m.submitDrop(m.prompts.Selected)
 	case prompt.KindWorkspaceDelete:
 		if m.prompts.Selected == 1 {
 			m.deleteWorkspace(m.pendingWorkspace)

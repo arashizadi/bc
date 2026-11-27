@@ -631,6 +631,17 @@ func (m *model) handleMouse(ev mouseEvent) tea.Cmd {
 		m.handleWheel(ev)
 		return nil
 	}
+	if ev.Release {
+		m.endDrag(ev)
+		return nil
+	}
+	if !ev.Press && !m.prompts.Active() && !m.helpVisible {
+		// Motion with a button held: it moves a drag, and nothing else in the panes.
+		if m.drag != nil {
+			m.updateDrag(ev)
+		}
+		return nil
+	}
 	// Some terminals report no button on press; keep those presses usable.
 	if ev.Press && ev.Button != tea.MouseLeft && ev.Button != tea.MouseNone {
 		return nil
@@ -934,13 +945,24 @@ func (m *model) handlePaneMouse(ev mouseEvent, clickCount int) tea.Cmd {
 		m.promptClipboard = strings.Join(names, ",")
 		return nil
 	}
-	if m.isOperableEntry(p, entry) {
-		p.LocalSelection = map[string]struct{}{entry.Path: {}}
-	} else {
+	_, inSelection := p.LocalSelection[entry.Path]
+	resetTo := ""
+	switch {
+	case !m.isOperableEntry(p, entry):
 		p.LocalSelection = map[string]struct{}{}
+	case inSelection && len(p.LocalSelection) > 1 && clickCount == 1:
+		// Keep the selection: this press may drag all of it. A plain click (no drag)
+		// selects only this item when the button comes up.
+		resetTo = entry.Path
+	default:
+		p.LocalSelection = map[string]struct{}{entry.Path: {}}
 	}
 	if clickCount >= 2 {
+		m.drag = nil
 		return m.enter(false)
+	}
+	if ev.Press && m.isOperableEntry(p, entry) {
+		m.beginDrag(side, ev, resetTo)
 	}
 	return nil
 }

@@ -190,7 +190,7 @@ func (m model) renderGridPanes(rects []paneRect, before, after string) string {
 			if p.isInfo() {
 				cells = append(cells, m.renderInfoPane(r, m.activePane == r.idx))
 			} else {
-				cells = append(cells, m.renderPane(p, m.activePane == r.idx, r.w, r.rows))
+				cells = append(cells, m.renderPane(p, m.paneFocused(r.idx), r.w, r.rows))
 			}
 			j++
 		}

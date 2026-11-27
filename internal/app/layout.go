@@ -185,7 +185,7 @@ func (m model) renderPanes() string {
 	}
 	for _, r := range rects {
 		p := m.panes[r.idx]
-		focused := m.activePane == r.idx
+		focused := m.paneFocused(r.idx)
 		if p.isInfo() {
 			parts = append(parts, m.renderInfoPane(r, focused))
 		} else {
@@ -337,4 +337,10 @@ func (m *model) submitTabManager(sel int) {
 		m.switchToTab(sel - tabManagerFixed)
 		m.prompts.Close()
 	}
+}
+
+// paneFocused reports a pane drawn with the focus border: the active one, and the pane a
+// drag would drop into.
+func (m model) paneFocused(idx int) bool {
+	return m.activePane == idx || (m.drag != nil && m.drag.active && m.drag.target == idx)
 }
