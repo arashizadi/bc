@@ -110,6 +110,40 @@ func newConfigCmd(cfg config.Config) *cobra.Command {
 	return c
 }
 
+// newSetupCmd changes other programs' settings so bc's keys reach it (with backups).
+func newSetupCmd() *cobra.Command {
+	c := &cobra.Command{Use: "setup", Short: "Adjust terminal settings for bc"}
+	c.AddCommand(&cobra.Command{
+		Use:   "windows-terminal",
+		Short: "Unbind F11 (fullscreen) in Windows Terminal so it reaches bc's Pane Manager",
+		Long: "Windows Terminal uses F11 for fullscreen (Alt+Enter does the same). This adds\n" +
+			"{\"id\": null, \"keys\": \"f11\"} to the \"keybindings\" of every installed Windows Terminal\n" +
+			"(stable and Preview), keeping a backup of each settings file next to it.",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			w := cmd.OutOrStdout()
+			files := wtSettingsFiles()
+			if len(files) == 0 {
+				fmt.Fprintln(w, "No Windows Terminal settings found.")
+				return nil
+			}
+			for _, f := range files {
+				changed, backup, err := unbindWTKey(f, "f11")
+				switch {
+				case err != nil:
+					fmt.Fprintf(w, "failed   %s: %v\n", f, err)
+				case changed:
+					fmt.Fprintf(w, "unbound  F11 in %s\n         backup: %s\n", f, backup)
+				default:
+					fmt.Fprintf(w, "ok       F11 already reaches bc (%s)\n", f)
+				}
+			}
+			fmt.Fprintln(w, "Fullscreen stays on Alt+Enter.")
+			return nil
+		},
+	})
+	return c
+}
+
 // newDoctorCmd reports which optional integrations are available.
 func newDoctorCmd(cfg config.Config) *cobra.Command {
 	return &cobra.Command{
@@ -152,6 +186,21 @@ func newDoctorCmd(cfg config.Config) *cobra.Command {
 			fmt.Fprintln(w, "\nTerminal:")
 			fmt.Fprintf(w, "  shell    %v\n", termpane.DefaultShell())
 			fmt.Fprintf(w, "  TERM=%q COLORTERM=%q\n", os.Getenv("TERM"), os.Getenv("COLORTERM"))
+			for _, f := range wtSettingsFiles() {
+				data, err := os.ReadFile(f)
+				if err != nil {
+					continue
+				}
+				switch ok, err := wtKeyUnbound(data, "f11"); {
+				case err != nil:
+					fmt.Fprintf(w, "  ?        Windows Terminal settings unreadable (%v): %s\n", err, f)
+				case ok:
+					fmt.Fprintf(w, "  ok       F11 reaches bc in Windows Terminal (%s)\n", f)
+				default:
+					fmt.Fprintf(w, "  conflict F11 toggles Windows Terminal fullscreen, so the Pane Manager key never reaches bc\n")
+					fmt.Fprintf(w, "           (%s)\n           fix: bc setup windows-terminal   (Ctrl+G also opens the Pane Manager)\n", f)
+				}
+			}
 			fmt.Fprintln(w, "\nAI chat:")
 			switch {
 			case cfg.AI.Provider == "":

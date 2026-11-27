@@ -169,7 +169,9 @@ func mapKey(msg tea.KeyPressMsg) KeyAction {
 		return ActionHelpPrompt
 	case "f12":
 		return ActionPreferencesPrompt
-	case "f11":
+	case "f11", "ctrl+g":
+		// Ctrl+G is the Pane Manager key that no terminal takes (Windows Terminal uses F11
+		// for fullscreen unless "bc setup windows-terminal" unbinds it).
 		return ActionWindowManager
 	case "f6":
 		return ActionConnectionsPrompt

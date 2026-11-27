@@ -447,6 +447,7 @@ func (m model) Init() tea.Cmd {
 	if m.authEvents != nil {
 		cmds = append(cmds, waitAuthEvent(m.authEvents))
 	}
+	cmds = append(cmds, wtKeyHintCmd())
 	return tea.Batch(cmds...)
 }
 

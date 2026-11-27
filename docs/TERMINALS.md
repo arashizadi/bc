@@ -21,6 +21,7 @@ degrade gracefully; nothing below is required to use bc.
 | Bracketed paste | Most modern terminals | Pasted text arrives as keystrokes (only into text fields) |
 | Pause / ScreenLock / PrintScreen keys | Often not sent by terminals or captured by the OS | Ctrl+P, Ctrl+B, and the export menu via remapping (Preferences → Keyboard Mapping or `keybindings:`) |
 | Shift+F1..F12 | Usually sent as F13..F24 or modified F-keys; both are recognized | Ctrl+R command palette |
+| F11 (Pane Manager) | Windows Terminal binds F11 to fullscreen; `bc setup windows-terminal` unbinds it (backup kept; Alt+Enter still toggles fullscreen) and `bc doctor` reports it | Ctrl+G |
 | Ctrl / Ctrl+Shift F-keys | xterm modified F-key sequences (most terminals; some reserve a few for themselves) | Remap with `keybindings:` |
 | Footer switches layer (⇧/^ marks light up) while Shift/Ctrl is held | Bare modifier key events: Windows console, kitty keyboard protocol | Layer shows for 1.5 s after a modified F-key press |
 | Embedded terminal (Ctrl+O) | ConPTY (Windows 10 1809+) or a Unix PTY | — |
