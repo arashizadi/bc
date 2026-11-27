@@ -132,12 +132,15 @@ func (m *model) openPolicyMenu(selected int) {
 		current = "Keep Both"
 	case ops.ConflictAsk:
 		current = "Ask Me Anytime"
+	case ops.ConflictNewer:
+		current = "Overwrite Older"
 	}
 	m.openConfirm(prompt.KindPrefs, "File Already Exist Policy (Current: "+current+")", []string{
 		"Skip - Keep existing files; folders still merge in new files",
 		"Overwrite - Replace existing files; folders merge, extra files stay",
 		"Keep Both - Rename the incoming item (\"name (1)\")",
 		"Ask Me Anytime - Ask for each existing file",
+		"Overwrite Older - Replace existing files only when the incoming one is newer",
 		"Back",
 	}, selected)
 }
@@ -301,7 +304,7 @@ func (m *model) applyUserData(st userdata.State) {
 	}
 	if st.QueuePolicy != "" {
 		switch ops.ConflictPolicy(st.QueuePolicy) {
-		case ops.ConflictSkip, ops.ConflictOverwrite, ops.ConflictRename, ops.ConflictAsk:
+		case ops.ConflictSkip, ops.ConflictOverwrite, ops.ConflictRename, ops.ConflictAsk, ops.ConflictNewer:
 			m.queuePolicy = ops.ConflictPolicy(st.QueuePolicy)
 		}
 	}

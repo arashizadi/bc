@@ -153,7 +153,8 @@ func TestRemoteMerge_AskPerFileAndOverwriteFile(t *testing.T) {
 	putRemote(t, c, "/dst/photos/a.txt", "old-a")
 	putRemote(t, c, "/dst/photos/b.txt", "old-b")
 	var asked []string
-	ctl := ops.Control{Ask: func(_, dst string) (ops.ConflictPolicy, error) {
+	ctl := ops.Control{Ask: func(cf ops.Conflict) (ops.ConflictPolicy, error) {
+		dst := cf.Dst
 		asked = append(asked, path.Base(dst))
 		if path.Base(dst) == "a.txt" {
 			return ops.ConflictOverwrite, nil

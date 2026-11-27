@@ -24,6 +24,8 @@ type remoteFS interface {
 	list(ctx context.Context, rp string) (dir string, entries []remote.Entry, err error)
 	exists(ctx context.Context, rp string) (bool, error)
 	kind(ctx context.Context, rp string) (remote.EntryKind, error)
+	// stat returns size and modification time (without following a final symlink).
+	stat(ctx context.Context, rp string) (size int64, mod time.Time, err error)
 	readHead(ctx context.Context, rp string, n int64) ([]byte, error)
 	removeAll(ctx context.Context, rp string) error
 	rename(ctx context.Context, oldPath, newPath string) error
@@ -99,6 +101,9 @@ func (n nativeFS) exists(ctx context.Context, rp string) (bool, error) { return 
 func (n nativeFS) kind(ctx context.Context, rp string) (remote.EntryKind, error) {
 	return n.c.Kind(ctx, rp)
 }
+func (n nativeFS) stat(ctx context.Context, rp string) (int64, time.Time, error) {
+	return n.c.Stat(ctx, rp)
+}
 func (n nativeFS) readHead(ctx context.Context, rp string, max int64) ([]byte, error) {
 	return n.c.ReadHead(ctx, rp, max)
 }
@@ -147,6 +152,19 @@ func (c cliFS) kind(ctx context.Context, rp string) (remote.EntryKind, error) {
 		return remote.KindFile, nil
 	}
 	return remote.KindNone, nil
+}
+func (c cliFS) stat(ctx context.Context, rp string) (int64, time.Time, error) {
+	q := remoteShellPath(rp)
+	// GNU stat first, then BSD stat.
+	out, err := runSSH(ctx, c.prof, "stat -c '%s %Y' -- "+q+" 2>/dev/null || stat -f '%z %m' -- "+q)
+	if err != nil {
+		return 0, time.Time{}, err
+	}
+	var size, secs int64
+	if _, err := fmt.Sscanf(strings.TrimSpace(string(out)), "%d %d", &size, &secs); err != nil {
+		return 0, time.Time{}, err
+	}
+	return size, time.Unix(secs, 0), nil
 }
 func (c cliFS) readHead(ctx context.Context, rp string, n int64) ([]byte, error) {
 	return sshReadFileHead(c.prof, rp, int(n))

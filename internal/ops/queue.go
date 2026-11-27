@@ -23,7 +23,31 @@ const (
 	ConflictOverwrite ConflictPolicy = "overwrite"
 	ConflictRename    ConflictPolicy = "rename"
 	ConflictAsk       ConflictPolicy = "ask"
+	// ConflictNewer overwrites only when the incoming file is newer than the existing one
+	// (by modification time) and skips it otherwise.
+	ConflictNewer ConflictPolicy = "newer"
 )
+
+// Conflict describes an incoming item whose destination already exists. Sizes and times
+// are zero when unknown (e.g. a remote side that could not be inspected).
+type Conflict struct {
+	Src, Dst         string
+	SrcSize, DstSize int64
+	SrcTime, DstTime time.Time
+	SrcDir, DstDir   bool
+}
+
+// Resolve turns the "newer" policy into overwrite or skip for this conflict; other
+// policies are returned unchanged.
+func (c Conflict) Resolve(p ConflictPolicy) ConflictPolicy {
+	if p != ConflictNewer {
+		return p
+	}
+	if !c.SrcTime.IsZero() && !c.DstTime.IsZero() && c.SrcTime.After(c.DstTime) {
+		return ConflictOverwrite
+	}
+	return ConflictSkip
+}
 
 type Task struct {
 	ID             string         `json:"id"`

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -47,7 +48,7 @@ type opProgressMsg struct {
 
 type opAskMsg struct {
 	ID       int
-	Src, Dst string
+	Conflict ops.Conflict
 }
 
 type opDoneMsg struct {
@@ -174,9 +175,9 @@ func (w *model) runJob(ctx context.Context, job *opJob) {
 				default: // drop progress updates rather than stall the copy
 				}
 			},
-			Ask: func(src, dst string) (ops.ConflictPolicy, error) {
+			Ask: func(c ops.Conflict) (ops.ConflictPolicy, error) {
 				select {
-				case job.events <- opAskMsg{ID: job.id, Src: src, Dst: dst}:
+				case job.events <- opAskMsg{ID: job.id, Conflict: c}:
 				case <-ctx.Done():
 					return "", ops.ErrCanceled
 				}
@@ -216,9 +217,7 @@ func (m *model) handleJobMsg(msg tea.Msg) (tea.Cmd, bool) {
 			return waitOpEvent(m.job.events), true
 		}
 		m.job.asking = true
-		m.openConfirm(prompt.KindConflict,
-			uiText("m_title_conflict", map[string]any{"Path": msg.Dst}, "Destination exists:\n"+msg.Dst),
-			conflictOptions(), 0)
+		m.openConfirm(prompt.KindConflict, conflictTitle(msg.Conflict), conflictOptions(), 0)
 		return waitOpEvent(m.job.events), true
 	case opDoneMsg:
 		if m.job == nil || msg.ID != m.job.id {
@@ -230,33 +229,74 @@ func (m *model) handleJobMsg(msg tea.Msg) (tea.Cmd, bool) {
 	return nil, false
 }
 
-func conflictOptions() []string {
-	return []string{
-		uiText("m_opt_conflict_skip", nil, "Skip"),
-		uiText("m_opt_conflict_overwrite", nil, "Overwrite"),
-		uiText("m_opt_conflict_keep_both", nil, "Keep both"),
-		uiText("m_opt_conflict_skip_all", nil, "Skip all"),
-		uiText("m_opt_conflict_overwrite_all", nil, "Overwrite all"),
-		uiText("m_opt_conflict_cancel", nil, "Cancel operation"),
+// conflictTitle compares the incoming and existing items: size and modification time,
+// marking which one is newer and larger.
+func conflictTitle(c ops.Conflict) string {
+	describe := func(size int64, t time.Time, dir bool, other int64, otherT time.Time) string {
+		parts := []string{}
+		if !dir {
+			s := humanSize(size)
+			if size > other {
+				s += " " + uiText("conflict_larger", nil, "(larger)")
+			}
+			parts = append(parts, s)
+		} else {
+			parts = append(parts, uiText("conflict_folder", nil, "folder"))
+		}
+		if !t.IsZero() {
+			d := t.Local().Format("2006-01-02 15:04:05")
+			if !otherT.IsZero() && t.After(otherT) {
+				d += " " + uiText("conflict_newer", nil, "(newer)")
+			}
+			parts = append(parts, d)
+		}
+		return strings.Join(parts, " · ")
 	}
+	return uiText("m_title_conflict_detail", map[string]any{
+		"Name":     filepath.Base(c.Dst),
+		"Dir":      filepath.Dir(c.Dst),
+		"Incoming": describe(c.SrcSize, c.SrcTime, c.SrcDir, c.DstSize, c.DstTime),
+		"Existing": describe(c.DstSize, c.DstTime, c.DstDir, c.SrcSize, c.SrcTime),
+	}, "Destination exists: "+c.Dst)
+}
+
+// conflictChoices pairs each option with the policy it answers and whether it applies to
+// the rest of the job.
+var conflictChoices = []struct {
+	key    string
+	label  string
+	policy ops.ConflictPolicy
+	all    bool
+	cancel bool
+}{
+	{"m_opt_conflict_skip", "Skip", ops.ConflictSkip, false, false},
+	{"m_opt_conflict_overwrite", "Overwrite", ops.ConflictOverwrite, false, false},
+	{"m_opt_conflict_overwrite_newer", "Overwrite if newer", ops.ConflictNewer, false, false},
+	{"m_opt_conflict_keep_both", "Keep both", ops.ConflictRename, false, false},
+	{"m_opt_conflict_skip_all", "Skip all", ops.ConflictSkip, true, false},
+	{"m_opt_conflict_overwrite_all", "Overwrite all", ops.ConflictOverwrite, true, false},
+	{"m_opt_conflict_overwrite_older_all", "Overwrite all older", ops.ConflictNewer, true, false},
+	{"m_opt_conflict_cancel", "Cancel operation", ops.ConflictSkip, false, true},
+}
+
+func conflictOptions() []string {
+	out := make([]string, len(conflictChoices))
+	for i, c := range conflictChoices {
+		out[i] = uiText(c.key, nil, c.label)
+	}
+	return out
 }
 
 // submitConflictPrompt maps the selected conflict option to a policy for the worker.
 func (m *model) submitConflictPrompt() {
-	switch m.prompts.Selected {
-	case 1:
-		m.answerConflict(ops.ConflictOverwrite, false)
-	case 2:
-		m.answerConflict(ops.ConflictRename, false)
-	case 3:
-		m.answerConflict(ops.ConflictSkip, true)
-	case 4:
-		m.answerConflict(ops.ConflictOverwrite, true)
-	case 5:
-		m.answerConflict(ops.ConflictSkip, false)
+	sel := m.prompts.Selected
+	if sel < 0 || sel >= len(conflictChoices) {
+		sel = 0
+	}
+	c := conflictChoices[sel]
+	m.answerConflict(c.policy, c.all)
+	if c.cancel {
 		m.cancelJob()
-	default:
-		m.answerConflict(ops.ConflictSkip, false)
 	}
 	m.prompts.Close()
 }

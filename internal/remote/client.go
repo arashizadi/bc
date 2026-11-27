@@ -431,6 +431,19 @@ const (
 	KindDir
 )
 
+// Stat returns the size and modification time of p (without following a final symlink).
+func (c *Client) Stat(ctx context.Context, p string) (size int64, mod time.Time, err error) {
+	err = c.do(ctx, func() error {
+		fi, err := c.sftp.Lstat(c.Resolve(p))
+		if err != nil {
+			return err
+		}
+		size, mod = fi.Size(), fi.ModTime()
+		return nil
+	})
+	return size, mod, err
+}
+
 // Kind reports whether p is missing, a file, or a folder (a final symlink counts as a file).
 func (c *Client) Kind(ctx context.Context, p string) (EntryKind, error) {
 	kind := KindNone

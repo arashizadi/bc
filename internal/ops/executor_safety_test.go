@@ -127,7 +127,7 @@ func TestExecuteTask_AskPolicyUsesCallback(t *testing.T) {
 	mustWrite(t, filepath.Join(dst, "a.txt"), "old")
 	asked := 0
 	err := ExecuteTaskWithControl(Task{Type: TaskCopy, Sources: []string{filepath.Join(src, "a.txt")}, Target: dst, ConflictPolicy: ConflictAsk},
-		Control{Ask: func(string, string) (ConflictPolicy, error) { asked++; return ConflictOverwrite, nil }})
+		Control{Ask: func(Conflict) (ConflictPolicy, error) { asked++; return ConflictOverwrite, nil }})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // tree lists every file under root as "rel=content" (folders as "rel/"), sorted.
@@ -113,8 +114,8 @@ func TestMerge_AskIsPerFileNotPerFolder(t *testing.T) {
 	src, dst := photos(t)
 	var asked []string
 	err := ExecuteTaskWithControl(Task{Type: TaskCopy, Sources: []string{src}, Target: dst, ConflictPolicy: ConflictAsk},
-		Control{Ask: func(s, d string) (ConflictPolicy, error) {
-			asked = append(asked, filepath.Base(d))
+		Control{Ask: func(c Conflict) (ConflictPolicy, error) {
+			asked = append(asked, filepath.Base(c.Dst))
 			return ConflictRename, nil // keep both
 		}})
 	if err != nil {
@@ -235,4 +236,47 @@ func TestReplace_FailedSwapRestoresMovedSource(t *testing.T) {
 		t.Fatalf("source must be put back after a failed swap: %q %v (err %v)", b, rerr, err)
 	}
 	wantTree(t, dst, "a.txt=old")
+}
+
+func TestConflictNewer_OverwritesOnlyOlderFiles(t *testing.T) {
+	root := t.TempDir()
+	src := filepath.Join(root, "src", "d")
+	dst := filepath.Join(root, "dst")
+	mustMkdir(t, src)
+	mustMkdir(t, filepath.Join(dst, "d"))
+	now := time.Now()
+	write := func(p, data string, mod time.Time) {
+		mustWrite(t, p, data)
+		if err := os.Chtimes(p, mod, mod); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(filepath.Join(src, "fresh.txt"), "new", now)
+	write(filepath.Join(dst, "d", "fresh.txt"), "old", now.Add(-time.Hour))
+	write(filepath.Join(src, "stale.txt"), "stale-incoming", now.Add(-time.Hour))
+	write(filepath.Join(dst, "d", "stale.txt"), "kept", now)
+	if err := ExecuteTask(Task{Type: TaskCopy, Sources: []string{src}, Target: dst, ConflictPolicy: ConflictNewer}); err != nil {
+		t.Fatal(err)
+	}
+	wantTree(t, dst, "d/", "d/fresh.txt=new", "d/stale.txt=kept")
+}
+
+func TestAsk_ReceivesSizesAndTimes(t *testing.T) {
+	root := t.TempDir()
+	src := filepath.Join(root, "a.txt")
+	mustWrite(t, src, "12345")
+	dst := filepath.Join(root, "dst")
+	mustMkdir(t, dst)
+	mustWrite(t, filepath.Join(dst, "a.txt"), "12")
+	var got Conflict
+	_ = ExecuteTaskWithControl(Task{Type: TaskCopy, Sources: []string{src}, Target: dst, ConflictPolicy: ConflictAsk},
+		Control{Ask: func(c Conflict) (ConflictPolicy, error) { got = c; return ConflictSkip, nil }})
+	if got.SrcSize != 5 || got.DstSize != 2 || got.SrcTime.IsZero() || got.DstTime.IsZero() || got.Dst != filepath.Join(dst, "a.txt") {
+		t.Fatalf("conflict = %+v", got)
+	}
+	if (Conflict{SrcTime: time.Unix(10, 0), DstTime: time.Unix(5, 0)}).Resolve(ConflictNewer) != ConflictOverwrite ||
+		(Conflict{SrcTime: time.Unix(5, 0), DstTime: time.Unix(10, 0)}).Resolve(ConflictNewer) != ConflictSkip ||
+		(Conflict{}).Resolve(ConflictNewer) != ConflictSkip {
+		t.Fatal("Resolve(newer) is wrong")
+	}
 }

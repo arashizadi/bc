@@ -935,3 +935,11 @@ namespaces → deployments → pods; Enter on a pod shows kubectl describe.{{end
 {{define "cmd_meta_state"}}State: {{.State}} (Ctrl+X stops a running command){{end}}
 {{define "cmd_meta_started"}}Started: {{.Time}}{{end}}
 {{define "cmd_output_title"}}Output: {{.Name}}{{end}}
+{{define "m_title_conflict_detail"}}{{.Name}} already exists in {{.Dir}}
+  Incoming:  {{.Incoming}}
+  Existing:  {{.Existing}}{{end}}
+{{define "conflict_larger"}}(larger){{end}}
+{{define "conflict_newer"}}(newer){{end}}
+{{define "conflict_folder"}}folder{{end}}
+{{define "m_opt_conflict_overwrite_newer"}}Overwrite if newer{{end}}
+{{define "m_opt_conflict_overwrite_older_all"}}Overwrite all older{{end}}

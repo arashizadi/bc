@@ -1,22 +1,23 @@
 bc Tab 1 sort name · hidden off · sel 0 · global 0 · queue 0 · policy skip · panes 2 tiled
 ╭ ▘ ╮
 │ <ROOT> ▏╭ ╮▕al › Temp › bc-golden › src │
-│ 📁 ../ ▏│ │▕ │
-│ 📁 docs/ ▏│ Destination already exists: │▕ │
-│ 📁 src/ ▏│ <dst>/notes.txt │▕ │
-│ 📄 notes.txt ▏│ │▕ │
+│ 📁 ../ ▏│ notes.txt already exists in /dst │▕ │
+│ 📁 docs/ ▏│ │▕ │
+│ 📁 src/ ▏│ Incoming: 2.0KB (larger) · 2026-11-02 10:00:00 (newer) │▕ │
+│ 📄 notes.txt ▏│ Existing: 1.0KB · 2026-10-31 10:00:00 │▕ │
 │ 🖼 photo.png ▏│ │▕ │
 │ ▏│ ▸ Skip │▕ │
 │ ▏│ Overwrite │▕ │
+│ ▏│ Overwrite if newer │▕ │
 │ ▏│ Keep both │▕ │
 │ ▏│ Skip all │▕ │
 │ ▏│ Overwrite all │▕ │
+│ ▏│ Overwrite all older │▕ │
 │ ▏│ Cancel operation │▕ │
 │ ▏│ │▕ │
 │ ▏│ ↑↓ ←→ choose Enter confirm Backspace back Esc close │▕ │
-│ ▏│ │▕ │
-│ ▏╰ ╯▕ │
-│ dir | size:- | ext: | mod:- ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄ │
-╰ ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄ ╯
-Ready
+│ dir | size:- | ext: | mod:- ▏╰ ╯▕ │
+╰ ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄ ╯
+Ready ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+
  ⇧ ^ F1 Help F2 Rename F3 Search F4 Monitor F5 Refresh F6 Connect F7 Move F8 Copy F9 Paste F10 Quit F11 Panes F12 Prefs

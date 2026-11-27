@@ -34,7 +34,7 @@ type Control struct {
 	Pause    *PauseGate
 	Progress func(Progress)
 	// Ask resolves a conflict when the task policy is ConflictAsk. Returning ConflictAsk or "" skips.
-	Ask func(src, dst string) (ConflictPolicy, error)
+	Ask func(c Conflict) (ConflictPolicy, error)
 	// Done is called after each of the task's own sources has been placed or skipped, so a
 	// failed task can be retried for the sources that did not finish.
 	Done func(src string)
@@ -169,11 +169,13 @@ func (r *runner) place(kind TaskType, src, dst string, policy ConflictPolicy, to
 		}
 		return r.mergeDir(kind, src, dst, policy)
 	}
+	c := Conflict{Src: src, Dst: dst, SrcSize: srcInfo.Size(), DstSize: dstInfo.Size(),
+		SrcTime: srcInfo.ModTime(), DstTime: dstInfo.ModTime(), SrcDir: srcInfo.IsDir(), DstDir: dstInfo.IsDir()}
 	p := policy
 	if p == ConflictAsk {
 		p = ConflictSkip
 		if r.ctl.Ask != nil {
-			ans, err := r.ctl.Ask(src, dst)
+			ans, err := r.ctl.Ask(c)
 			if err != nil {
 				return err
 			}
@@ -182,7 +184,7 @@ func (r *runner) place(kind TaskType, src, dst string, policy ConflictPolicy, to
 			}
 		}
 	}
-	switch p {
+	switch c.Resolve(p) {
 	case ConflictSkip:
 		r.addBytes(treeSize(src))
 		return nil

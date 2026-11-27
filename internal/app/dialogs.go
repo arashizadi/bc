@@ -71,7 +71,9 @@ func (m model) fitDialogWidth() int {
 	maxW := m.dialogWidth()
 	want := 44
 	for part := range strings.SplitSeq(m.prompts.Title, " | ") {
-		want = max(want, ansi.StringWidth(part))
+		for line := range strings.SplitSeq(part, "\n") {
+			want = max(want, ansi.StringWidth(line))
+		}
 	}
 	if m.prompts.ConfirmMode {
 		row := 0
@@ -96,7 +98,15 @@ func (m model) layoutDialog() dialogLayout {
 	title, sub, _ := strings.Cut(safeBlock(m.prompts.Title), " | ")
 	lines := []string{}
 	add := func(s ...string) { lines = append(lines, s...) }
-	add(strings.Split(modalTitle(title, inner), "\n")...)
+	// The first line is the title; further lines (item lists, details) are body text, each
+	// clipped to the dialog, instead of the whole block being cut after its first lines.
+	head, rest, multi := strings.Cut(title, "\n")
+	add(strings.Split(modalTitle(head, inner), "\n")...)
+	if multi {
+		for l := range strings.SplitSeq(rest, "\n") {
+			add(ansi.Truncate(l, inner, "…"))
+		}
+	}
 	for part := range strings.SplitSeq(sub, " | ") {
 		if part != "" {
 			add(mutedText(ansi.Truncate(part, inner, "…")))

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/arash/bc/internal/ops"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -99,7 +100,9 @@ func TestGolden_Views(t *testing.T) {
 			m.beginRename()
 		}},
 		{"conflict_prompt", func(t *testing.T, m *model) {
-			m.openConfirm("conflict", uiText("m_title_conflict", map[string]any{"Path": "<dst>/notes.txt"}, ""), conflictOptions(), 0)
+			newer := time.Date(2026, 11, 2, 10, 0, 0, 0, time.Local)
+			m.openConfirm("conflict", conflictTitle(ops.Conflict{Src: "/src/notes.txt", Dst: "/dst/notes.txt",
+				SrcSize: 2048, DstSize: 1024, SrcTime: newer, DstTime: newer.Add(-48 * time.Hour)}), conflictOptions(), 0)
 		}},
 	}
 	for _, tc := range cases {

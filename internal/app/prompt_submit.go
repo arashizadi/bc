@@ -496,7 +496,7 @@ func (m *model) submitConfirmPrompt() {
 			}
 		case "policy":
 			sel := m.prompts.Selected
-			policies := []ops.ConflictPolicy{ops.ConflictSkip, ops.ConflictOverwrite, ops.ConflictRename, ops.ConflictAsk}
+			policies := []ops.ConflictPolicy{ops.ConflictSkip, ops.ConflictOverwrite, ops.ConflictRename, ops.ConflictAsk, ops.ConflictNewer}
 			switch {
 			case sel >= 0 && sel < len(policies):
 				m.queuePolicy = policies[sel]

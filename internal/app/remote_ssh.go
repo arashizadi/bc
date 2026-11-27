@@ -287,6 +287,26 @@ func (s side) size(p string) int64 {
 	return total
 }
 
+// stat returns size and modification time of p on this side.
+func (s side) stat(ctx context.Context, p string) (int64, time.Time, error) {
+	if s.remote {
+		return s.fsys.stat(ctx, p)
+	}
+	fi, err := os.Lstat(p)
+	if err != nil {
+		return 0, time.Time{}, err
+	}
+	return fi.Size(), fi.ModTime(), nil
+}
+
+// label names p for the user: the path itself locally, "host:path" remotely.
+func (s side) label(p string) string {
+	if s.remote {
+		return sshTarget(s.prof) + ":" + p
+	}
+	return p
+}
+
 // at returns the side positioned at p (a path on the same host).
 func (s side) at(p string) side {
 	s.path = p
@@ -505,11 +525,16 @@ func (x *remoteXfer) place(src side, sp, dst string, policy ops.ConflictPolicy, 
 	if sk == remote.KindDir && dk == remote.KindDir && !(top && policy == ops.ConflictRename) {
 		return x.merge(src, sp, dst, policy)
 	}
+	c := ops.Conflict{Src: src.label(sp), Dst: x.target.label(dst), SrcDir: sk == remote.KindDir, DstDir: dk == remote.KindDir}
+	if p := policy; p == ops.ConflictAsk || p == ops.ConflictNewer {
+		c.SrcSize, c.SrcTime, _ = src.stat(x.ctx, sp)
+		c.DstSize, c.DstTime, _ = x.target.stat(x.ctx, dst)
+	}
 	p := policy
 	if p == ops.ConflictAsk {
 		p = ops.ConflictSkip
 		if x.ctl.Ask != nil {
-			ans, err := x.ctl.Ask(sp, dst)
+			ans, err := x.ctl.Ask(c)
 			if err != nil {
 				return err
 			}
@@ -518,7 +543,7 @@ func (x *remoteXfer) place(src side, sp, dst string, policy ops.ConflictPolicy, 
 			}
 		}
 	}
-	switch p {
+	switch c.Resolve(p) {
 	case ops.ConflictSkip:
 		x.prog.DoneBytes += src.size(sp)
 		x.emit()

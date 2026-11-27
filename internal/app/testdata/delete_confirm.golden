@@ -1,12 +1,12 @@
 bc Tab 1 sort name · hidden off · sel 0 · global 0 · queue 0 · policy skip · panes 2 tiled
 ╭ ▘ ╮
-│ C: › Users › arash › AppData › Local › Temp › bc-▏╭ ╮▕c-golden › src │
+│ <ROOT> ▏╭ ╮▕al › Temp › bc-golden › src │
 │ 📁 ../ ▏│ │▕ │
 │ 📁 docs/ ▏│ Delete 1 item(s)? │▕ │
-│ 📁 src/ ▏│ Contains 1 file(s) — 7B │▕ │
-│ 📄 notes.txt ▏│ │▕ │
-│ 🖼 photo.png ▏│ <ROOT>/not… │▕ │
-│ ▏│ │▕ │
+│ 📁 src/ ▏│ │▕ │
+│ 📄 notes.txt ▏│ Contains 1 file(s) — 7B │▕ │
+│ 🖼 photo.png ▏│ │▕ │
+│ ▏│ <ROOT>/notes.txt │▕ │
 │ ▏│ │▕ │
 │ ▏│ ▸ No │▕ │
 │ ▏│ Move to Trash (recoverable) │▕ │
@@ -15,8 +15,8 @@ bc Tab 1 sort name · hidden off · sel 0 · global 0 · queue 0 · policy skip 
 │ ▏│ ↑↓ ←→ choose Enter confirm Backspace back Esc close │▕ │
 │ ▏│ │▕ │
 │ ▏╰ ╯▕ │
-│ ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄ │
-│ file | size:7B | ext:.txt | mod:2026-01-02 03:04: ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄ │
+│ ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄ │
+│ file | size:7B | ext:.txt | mod:2026-01-02 03:04:05 ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄ │
 ╰ ╯╰ ╯
 Ready
  ⇧ ^ F1 Help F2 Rename F3 Search F4 Monitor F5 Refresh F6 Connect F7 Move F8 Copy F9 Paste F10 Quit F11 Panes F12 Prefs
