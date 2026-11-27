@@ -39,6 +39,9 @@ type Config struct {
 	ReducedMotion bool          `yaml:"reduced_motion,omitempty"`
 	Monitors      MonitorConfig `yaml:"monitors,omitempty"`
 	AI            AIConfig      `yaml:"ai,omitempty"`
+	// ProtectedPaths are extra folders that need their name typed before they are deleted
+	// and are never moved or renamed (system folders and the home folder always are).
+	ProtectedPaths []string `yaml:"protected_paths,omitempty"`
 	// Tools overrides discovery of external binaries (ffprobe, ffmpeg, chafa, pdftotext, nvidia-smi).
 	Tools map[string]string `yaml:"tools,omitempty"`
 

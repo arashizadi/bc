@@ -33,6 +33,10 @@ func (m *model) submitPrompt() {
 	input := strings.TrimSpace(m.prompts.Input)
 	p := m.active()
 	switch m.prompts.Kind {
+	case prompt.KindProtected:
+		m.prompts.Close()
+		m.submitProtected(input)
+		return
 	case prompt.KindSearch:
 		m.status = uiText("st_search_closed", nil, "Search closed")
 	case prompt.KindCreate:
@@ -74,6 +78,10 @@ func (m *model) submitPrompt() {
 		}
 		m.pendingSources = m.operablePaths()
 		m.pendingTarget = m.resolveOpTarget(input)
+		if m.prompts.Kind == prompt.KindMove && m.refuseProtectedMove(m.pendingSources) {
+			m.pendingSources = nil
+			break
+		}
 		if len(m.pendingSources) == 0 {
 			m.status = uiText("st_nothing_selected", nil, "Nothing selected")
 			break
@@ -418,8 +426,16 @@ func (m *model) submitConfirmPrompt() {
 	case prompt.KindDelete:
 		switch choice {
 		case uiText("m_opt_move_to_trash", nil, "Move to Trash"):
+			if items, reasons := m.protectedPaths(m.deletePaths); len(items) > 0 {
+				m.askProtectedDelete(items, reasons, "trash")
+				return
+			}
 			m.confirmTrash()
 		case uiText("m_opt_delete_permanently", nil, "Delete permanently"):
+			if items, reasons := m.protectedPaths(m.deletePaths); len(items) > 0 {
+				m.askProtectedDelete(items, reasons, "delete")
+				return
+			}
 			m.confirmDelete()
 		default:
 			m.cancelDelete()

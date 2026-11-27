@@ -64,6 +64,11 @@ ai:
 # Explicit tool paths when they are not on PATH.
 tools:
   # ffprobe: /opt/ffmpeg/bin/ffprobe
+
+# Extra folders that need their name typed before deleting (system folders, home and
+# ~/.ssh always do). They are never moved or renamed by bc.
+protected_paths:
+  # - ~/work/releases
 `
 
 func newConfigCmd(cfg config.Config) *cobra.Command {

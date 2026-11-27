@@ -137,6 +137,10 @@ func (m *model) beginRename() {
 		m.status = uiText("m_status_not_renameable", map[string]any{"Name": e.Name}, "Cannot rename "+e.Name)
 		return
 	}
+	if reason := m.protectedReason(e.Path); reason != "" {
+		m.status = uiText("m_status_protected_refused", map[string]any{"Action": "rename", "Reason": reason}, "Refusing to rename: "+reason)
+		return
+	}
 	m.openPrompt("rename", "Rename", e.Name)
 	m.applyRenameSelectionPreset(e.Name)
 }
@@ -192,6 +196,9 @@ func (m *model) stageTask(t ops.TaskType) {
 	sources := m.operablePaths()
 	if len(sources) == 0 {
 		m.status = uiText("m_status_nothing_to_queue", nil, "Nothing to queue")
+		return
+	}
+	if t == ops.TaskMove && m.refuseProtectedMove(sources) {
 		return
 	}
 	target := m.otherPane().Path
@@ -322,6 +329,11 @@ func deleteSummary(paths []string, limit int) string {
 // the platform would delete permanently (network drives, removable drives, a disabled or
 // too-small Recycle Bin) are listed in a second dialog instead of being destroyed silently.
 func (m *model) confirmTrash() {
+	if items, _ := m.protectedPaths(m.deletePaths); len(items) > 0 && !m.deleteProtectedOK {
+		m.status = uiText("m_status_protected_mismatch", nil, "The name did not match; nothing was deleted")
+		m.resetDelete()
+		return
+	}
 	m.deleteToTrash = true
 	items, err := m.deleteItems()
 	if err != nil {
@@ -414,6 +426,11 @@ func (m *model) deleteItems() ([]string, error) {
 // status bar, Pause pauses it and Ctrl+X cancels it between files.
 func (m *model) confirmDelete() {
 	if !m.deletePending {
+		return
+	}
+	if items, _ := m.protectedPaths(m.deletePaths); len(items) > 0 && !m.deleteProtectedOK {
+		m.status = uiText("m_status_protected_mismatch", nil, "The name did not match; nothing was deleted")
+		m.resetDelete()
 		return
 	}
 	items, err := m.deleteItems()
@@ -528,6 +545,7 @@ func (m *model) resetDelete() {
 	m.deleteForce = nil
 	m.deleteSkip = nil
 	m.trashProblems = nil
+	m.deleteProtectedOK = false
 }
 
 func (m *model) deleteKind() string {
@@ -731,3 +749,13 @@ var (
 	trashCheck   = trash.Check
 	trashMoveAll = trash.MoveAll
 )
+
+// refuseProtectedMove reports (and refuses) a move of protected items; copying them is fine.
+func (m *model) refuseProtectedMove(sources []string) bool {
+	items, reasons := m.protectedPaths(sources)
+	if len(items) == 0 {
+		return false
+	}
+	m.status = uiText("m_status_protected_refused", map[string]any{"Action": "move", "Reason": reasons[0]}, "Refusing to move: "+reasons[0])
+	return true
+}

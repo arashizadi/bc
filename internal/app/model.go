@@ -100,39 +100,44 @@ type model struct {
 	deleteSkip    map[string]bool
 	trashProblems []trash.Problem
 	// deleteKeptNext counts items the next delete job leaves in place (for its status).
-	deleteKeptNext   int
-	prompts          prompt.Manager
-	navTabs          tabs.Manager
-	utilityVisible   bool
-	utilityTabs      []string
-	utilityIndex     int
-	quickMatches     []int
-	queuePolicy      ops.ConflictPolicy
-	opsPaused        bool
-	job              *opJob
-	jobSeq           int
-	jobBacklog       []pendingJob
-	pendingCmds      []tea.Cmd
-	lastJobErr       string
-	allOpsPaused     bool
-	blockingMode     bool
-	jumpBuffer       string
-	jumpUntil        time.Time
-	observedKeys     map[string]int
-	lastKeys         []string
-	pendingOpType    ops.TaskType
-	pendingSources   []string
-	pendingTarget    string
-	pendingQueueOnly bool
-	quitRequested    bool
-	quitAfterJob     bool
-	reducedMotion    bool
-	openErr          string
-	watcher          *fs.Watcher
-	ai               aichat.Provider
-	aiEvents         chan tea.Msg
-	aiLog            []aiLine
-	aiBusy           bool
+	deleteKeptNext int
+	// Typed confirmation for protected items: the word to type, what runs after it, and
+	// whether it was given for the pending delete.
+	protectedWord     string
+	protectedNext     string
+	deleteProtectedOK bool
+	prompts           prompt.Manager
+	navTabs           tabs.Manager
+	utilityVisible    bool
+	utilityTabs       []string
+	utilityIndex      int
+	quickMatches      []int
+	queuePolicy       ops.ConflictPolicy
+	opsPaused         bool
+	job               *opJob
+	jobSeq            int
+	jobBacklog        []pendingJob
+	pendingCmds       []tea.Cmd
+	lastJobErr        string
+	allOpsPaused      bool
+	blockingMode      bool
+	jumpBuffer        string
+	jumpUntil         time.Time
+	observedKeys      map[string]int
+	lastKeys          []string
+	pendingOpType     ops.TaskType
+	pendingSources    []string
+	pendingTarget     string
+	pendingQueueOnly  bool
+	quitRequested     bool
+	quitAfterJob      bool
+	reducedMotion     bool
+	openErr           string
+	watcher           *fs.Watcher
+	ai                aichat.Provider
+	aiEvents          chan tea.Msg
+	aiLog             []aiLine
+	aiBusy            bool
 	// aiShareFolder: send the active folder path with AI messages (shown in the chat header).
 	aiShareFolder      bool
 	aiCancel           context.CancelFunc

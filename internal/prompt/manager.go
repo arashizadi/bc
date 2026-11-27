@@ -38,6 +38,7 @@ const (
 	KindLayoutName         Kind = "layout_name"
 	KindLayoutDelete       Kind = "layout_delete"
 	KindTrashFallback      Kind = "trash_fallback"
+	KindProtected          Kind = "protected"
 )
 
 type Manager struct {
