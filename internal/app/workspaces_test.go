@@ -62,7 +62,11 @@ func TestWorkspaces_MenuSaveAndList(t *testing.T) {
 	m.openWorkspaceMenu()
 	labels := ""
 	for _, it := range m.pick.items {
-		labels += ansi.Strip(it.Label) + "\n"
+		labels += it.Label + "\n"
+	}
+	// Dialog options are sanitized: a color code here would show up as "[90m" in the row.
+	if strings.Contains(labels, "\x1b") || strings.Contains(safeName(labels), "[") {
+		t.Fatalf("menu labels must be plain text:\n%q", labels)
 	}
 	if !strings.Contains(labels, "● photos") || !strings.Contains(labels, "Delete a workspace") {
 		t.Fatalf("menu:\n%s", labels)

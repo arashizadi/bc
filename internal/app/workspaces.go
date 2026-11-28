@@ -146,7 +146,8 @@ func (m *model) openWorkspaceMenu() {
 	}
 	items := []pickItem{{Label: uiText("ws_save_as", nil, "Save the current window as a workspace…"), Value: "save"}}
 	for _, w := range ws {
-		label := safeName(w.Name) + "   " + mutedText(workspaceSummary(w))
+		// Plain text: dialog options are sanitized, so a color code would show up as "[90m".
+		label := safeName(w.Name) + "   " + workspaceSummary(w)
 		if w.Name == m.workspace {
 			label = "● " + label
 		}
