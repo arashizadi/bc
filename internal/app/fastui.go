@@ -135,7 +135,7 @@ var edgeCache = struct {
 // edges renders the border pieces of a w-wide box once and reuses them. Theme changes
 // produce different colors, hence different keys.
 func (b boxSpec) edges(w int) boxEdges {
-	key := fmt.Sprintf("%v|%v|%v|%d", b.border, b.fg, b.bg, w)
+	key := fmt.Sprintf("%v|%v|%v|%v|%d", b.border, b.fg, b.bg, colText, w)
 	edgeCache.Lock()
 	e, ok := edgeCache.m[key]
 	edgeCache.Unlock()
@@ -154,7 +154,9 @@ func (b boxSpec) edges(w int) boxEdges {
 		right:  st.Render(b.border.Right),
 	}
 	if b.bg != nil {
-		e.bgOn, e.bgOff = sgr(lipgloss.NewStyle().Background(b.bg))
+		// The fill sets the theme's text color too: plain text inside would otherwise use the
+		// terminal's own color, unreadable when it suits the opposite background.
+		e.bgOn, e.bgOff = sgr(lipgloss.NewStyle().Background(b.bg).Foreground(colText))
 	}
 	edgeCache.Lock()
 	if len(edgeCache.m) > 512 {

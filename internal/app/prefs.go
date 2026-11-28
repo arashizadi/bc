@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"image/color"
 	"maps"
 	"slices"
 	"strings"
@@ -454,6 +455,20 @@ func (m model) themeIsDark() bool {
 		return m.termBg != "light"
 	}
 	return true
+}
+
+// screenColors returns the background and text colors to give the whole screen while bc
+// runs, or nils to keep the terminal's own. They are set only when the theme and the
+// terminal disagree (a light theme in a dark terminal, or the reverse); otherwise the theme's
+// text colors, meant for its own background, would be unreadable on the terminal's.
+func (m model) screenColors() (bg, fg color.Color) {
+	if m.themePreset() == "terminal" || colModalBg == nil || colText == nil {
+		return nil, nil
+	}
+	if m.themeIsDark() == (m.termBg != "light") {
+		return nil, nil
+	}
+	return colModalBg, colText
 }
 
 func (m *model) setTheme(name string) {

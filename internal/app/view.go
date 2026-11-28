@@ -30,6 +30,7 @@ func (m model) View() tea.View {
 func (m model) buildView() tea.View {
 	v := tea.NewView(m.render())
 	v.AltScreen = true
+	v.BackgroundColor, v.ForegroundColor = m.screenColors()
 	if m.enableMouse {
 		v.MouseMode = tea.MouseModeCellMotion
 	}
