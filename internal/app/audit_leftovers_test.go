@@ -8,6 +8,7 @@ import (
 
 	"github.com/arash/bc/internal/fs"
 	"github.com/arash/bc/internal/ops"
+	"github.com/arash/bc/internal/prompt"
 )
 
 func TestProtected_AFolderAroundAProtectedOneIsProtectedToo(t *testing.T) {
@@ -107,5 +108,58 @@ func TestAIChat_ErrorIsShownOnce(t *testing.T) {
 	}
 	if len(m.aiLog) != 1 {
 		t.Fatalf("opening the chat again repeats the error: %d lines", len(m.aiLog))
+	}
+}
+
+func TestPreview_ASlowFileDoesNotHoldUpTheUI(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "a.txt"), "content")
+	m := newTestModel(t, root, root)
+	prev := previewBudget
+	previewBudget = 0 // no time at all: the content always arrives later
+	t.Cleanup(func() { previewBudget = prev })
+
+	cmd := m.openFilePreview(filepath.Join(root, "a.txt"))
+	if m.prompts.Active() {
+		t.Skip("the file was read before the timer fired")
+	}
+	msg := msgOf[localPreviewMsg](t, cmd)
+	m.applyLocalPreview(msg)
+	if m.prompts.Kind != prompt.KindFilePreview || len(m.previewLines) != 1 || m.previewLines[0] != "content" {
+		t.Fatalf("preview = %v %q", m.prompts.Kind, m.previewLines)
+	}
+	// The user has moved on: a late answer opens nothing.
+	m.prompts.Close()
+	m.applyLocalPreview(msg)
+	if m.prompts.Active() {
+		t.Fatal("an outdated preview opened")
+	}
+}
+
+func TestAsText_ByteOrderMarks(t *testing.T) {
+	for name, in := range map[string]string{
+		"utf-8":    "\xef\xbb\xbfhé",
+		"utf-16le": "\xff\xfeh\x00\xe9\x00",
+		"utf-16be": "\xfe\xff\x00h\x00\xe9",
+		"cut pair": "\xff\xfeh\x00\xe9\x00\x3d\xd8",
+	} {
+		if got, ok := asText([]byte(in)); !ok || string(got) != "hé" {
+			t.Errorf("%s: %q %v", name, got, ok)
+		}
+	}
+	if _, ok := asText([]byte("\x00\x01\x02")); ok {
+		t.Error("binary data is not text")
+	}
+}
+
+func TestContain_APanicInADecoderIsAnError(t *testing.T) {
+	f := func() (err error) {
+		defer contain("test", func() { err = os.ErrInvalid })
+		var s []int
+		_ = s[len(s)]
+		return nil
+	}
+	if f() == nil {
+		t.Fatal("the panic should become an error")
 	}
 }

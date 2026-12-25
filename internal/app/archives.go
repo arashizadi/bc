@@ -174,7 +174,7 @@ func (m *model) showArchivePreview(msg archivePreviewMsg) tea.Cmd {
 	if len(head) >= previewMaxBytes {
 		head = trimPartialRune(head[:previewMaxBytes])
 	}
-	text := isLikelyText(head)
+	head, text := asText(head)
 	if text {
 		content = string(bytes.ReplaceAll(head, []byte("\r\n"), []byte("\n")))
 	}

@@ -148,6 +148,8 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case archivePreviewMsg:
 		cmd := m.showArchivePreview(msg)
 		return m, cmd
+	case localPreviewMsg:
+		return m, m.applyLocalPreview(msg)
 	case remotePreviewMsg:
 		return m, m.showRemotePreview(msg)
 	case remoteDownloadedMsg:

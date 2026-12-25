@@ -3,6 +3,7 @@
 package app
 
 import (
+	"errors"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -39,7 +40,8 @@ func lexerFor(name string, first string) chroma.Lexer {
 
 // highlightLines returns colored copies of lines, or nil when the language is unknown or
 // the text is too large to highlight quickly.
-func highlightLines(name string, lines []string, dark bool) []string {
+func highlightLines(name string, lines []string, dark bool) (out []string) {
+	defer contain("highlight "+name, func() { out = nil })
 	if len(lines) == 0 || len(lines) > highlightMaxLines {
 		return nil
 	}
@@ -59,7 +61,7 @@ func highlightLines(name string, lines []string, dark bool) []string {
 	if err != nil {
 		return nil
 	}
-	out := make([]string, 0, len(lines))
+	out = make([]string, 0, len(lines))
 	var cur strings.Builder
 	for tok := it(); tok != chroma.EOF; tok = it() {
 		on, off := tokenSGR(style.Get(tok.Type))
@@ -116,7 +118,8 @@ func trimStyledSpace(l string) string {
 }
 
 // renderMarkdown renders Markdown source (already sanitized) for a width of w cells.
-func renderMarkdown(src string, w int, dark bool) ([]string, error) {
+func renderMarkdown(src string, w int, dark bool) (lines []string, err error) {
+	defer contain("markdown", func() { lines, err = nil, errors.New("this text cannot be rendered") })
 	style := "dark"
 	if !dark {
 		style = "light"
@@ -133,7 +136,7 @@ func renderMarkdown(src string, w int, dark bool) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
+	lines = strings.Split(strings.TrimRight(out, "\n"), "\n")
 	for i, l := range lines {
 		lines[i] = trimStyledSpace(keepSGR(l)) // keepSGR drops anything but colors (e.g. OSC 8 links)
 	}

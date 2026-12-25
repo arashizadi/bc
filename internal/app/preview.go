@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
@@ -15,6 +16,7 @@ import (
 	"runtime"
 	"strings"
 	"time"
+	"unicode/utf16"
 	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
@@ -63,20 +65,64 @@ func (m *model) openFilePreview(path string) tea.Cmd {
 	if strings.HasPrefix(path, "ssh://") {
 		return m.openRemoteFilePreview(path)
 	}
-	b, err := readFileHead(path, previewMaxBytes)
-	if err != nil {
-		m.status = uiText("st_preview_failed", map[string]any{"Value": err.Error()}, "Preview failed: "+err.Error())
+	// The file is read off the UI goroutine: a sleeping drive, or a file that has to be
+	// downloaded from the cloud first, must not freeze bc.
+	m.previewReqSeq++
+	seq := m.previewReqSeq
+	ch := make(chan localPreviewMsg, 1)
+	go func() {
+		msg := localPreviewMsg{Seq: seq, Path: path}
+		if msg.Info, msg.Err = os.Stat(path); msg.Err == nil && !msg.Info.Mode().IsRegular() {
+			msg.Err = errors.New(uiText("info_special_file", nil, "Special file: no content to show")) // opening a pipe waits for a writer
+		}
+		if msg.Err == nil {
+			msg.Data, msg.Err = readFileHead(path, previewMaxBytes)
+		}
+		ch <- msg
+	}()
+	timer := time.NewTimer(previewBudget)
+	defer timer.Stop()
+	select {
+	case msg := <-ch:
+		return m.showLocalPreview(msg)
+	case <-timer.C:
+	}
+	m.status = uiText("st_preview_loading", nil, "Loading preview...")
+	return func() tea.Msg { return <-ch }
+}
+
+// previewBudget is how long the UI waits for a local file's content before going on
+// without it.
+var previewBudget = 60 * time.Millisecond
+
+// localPreviewMsg carries the head of a local file.
+type localPreviewMsg struct {
+	Seq  int
+	Path string
+	Data []byte
+	Info os.FileInfo
+	Err  error
+}
+
+// applyLocalPreview opens a preview whose file took long to read, unless the user went on
+// to something else.
+func (m *model) applyLocalPreview(msg localPreviewMsg) tea.Cmd {
+	if msg.Seq != m.previewReqSeq || m.prompts.Active() {
 		return nil
 	}
+	return m.showLocalPreview(msg)
+}
+
+func (m *model) showLocalPreview(msg localPreviewMsg) tea.Cmd {
+	if msg.Err != nil {
+		m.status = uiText("st_preview_failed", map[string]any{"Value": msg.Err.Error()}, "Preview failed: "+msg.Err.Error())
+		return nil
+	}
+	path, info := msg.Path, msg.Info
 	content := uiText("preview_binary_hint", nil, "(binary file preview not available)")
-	text := isLikelyText(b)
+	b, text := asText(msg.Data)
 	if text {
 		content = string(bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n")))
-	}
-	info, err := os.Stat(path)
-	if err != nil {
-		m.status = uiText("st_preview_failed", map[string]any{"Value": err.Error()}, "Preview failed: "+err.Error())
-		return nil
 	}
 	m.previewPath = path
 	m.previewLines = safeLines(content)
@@ -180,7 +226,7 @@ func (m *model) showRemotePreview(msg remotePreviewMsg) tea.Cmd {
 	if len(head) >= previewMaxBytes { // cut there by the read, or cut here
 		head = trimPartialRune(head[:previewMaxBytes])
 	}
-	text := isLikelyText(head)
+	head, text := asText(head)
 	if text {
 		content = string(bytes.ReplaceAll(head, []byte("\r\n"), []byte("\n")))
 	}
@@ -254,6 +300,32 @@ func trimPartialRune(b []byte) []byte {
 		}
 	}
 	return b
+}
+
+// asText returns b as UTF-8 text, or false when it is not text. Files with a UTF-16 byte
+// order mark, as Windows programs write them, are converted.
+func asText(b []byte) ([]byte, bool) {
+	var order binary.ByteOrder
+	switch {
+	case bytes.HasPrefix(b, []byte{0xef, 0xbb, 0xbf}):
+		b = b[3:]
+	case bytes.HasPrefix(b, []byte{0xff, 0xfe}):
+		order = binary.LittleEndian
+	case bytes.HasPrefix(b, []byte{0xfe, 0xff}):
+		order = binary.BigEndian
+	}
+	if order == nil {
+		return b, isLikelyText(b)
+	}
+	units := make([]uint16, (len(b)-2)/2)
+	for i := range units {
+		units[i] = order.Uint16(b[2+2*i:])
+	}
+	if n := len(units); n > 0 && utf16.IsSurrogate(rune(units[n-1])) && units[n-1] < 0xdc00 {
+		units = units[:n-1] // cut in the middle of a pair
+	}
+	out := []byte(string(utf16.Decode(units)))
+	return out, bytes.IndexByte(out, 0) < 0
 }
 
 func isLikelyText(b []byte) bool {

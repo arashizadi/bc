@@ -77,6 +77,9 @@ Fixes and features from the [2026-11 audit](docs/AUDIT-2026-11.md).
 - A file created just as a folder was opened could stay invisible until the next change.
 - Quitting could hang on Windows when many files were changing.
 - macOS: trashing two items with the same name within a second could destroy the first.
+- Previewing a file on a slow drive, a cloud-only file or a pipe no longer freezes bc.
+- A damaged image or document can no longer crash bc from the preview or info pane.
+- UTF-16 text files, common on Windows, are previewed as text.
 
 ### New features
 

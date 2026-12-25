@@ -18,6 +18,7 @@ import (
 	"sync/atomic"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/log/v2"
 	"github.com/arash/bc/internal/integration"
 	"github.com/arash/bc/internal/prompt"
 	_ "golang.org/x/image/bmp"
@@ -200,6 +201,15 @@ func (m *model) rerenderPreviewForWidth() tea.Cmd {
 	return m.richPreviewCmd()
 }
 
+// contain keeps a panic in a decoder or renderer, set off by a damaged or crafted file,
+// from ending bc; failed sets the result. Use it with defer.
+func contain(what string, failed func()) {
+	if r := recover(); r != nil {
+		log.Error("recovered", "in", what, "panic", r)
+		failed()
+	}
+}
+
 // Built-in image preview.
 
 // maxImagePixels refuses images whose header claims more pixels than this (a small
@@ -207,7 +217,8 @@ func (m *model) rerenderPreviewForWidth() tea.Cmd {
 const maxImagePixels = 50_000_000
 
 // decodeImage decodes a PNG, JPEG, GIF, BMP, TIFF or WebP image.
-func decodeImage(r io.ReadSeeker) (image.Image, string, error) {
+func decodeImage(r io.ReadSeeker) (img image.Image, format string, err error) {
+	defer contain("image", func() { img, err = nil, imageError("damaged image") })
 	cfg, format, err := image.DecodeConfig(r)
 	if err != nil {
 		return nil, "", err
@@ -218,7 +229,7 @@ func decodeImage(r io.ReadSeeker) (image.Image, string, error) {
 	if _, err := r.Seek(0, io.SeekStart); err != nil {
 		return nil, format, err
 	}
-	img, _, err := image.Decode(r)
+	img, _, err = image.Decode(r)
 	return img, format, err
 }
 

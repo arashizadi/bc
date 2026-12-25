@@ -260,7 +260,8 @@ func fileHead(path string) (shown, text []string, note string) {
 	for i := 0; i < 3 && len(b) > 0 && !utf8.Valid(b) && n == infoMaxRead; i++ {
 		b = b[:len(b)-1]
 	}
-	if !isLikelyText(b) {
+	b, ok := asText(b)
+	if !ok {
 		return nil, nil, uiText("info_binary", nil, "Binary file — Enter opens a full preview")
 	}
 	if len(b) == 0 {

@@ -105,11 +105,12 @@ func (m model) buildAttachments() (out []aichat.Attachment, notes []string) {
 			continue
 		}
 		data, err := readFileHead(a.path, aiAttachMaxFile+1)
+		data, isText := asText(data)
 		switch {
 		case err != nil:
 			notes = append(notes, name+": "+err.Error())
 			continue
-		case !isLikelyText(data):
+		case !isText:
 			notes = append(notes, uiText("m_ai_note_binary", map[string]any{"Name": name}, name+": binary, not sent"))
 			continue
 		case total+len(data) > aiAttachMaxTotal:
