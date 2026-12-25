@@ -11,8 +11,8 @@ import (
 	"sync"
 	"time"
 
+	"charm.land/cvt"
 	uv "github.com/charmbracelet/ultraviolet"
-	"github.com/charmbracelet/x/vt"
 	"github.com/charmbracelet/x/xpty"
 )
 
@@ -20,7 +20,7 @@ import (
 // PTY output is applied on a background goroutine while the UI renders and sends keys.
 type Terminal struct {
 	mu     sync.Mutex
-	emu    *vt.Emulator
+	emu    *cvt.Emulator
 	pty    xpty.Pty
 	cmd    *exec.Cmd
 	cancel context.CancelFunc
@@ -124,7 +124,7 @@ func Start(argv []string, dir string, w, h int) (*Terminal, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	t := &Terminal{
-		emu: vt.NewEmulator(w, h), pty: p, cmd: cmd, cancel: cancel,
+		emu: cvt.NewEmulator(w, h), pty: p, cmd: cmd, cancel: cancel,
 		Updates: make(chan struct{}, 1), Exited: make(chan struct{}),
 		input: inputQueue{ready: make(chan struct{}, 1)},
 	}
