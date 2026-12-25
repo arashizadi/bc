@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/arash/bc/internal/archive"
 	"github.com/arash/bc/internal/config"
 	"github.com/arash/bc/internal/integration"
 	"github.com/charmbracelet/x/ansi"
@@ -200,4 +202,34 @@ func configuredReaders(rules map[string]config.ReaderRule) []string {
 	}
 	slices.Sort(out)
 	return slices.Compact(out)
+}
+
+// copyFromArchiveCmd copies a text file out of an archive to a private temp folder in the
+// background; it is opened read-only when it is there. Other files are refused: without a
+// reader the system would open them, which runs programs.
+func copyFromArchiveCmd(p string) tea.Cmd {
+	return func() tea.Msg {
+		msg := remoteDownloadedMsg{Remote: p}
+		a, inner, ok := parseArcPath(p)
+		if !ok {
+			msg.Err = errors.New("invalid archive path")
+			return msg
+		}
+		dir, err := os.MkdirTemp("", "bc-archive-")
+		if err != nil {
+			msg.Err = err
+			return msg
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+		defer cancel()
+		name := path.Base(inner)
+		msg.Local = filepath.Join(dir, name)
+		if msg.Err = archive.Extract(ctx, a, []string{inner}, dir, nil); msg.Err == nil && !readableText(msg.Local) {
+			msg.Err = errors.New(uiText("m_err_archive_not_text", map[string]any{"Name": safeName(name)}, name+" is not a text file"))
+		}
+		if msg.Err != nil {
+			_ = os.RemoveAll(dir)
+		}
+		return msg
+	}
 }

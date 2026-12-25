@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -648,6 +649,12 @@ func (m *model) openInEditor(path string, readOnly bool) (tea.Cmd, error) {
 		remoteCmd := integration.TerminalEditorCommand() + " " + remoteShellPath(rp)
 		cmd := exec.Command("ssh", sshCommandArgs(c, remoteCmd, "-t")...)
 		return tea.ExecProcess(cmd, func(err error) tea.Msg { return editorDoneMsg{Path: path, Err: err} }), nil
+	}
+	if isArcPath(path) {
+		if !readOnly {
+			return nil, errors.New(uiText("m_err_archive_edit", nil, "files in an archive cannot be edited; copy it out first"))
+		}
+		return copyFromArchiveCmd(path), nil
 	}
 	if readOnly {
 		if cmd, ok, err := m.openInReader(path); ok {

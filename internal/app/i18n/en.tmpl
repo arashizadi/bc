@@ -742,6 +742,8 @@ your terminal palette). Layouts: F11 Pane Manager chooses tiled, accordion, sing
 {{define "preview_meta_reader"}}Reader{{end}}
 {{define "reader_not_installed"}}not installed{{end}}
 {{define "m_err_reader_missing"}}{{.Program}} is not installed (see "readers" in config.yaml){{end}}
+{{define "m_err_archive_edit"}}files in an archive cannot be edited; copy it out first{{end}}
+{{define "m_err_archive_not_text"}}{{.Name}} is not a text file; copy it out to open it{{end}}
 {{define "st_closed_reader"}}Closed {{.Path}}{{end}}
 {{define "st_reader_failed"}}{{.Program}} failed: {{.Error}}{{end}}
 {{define "hint_preview_text"}}↑↓ PgUp PgDn: scroll  Enter: close  Esc: close{{end}}

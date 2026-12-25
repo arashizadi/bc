@@ -1,6 +1,7 @@
 package app
 
 import (
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -210,5 +211,35 @@ func TestExampleConfig_ReadersParse(t *testing.T) {
 	}
 	if len(cfg.Readers) != 2 || len(cfg.Readers["*"].Terminal) == 0 || len(cfg.Readers[".md"].Preview) == 0 {
 		t.Fatalf("%+v", cfg.Readers)
+	}
+}
+
+func TestReader_FilesInArchivesOpenAsACopy(t *testing.T) {
+	root := t.TempDir()
+	zp := filepath.Join(root, "a.zip")
+	makeZip(t, zp, map[string]string{"docs/readme.md": "# bundle", "tool.exe": "MZ\x00\x01"})
+	m := newTestModel(t, root, root)
+	open := func(inner string) remoteDownloadedMsg {
+		cmd, err := m.openInEditor(arcPath(zp, inner), true)
+		if err != nil || cmd == nil {
+			t.Fatalf("%s: cmd=%v err=%v", inner, cmd != nil, err)
+		}
+		return cmd().(remoteDownloadedMsg)
+	}
+	msg := open("docs/readme.md")
+	if msg.Err != nil {
+		t.Fatal(msg.Err)
+	}
+	t.Cleanup(func() { os.RemoveAll(filepath.Dir(msg.Local)) })
+	if b, err := os.ReadFile(msg.Local); err != nil || string(b) != "# bundle" || filepath.Base(msg.Local) != "readme.md" {
+		t.Fatalf("copy %s: %q %v", msg.Local, b, err)
+	}
+	if msg := open("tool.exe"); msg.Err == nil {
+		t.Error("a program in an archive must not be handed to the system")
+	} else if _, err := os.Stat(filepath.Dir(msg.Local)); err == nil {
+		t.Error("the refused copy should be removed")
+	}
+	if _, err := m.openInEditor(arcPath(zp, "docs/readme.md"), false); err == nil {
+		t.Error("editing inside an archive should be refused")
 	}
 }

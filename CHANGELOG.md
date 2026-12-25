@@ -118,6 +118,8 @@ Fixes and features from the [2026-11 audit](docs/AUDIT-2026-11.md).
 - What is behind an open dialog is always up to date.
 - Text stays readable when the theme and the terminal background disagree.
 - The info pane renders Markdown, and follows changes to the file it shows.
+- Enter in the preview of a text file inside an archive opens a read-only copy; it used to
+  hand the editor a path that does not exist.
 
 ### Engineering
 
