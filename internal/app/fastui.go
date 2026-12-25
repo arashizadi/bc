@@ -2,9 +2,11 @@ package app
 
 import (
 	"fmt"
+	"hash/maphash"
 	"image/color"
 	"strings"
 	"sync"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -272,7 +274,7 @@ type renderCache struct {
 	wmKey, wmView   string // Pane Manager
 	monKey, monView string // monitor window
 	fkKey, fkView   string // function-key footer
-	baseKey         string // panes, header, and status behind an open dialog
+	baseKey         uint64 // panes, header, and status behind an open dialog
 	baseView        string
 
 	summaries map[*fs.Entry]paneSummary // folder totals per listing
@@ -366,7 +368,7 @@ func (m model) baseFrame() string {
 		return m.renderBase()
 	}
 	key := m.baseFrameKey()
-	if m.rc.baseKey == key {
+	if m.rc.baseView != "" && m.rc.baseKey == key {
 		return m.rc.baseView
 	}
 	out := m.renderBase()
@@ -374,31 +376,81 @@ func (m model) baseFrame() string {
 	return out
 }
 
-// baseFrameKey covers every input of renderBase. Listings are identified by their backing
-// array, which every (re)load allocates anew, so changed contents always change the key.
-func (m model) baseFrameKey() string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "%d|%d|%d|%s|%d|%d|%d|%d|%v|%v|%v|%s|%s|%d|%v", themeGen, m.width, m.height, m.currentLayout(),
-		m.paneStart, m.activePane, m.prevPane, m.sortIndex, m.cfg.ShowHidden, m.showMonitorBar, m.utilityVisible,
-		m.status, m.jobStatusLine(), m.navTabs.Active, m.blockingMode)
-	fmt.Fprintf(&b, "|%d|%d|%d|%s|%s|%d|%d|%s|%d", len(m.globalSelection), len(m.queue.Tasks), len(m.shiftQueue.Tasks),
-		m.queuePolicy, m.jumpBuffer, len(m.navTabs.Items), len(m.kubeItems), m.infoCache.Path, m.infoScroll)
-	fmt.Fprint(&b, gridSpec(m.grid), m.panesPerScreen, m.renderIcons, m.reducedMotion, m.renderShadows)
-	if m.showMonitorBar {
-		b.WriteString(m.monitorBarText())
-	}
-	if m.utilityVisible {
-		b.WriteString(m.utilitySummary())
-	}
-	for _, t := range m.navTabs.Items {
-		b.WriteString("|" + t.Name)
-	}
-	for _, p := range m.panes {
-		fmt.Fprintf(&b, "|%s|%s|%d|%v|%s|%s|%s|%d|%d", p.Path, p.Mode, p.Cursor, p.Loading, p.Error, p.Filter, p.ExtFilter,
-			len(p.Entries), len(p.LocalSelection))
-		if len(p.Entries) > 0 {
-			fmt.Fprintf(&b, "|%p", &p.Entries[0])
+// frameSeed seeds the hash of baseFrameKey.
+var frameSeed = maphash.MakeSeed()
+
+// baseFrameKey is a hash of everything renderBase shows. Rows are hashed as they stand, not
+// by the identity of the listing: sorting reorders a listing in place, and marks, sizes,
+// and git states change without a new listing.
+func (m model) baseFrameKey() uint64 {
+	var h maphash.Hash
+	h.SetSeed(frameSeed)
+	str := func(ss ...string) {
+		for _, s := range ss {
+			maphash.WriteComparable(&h, s)
 		}
 	}
-	return b.String()
+	num := func(ns ...int) {
+		for _, n := range ns {
+			maphash.WriteComparable(&h, n)
+		}
+	}
+	flag := func(bs ...bool) {
+		for _, b := range bs {
+			maphash.WriteComparable(&h, b)
+		}
+	}
+	header, _ := m.renderHeader()
+	jumping := m.jumpBuffer != "" && time.Now().Before(m.jumpUntil)
+	str(header, m.status, m.jobStatusLine(), m.jumpBuffer, string(m.currentLayout()), fmt.Sprint(gridSpec(m.grid)))
+	num(int(themeGen), m.width, m.height, m.paneStart, m.activePane, m.prevPane, m.sortIndex, m.panesPerScreen, m.infoScroll)
+	flag(jumping, m.cfg.SortAsc, m.renderIcons, m.showMonitorBar, m.utilityVisible)
+	if m.showMonitorBar {
+		str(m.monitorBarText())
+	}
+	if m.utilityVisible {
+		str(m.utilitySummary())
+	}
+	for _, r := range m.paneRects() {
+		p := &m.panes[r.idx]
+		focused := m.paneFocused(r.idx)
+		num(r.idx, r.x, r.y, r.w, r.rows, r.totalLines, len(p.Entries), p.Cursor)
+		flag(focused, p.Loading)
+		str(p.Path, p.Mode, p.Error, p.Filter, p.ExtFilter)
+		if p.isInfo() {
+			v := m.infoCache
+			str(v.Path, v.Title, v.Note)
+			str(v.Body...)
+			for _, kv := range v.Meta {
+				str(kv[0], kv[1])
+			}
+			continue
+		}
+		free, known := m.freeSpaceOf(p.Path)
+		maphash.WriteComparable(&h, m.summaryOf(*p))
+		num(int(free))
+		flag(known)
+		if len(p.LocalSelection) > 0 {
+			str(m.selectionSummary(*p))
+		}
+		shown := m.jumpMatches(*p, focused)
+		n := rowCount(*p, shown)
+		start := scrollStart(p.Top, cursorRow(p.Cursor, shown), n, r.rows)
+		num(start, n)
+		for i := start; i < min(n, start+r.rows); i++ {
+			e := &p.Entries[i]
+			if shown != nil {
+				e = &p.Entries[shown[i]]
+			}
+			mark, _, _ := m.rowMark(p, e.Path)
+			str(e.Path, mark, m.dirSizeLabel(e.Path), m.gitMark(e.Path, e.IsDir))
+			num(int(e.Size), int(e.ModTime.UnixNano()))
+			flag(e.IsDir, e.CloudOnly)
+			if it, ok := m.kubeItems[e.Path]; ok {
+				str(it.Status, fmt.Sprint(it.Meta))
+				flag(it.Warn)
+			}
+		}
+	}
+	return h.Sum64()
 }

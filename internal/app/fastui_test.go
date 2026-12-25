@@ -204,12 +204,50 @@ func TestPadBlockAndColorLines_MatchLipgloss(t *testing.T) {
 	}
 }
 
+// Whatever changes while a dialog is open, the frame behind it equals a fresh one.
+func TestBaseFrame_NeverStale(t *testing.T) {
+	m, root := paneModel(t, 60, 140, 30)
+	writeFile(t, filepath.Join(root, "sub", "x"), "x")
+	m.reloadKeepingCursor(&m.panes[0])
+	m.openPrefsMenuAt(0)
+	p := &m.panes[0]
+	file, sub := p.Entries[5].Path, filepath.Join(root, "sub")
+	for _, c := range []struct {
+		name   string
+		change func()
+	}{
+		{"sort direction", func() { m.cfg.SortAsc = !m.cfg.SortAsc }},
+		{"sorted in place", func() { m.resortPanes() }},
+		{"scrolled", func() { p.Cursor, p.Top = 30, 20 }},
+		{"back to top", func() { p.Cursor, p.Top = 3, 0 }},
+		{"selected", func() { p.LocalSelection[file] = struct{}{} }},
+		{"other selected", func() { delete(p.LocalSelection, file); p.LocalSelection[p.Entries[6].Path] = struct{}{} }},
+		{"selected everywhere", func() { m.globalSelection[file] = struct{}{} }},
+		{"folder size", func() { m.dirSizes = map[string]dirSize{sub: {Bytes: 123456, Files: 3}} }},
+		{"global filter", func() { m.globalFilter = "file" }},
+		{"icons", func() { m.renderIcons = !m.renderIcons }},
+		{"free space", func() { m.freeSpaces = map[string]freeSpace{volumeOf(root): {bytes: 987654321, known: true}} }},
+		{"local filter", func() { p.Filter = "file" }},
+		{"monitor bar", func() { m.showMonitorBar = true }},
+		{"theme", func() { m.cycleTheme() }},
+	} {
+		before := m.baseFrame()
+		c.change()
+		want := m.renderBase()
+		if got := m.baseFrame(); got != want {
+			t.Errorf("%s: the frame behind the dialog is stale", c.name)
+		} else if want == before && c.name != "sorted in place" {
+			t.Errorf("%s: changes nothing on screen, so it checks nothing", c.name)
+		}
+	}
+}
+
 // The panes behind a dialog are reused only while nothing they show has changed.
 func TestBaseFrame_CachedBehindDialogsAndInvalidated(t *testing.T) {
 	m := paneFixture(t, 140, 30)
 	m.openWindowManager()
 	first := m.baseFrame()
-	if m.rc.baseKey == "" || m.baseFrame() != first {
+	if m.rc.baseView == "" || m.baseFrame() != first {
 		t.Fatal("the background should be cached while a dialog is open")
 	}
 	// A listing that changes underneath (e.g. the watcher reloads the folder) shows up.
