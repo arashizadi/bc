@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -169,5 +170,91 @@ func TestTrashBrowser_RestoresWhereItCameFrom(t *testing.T) {
 	m.submitConfirmPrompt()
 	if len(restored) != 2 || restored[0] != "report.docx->" || restored[1] != "photo.jpg->"+root {
 		t.Fatalf("restored = %v", restored)
+	}
+}
+
+func TestUndo_CaseOnlyRename(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "readme"), "r")
+	m := newTestModel(t, root, root)
+	cursorTo(t, &m, "readme")
+	m.beginRename()
+	m.prompts.Input = "README"
+	m.submitPrompt()
+	m.undoLast()
+	if got := dirNames(t, root); len(got) != 1 || got[0] != "readme" {
+		t.Fatalf("names = %v (%s)", got, m.status)
+	}
+}
+
+func TestUndo_KeepsWhatCouldNotBeRestored(t *testing.T) {
+	src, dst := t.TempDir(), t.TempDir()
+	for _, n := range []string{"a", "b"} {
+		writeFile(t, filepath.Join(dst, n), n)
+	}
+	writeFile(t, filepath.Join(src, "a"), "in the way")
+	m := newTestModel(t, src, dst)
+	m.pushUndo(undoRec{kind: undoCreate, pairs: [][2]string{{filepath.Join(src, "nothing")}}})
+	m.pushUndo(undoRec{kind: undoMove, pairs: [][2]string{{filepath.Join(src, "a"), filepath.Join(dst, "a")}, {filepath.Join(src, "b"), filepath.Join(dst, "b")}}})
+	m.undoLast()
+	if b, _ := os.ReadFile(filepath.Join(src, "b")); string(b) != "b" {
+		t.Fatalf("the other item should still come back: %q (%s)", b, m.status)
+	}
+	if len(m.undo) != 2 || len(m.undo[1].pairs) != 1 {
+		t.Fatalf("the failed item should stay undoable: %+v", m.undo)
+	}
+	os.Remove(filepath.Join(src, "a"))
+	m.undoLast()
+	if b, _ := os.ReadFile(filepath.Join(src, "a")); string(b) != "a" || len(m.undo) != 1 {
+		t.Fatalf("second try: %q %+v (%s)", b, m.undo, m.status)
+	}
+	// A record that never works does not block the ones before it.
+	m.pushUndo(undoRec{kind: undoMove, pairs: [][2]string{{filepath.Join(src, "x"), filepath.Join(dst, "gone")}}})
+	m.undoLast()
+	m.undoLast()
+	if len(m.undo) != 1 {
+		t.Fatalf("stuck record: %+v", m.undo)
+	}
+}
+
+func TestUndo_MoveBetweenDrivesRunsAsAJob(t *testing.T) {
+	src, dst := t.TempDir(), t.TempDir()
+	writeFile(t, filepath.Join(dst, "a.txt"), "a")
+	osRename = func(string, string) error {
+		return errors.New("The system cannot move the file to a different disk drive.")
+	}
+	t.Cleanup(func() { osRename = os.Rename })
+	m := newTestModel(t, src, dst)
+	m.pushUndo(undoRec{kind: undoMove, pairs: [][2]string{{filepath.Join(src, "a.txt"), filepath.Join(dst, "a.txt")}}})
+	m.undoLast()
+	pumpJob(t, &m, nil)
+	if b, err := os.ReadFile(filepath.Join(src, "a.txt")); err != nil || string(b) != "a" {
+		t.Fatalf("not moved back: %q %v (%s)", b, err, m.status)
+	}
+	if len(m.undo) != 0 {
+		t.Fatalf("undoing must not be undoable itself: %+v", m.undo)
+	}
+}
+
+func TestUndo_ReplaceLeavesLaterEditsAlone(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	root := t.TempDir()
+	one, two := filepath.Join(root, "1.txt"), filepath.Join(root, "2.txt")
+	writeFile(t, one, "old text")
+	writeFile(t, two, "old text")
+	m := newTestModel(t, root, root)
+	m.searchQuery, m.searchReplace, m.searchMode = "old", "new", true
+	m.refreshSearchResults()
+	m.applySearchReplaceAll()
+	m.applySearchReplaceAll()
+	writeFile(t, two, "new text, and my work since")
+	m.undoLast()
+	a, _ := os.ReadFile(one)
+	b, _ := os.ReadFile(two)
+	if string(a) != "old text" || string(b) != "new text, and my work since" {
+		t.Fatalf("one=%q two=%q (%s)", a, b, m.status)
+	}
+	if !strings.Contains(m.status, "edited") {
+		t.Fatalf("the user should learn about it: %q", m.status)
 	}
 }

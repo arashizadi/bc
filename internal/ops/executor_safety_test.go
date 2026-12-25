@@ -203,11 +203,11 @@ func TestValidateSource_RejectsRootsAndRelative(t *testing.T) {
 
 func TestIsCrossDevice(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		if !isCrossDevice(&os.LinkError{Op: "rename", Err: errNotSameDevice}) {
+		if !IsCrossDevice(&os.LinkError{Op: "rename", Err: errNotSameDevice}) {
 			t.Fatal("ERROR_NOT_SAME_DEVICE not detected")
 		}
 	}
-	if isCrossDevice(errors.New("permission denied")) {
+	if IsCrossDevice(errors.New("permission denied")) {
 		t.Fatal("false positive")
 	}
 }

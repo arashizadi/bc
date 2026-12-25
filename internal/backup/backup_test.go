@@ -24,7 +24,7 @@ func TestSet_AddOpenRestore(t *testing.T) {
 	if err != nil || len(again.Entries) != 1 || again.Entries[0].Original != f {
 		t.Fatalf("open: %+v %v", again, err)
 	}
-	if done, err := again.Restore(); err != nil || len(done) != 1 {
+	if done, _, err := again.Restore(); err != nil || len(done) != 1 {
 		t.Fatalf("restore: %v %v", done, err)
 	}
 	if b, _ := os.ReadFile(f); string(b) != "old" {
@@ -34,7 +34,7 @@ func TestSet_AddOpenRestore(t *testing.T) {
 
 func TestSet_RejectsBackupNamesWithSeparators(t *testing.T) {
 	s := &Set{Dir: t.TempDir(), Entries: []Entry{{Original: filepath.Join(t.TempDir(), "x"), Backup: "../evil"}}}
-	if _, err := s.Restore(); err == nil {
+	if _, _, err := s.Restore(); err == nil {
 		t.Fatal("a manifest pointing outside its folder must be refused")
 	}
 }

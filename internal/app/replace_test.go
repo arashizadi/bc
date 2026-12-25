@@ -118,7 +118,7 @@ func TestReplace_BackupAndJournalAllowRestore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := set.Restore(); err != nil {
+	if _, _, err := set.Restore(); err != nil {
 		t.Fatal(err)
 	}
 	if got := read(t, f); got != "old one\n" {

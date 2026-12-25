@@ -271,7 +271,7 @@ func (r *runner) replace(kind TaskType, src, dst string) error {
 			}
 			return nil
 		}
-		if !isCrossDevice(err) {
+		if !IsCrossDevice(err) {
 			return fmt.Errorf("move %s to %s: %w", src, dst, err)
 		}
 	}
@@ -359,7 +359,7 @@ func (r *runner) movePath(src, dst string) error {
 	if err := os.Rename(src, dst); err == nil {
 		r.addBytes(treeSize(r.ctl.Ctx, dst))
 		return nil
-	} else if !isCrossDevice(err) {
+	} else if !IsCrossDevice(err) {
 		return fmt.Errorf("move %s to %s: %w", src, dst, err)
 	}
 	// Across drives a move is a copy, flushed to disk, then a delete of the source.
@@ -806,7 +806,9 @@ func CaseInsensitiveFS() bool {
 // errNotSameDevice is ERROR_NOT_SAME_DEVICE returned by MoveFileEx on Windows.
 const errNotSameDevice = syscall.Errno(17)
 
-func isCrossDevice(err error) bool {
+// IsCrossDevice reports whether a rename failed because source and target are on different
+// drives.
+func IsCrossDevice(err error) bool {
 	if errno, ok := errors.AsType[syscall.Errno](err); ok {
 		if runtime.GOOS == "windows" {
 			if errno == errNotSameDevice {

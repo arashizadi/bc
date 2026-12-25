@@ -163,7 +163,13 @@ func writeEdited(set *backup.Set, path string, old, content []byte) error {
 	if fi, err := os.Stat(path); err == nil {
 		perm = fi.Mode().Perm()
 	}
-	return atomicfile.WriteFile(path, content, perm)
+	if err := atomicfile.WriteFile(path, content, perm); err != nil {
+		return err
+	}
+	if set != nil {
+		return set.Edited(path, content)
+	}
+	return nil
 }
 
 // newBackupSet starts a backup set for an edit (nil, with no error, if there is nowhere to

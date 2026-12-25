@@ -9,9 +9,11 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/arash/bc/internal/integration"
+	"github.com/arash/bc/internal/ops"
 	"github.com/arash/bc/internal/prompt"
 )
 
@@ -110,6 +112,9 @@ func planRename(items []string, pattern string) ([]renamePair, error) {
 				ext = ""
 			}
 			stem := strings.TrimSuffix(base, ext)
+			if stem == "" { // ".bashrc" is all name
+				stem, ext = base, ""
+			}
 			var date string
 			if fi, err := os.Stat(p); err == nil {
 				date = fi.ModTime().Format("2006-01-02")
@@ -144,6 +149,9 @@ func parseSed(p string) (*regexp.Regexp, string, bool, error) {
 		return nil, "", false, nil
 	}
 	parts := strings.Split(p[2:], string(d))
+	if len(parts) != 3 && d != '/' {
+		return nil, "", false, nil // a template that starts with "s-" or "s_"
+	}
 	if len(parts) != 3 {
 		return nil, "", true, errors.New(uiText("m_err_bulk_sed", nil, "use s/regex/replacement/ (flags: i)"))
 	}
@@ -163,7 +171,7 @@ func checkPlan(items []string, newName func(i int) (string, error)) []renamePair
 	pairs := make([]renamePair, len(items))
 	moving := map[string]bool{}
 	for _, it := range items {
-		moving[strings.ToLower(it)] = true
+		moving[compareKey(it)] = true
 	}
 	seen := map[string]int{}
 	for i, it := range items {
@@ -179,7 +187,7 @@ func checkPlan(items []string, newName func(i int) (string, error)) []renamePair
 			pairs[i].err = err.Error()
 			continue
 		}
-		key := strings.ToLower(pairs[i].to)
+		key := compareKey(pairs[i].to)
 		if j, dup := seen[key]; dup {
 			pairs[i].err = uiText("m_err_bulk_dup", map[string]any{"Name": filepath.Base(items[j])}, "same new name as another item")
 			continue
@@ -206,30 +214,48 @@ func (m *model) applyRename(pairs []renamePair) error {
 	if len(todo) == 0 {
 		return errors.New(uiText("m_err_bulk_unchanged", nil, "No names change"))
 	}
-	temps := make([]string, len(todo))
-	for i, pr := range todo {
-		temps[i] = filepath.Join(filepath.Dir(pr.from), fmt.Sprintf(".bc-rename-%d-%d", os.Getpid(), i))
-		if err := os.Rename(pr.from, temps[i]); err != nil {
-			for j := i - 1; j >= 0; j-- { // put everything back
-				_ = os.Rename(temps[j], todo[j].from)
-			}
-			return err
-		}
+	if err := renameAll(todo); err != nil {
+		return err
 	}
-	var done [][2]string
+	done := make([][2]string, len(todo))
 	for i, pr := range todo {
-		if err := os.Rename(temps[i], pr.to); err != nil {
-			for j := i; j < len(todo); j++ {
-				_ = os.Rename(temps[j], todo[j].from)
-			}
-			if len(done) > 0 {
-				m.pushUndo(undoRec{kind: undoRename, pairs: done})
-			}
-			return err
-		}
-		done = append(done, [2]string{pr.from, pr.to})
+		done[i] = [2]string{pr.from, pr.to}
 	}
 	m.pushUndo(undoRec{kind: undoRename, pairs: done})
+	return nil
+}
+
+// renameAll renames every pair or none. It goes through temporary names, so names can be
+// swapped; when a step fails, everything is put back the same way.
+func renameAll(todo []renamePair) error {
+	stamp := time.Now().UnixNano()
+	temps := make([]string, len(todo))
+	restore := func(n int, cause error) error { // temps[:n] back to their first names
+		for i := range n {
+			if err := ops.RenamePath(temps[i], todo[i].from); err != nil {
+				cause = fmt.Errorf("%w (%s is now at %s: %w)", cause, todo[i].from, temps[i], err)
+			}
+		}
+		return cause
+	}
+	for i, pr := range todo {
+		temps[i] = filepath.Join(filepath.Dir(pr.from), fmt.Sprintf(".bc-rename-%d-%d", stamp, i))
+		if err := ops.RenamePath(pr.from, temps[i]); err != nil {
+			return restore(i, err)
+		}
+	}
+	for i, pr := range todo {
+		if err := ops.RenamePath(temps[i], pr.to); err != nil {
+			// The new names given so far may be the old names of others: free them all
+			// before anything goes back.
+			for j := range i {
+				if rerr := ops.RenamePath(todo[j].to, temps[j]); rerr != nil {
+					err = fmt.Errorf("%w (and %s could not be renamed back: %w)", err, todo[j].to, rerr)
+				}
+			}
+			return restore(len(todo), err)
+		}
+	}
 	return nil
 }
 

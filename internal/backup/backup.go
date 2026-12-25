@@ -8,6 +8,8 @@
 package backup
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,6 +27,9 @@ import (
 type Entry struct {
 	Original string `json:"original"`
 	Backup   string `json:"backup"` // file name inside the set folder
+	// Edited is the SHA-256 of the file after bc's edit: a file that no longer has it was
+	// changed since, and restoring would lose that work.
+	Edited string `json:"edited,omitempty"`
 }
 
 // Set is one group of backups taken before an edit.
@@ -62,6 +67,22 @@ func (s *Set) Add(original string, content []byte) error {
 	return s.Save()
 }
 
+// Edited records the new content written to original after Add.
+func (s *Set) Edited(original string, content []byte) error {
+	for i := len(s.Entries) - 1; i >= 0; i-- {
+		if s.Entries[i].Original == original {
+			s.Entries[i].Edited = hash(content)
+			return s.Save()
+		}
+	}
+	return nil
+}
+
+func hash(b []byte) string {
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
 // Save writes the manifest (Add saves after every file, so a crash keeps what was taken).
 func (s *Set) Save() error {
 	b, err := json.MarshalIndent(s.Entries, "", "  ")
@@ -85,27 +106,33 @@ func Open(dir string) (*Set, error) {
 }
 
 // Restore writes every backed-up file back to its original path and returns the paths
-// restored. Files keep their current permissions.
-func (s *Set) Restore() ([]string, error) {
-	var done []string
+// restored, and those left alone because they were changed after bc's edit. Files keep
+// their current permissions.
+func (s *Set) Restore() (done, changed []string, err error) {
 	for _, e := range s.Entries {
 		if strings.ContainsAny(e.Backup, `/\`) {
-			return done, fmt.Errorf("invalid backup name %q", e.Backup)
+			return done, changed, fmt.Errorf("invalid backup name %q", e.Backup)
 		}
 		b, err := os.ReadFile(filepath.Join(s.Dir, e.Backup))
 		if err != nil {
-			return done, err
+			return done, changed, err
+		}
+		if e.Edited != "" {
+			if now, err := os.ReadFile(e.Original); err == nil && hash(now) != e.Edited && hash(now) != hash(b) {
+				changed = append(changed, e.Original)
+				continue
+			}
 		}
 		perm := os.FileMode(0o644)
 		if fi, err := os.Stat(e.Original); err == nil {
 			perm = fi.Mode().Perm()
 		}
 		if err := atomicfile.WriteFile(e.Original, b, perm); err != nil {
-			return done, err
+			return done, changed, err
 		}
 		done = append(done, e.Original)
 	}
-	return done, nil
+	return done, changed, nil
 }
 
 // Prune removes the oldest sets under root beyond keep, and any older than maxAge.

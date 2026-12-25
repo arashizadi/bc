@@ -23,7 +23,7 @@ type compareStats struct {
 }
 
 func compareKey(name string) string {
-	if localNamesAreWindows() {
+	if ops.CaseInsensitiveFS() {
 		return strings.ToLower(name)
 	}
 	return name

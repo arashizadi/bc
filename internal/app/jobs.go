@@ -436,7 +436,9 @@ func (m *model) finishJob(job *opJob, msg opDoneMsg) {
 		m.finishDeleteJob(job, msg, elapsed)
 		return
 	}
-	m.recordPlaced(job.tasks, msg.Placed)
+	if job.source != "undo" { // or undoing again would redo it
+		m.recordPlaced(job.tasks, msg.Placed)
+	}
 	m.jobHooks(job, msg)
 	m.planJobDone(job, msg)
 	entry := journal.Entry{ID: job.journalID, Kind: jobKind(job.tasks), Source: job.source, Status: journal.StatusOK, Done: len(msg.Completed), Total: len(job.tasks), Elapsed: elapsed.String(), Tasks: job.tasks}

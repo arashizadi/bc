@@ -180,14 +180,15 @@ type model struct {
 	dirSizes           map[string]dirSize        // folder sizes computed on demand (Alt+S)
 	focused            bool                      // the terminal has focus (focus reports; assumed until told otherwise)
 	undo               []undoRec                 // reversible changes of this session (Ctrl+Z)
-	pendingUndo        *undoRec                  // a copy undo waiting for confirmation
-	trashItems         []trash.Item              // the trash browser's items
-	bulkItems          []string                  // items of the open bulk rename
-	bulkLast           string                    // the pattern the preview was built for
-	syncPlan           *ops.Task                 // the sync waiting for confirmation
-	gitRepos           map[string]gitRepo        // git status per work tree root
-	gitPending         map[string]bool           // status runs in flight
-	gitStale           bool                      // panes changed: refresh git status
+	undoSeq            int
+	pendingUndo        *undoRec           // a copy undo waiting for confirmation
+	trashItems         []trash.Item       // the trash browser's items
+	bulkItems          []string           // items of the open bulk rename
+	bulkLast           string             // the pattern the preview was built for
+	syncPlan           *ops.Task          // the sync waiting for confirmation
+	gitRepos           map[string]gitRepo // git status per work tree root
+	gitPending         map[string]bool    // status runs in flight
+	gitStale           bool               // panes changed: refresh git status
 	cmdSeq             int
 	paletteRuns        []int  // run IDs at the top of the Ctrl+R palette
 	themeOverride      string // preset chosen in Preferences; "" follows config

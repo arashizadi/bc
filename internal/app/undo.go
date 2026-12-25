@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -38,10 +39,14 @@ type undoRec struct {
 	pairs [][2]string // rename/move/copy: {original, now}; create/trash: {path, ""}
 	when  time.Time
 	dir   string // replace: backup set folder
+	seq   int    // identifies the record
+	stuck bool   // an undo already failed without restoring anything
 }
 
 func (m *model) pushUndo(r undoRec) {
 	r.when = time.Now()
+	m.undoSeq++
+	r.seq = m.undoSeq
 	m.undo = append(m.undo, r)
 	if len(m.undo) > maxUndo {
 		m.undo = m.undo[len(m.undo)-maxUndo:]
@@ -72,17 +77,36 @@ func (m *model) undoLast() tea.Cmd {
 			[]string{uiText("m_opt_no", nil, "No"), uiText("m_opt_undo_copy_trash", nil, "Move the copies to the trash")}, 0)
 		return nil
 	}
-	m.undo = m.undo[:len(m.undo)-1]
-	n, err := m.applyUndo(r)
+	m.runUndo(r)
+	return nil
+}
+
+// runUndo reverses r, which leaves the list unless some of its items could not be restored:
+// those can be tried again. A record that fails twice in a row without any progress is
+// dropped, so it does not block the changes before it.
+func (m *model) runUndo(r undoRec) {
+	at := slices.IndexFunc(m.undo, func(u undoRec) bool { return u.seq == r.seq })
+	if at < 0 {
+		return
+	}
+	n, left, err := m.applyUndo(r)
+	switch {
+	case err == nil || len(left) == 0 || r.stuck && n == 0:
+		m.undo = slices.Delete(m.undo, at, at+1)
+	default:
+		m.undo[at].pairs, m.undo[at].stuck = left, n == 0
+	}
 	m.reportUndo(r, n, err)
 	m.refreshAll()
-	return nil
 }
 
 func (m *model) reportUndo(r undoRec, n int, err error) {
 	if err != nil {
 		m.status = uiText("m_status_undo_failed", map[string]any{"Error": err.Error(), "Done": n}, "Undo failed: "+err.Error())
 		return
+	}
+	if n == 0 {
+		return // a background job reports itself
 	}
 	m.status = uiText("m_status_undone", map[string]any{"Kind": undoLabel(r.kind), "Count": n}, "Undone")
 }
@@ -103,64 +127,112 @@ func undoLabel(k undoKind) string {
 	return uiText("undo_kind_replace", nil, "replace")
 }
 
-// applyUndo performs the reverse change and returns how many items it restored.
-func (m *model) applyUndo(r undoRec) (int, error) {
-	done := 0
-	switch r.kind {
-	case undoRename, undoMove:
-		for _, pr := range r.pairs {
-			orig, now := pr[0], pr[1]
-			if exists(orig) {
-				return done, fmt.Errorf("%s exists again; not replacing it", orig)
-			}
-			if !exists(now) {
-				return done, fmt.Errorf("%s is gone", now)
-			}
-			if err := os.MkdirAll(filepath.Dir(orig), 0o755); err != nil {
-				return done, err
-			}
-			if err := os.Rename(now, orig); err != nil {
-				return done, fmt.Errorf("move %s back: %w", now, err)
-			}
-			done++
-		}
-	case undoCreate:
-		for _, pr := range r.pairs {
-			p := pr[0]
-			fi, err := os.Lstat(p)
-			if err != nil {
+// applyUndo performs the reverse change. It returns how many items it restored, the pairs
+// that could not be, and the first reason. One failing item does not stop the others.
+func (m *model) applyUndo(r undoRec) (done int, left [][2]string, first error) {
+	each := func(fn func(pr [2]string) error) {
+		for _, pr := range slices.Backward(r.pairs) {
+			if err := fn(pr); err != nil {
+				left = append(left, pr)
+				if first == nil {
+					first = err
+				}
 				continue
 			}
+			done++
+		}
+		slices.Reverse(left)
+	}
+	switch r.kind {
+	case undoRename:
+		// All names at once, so swapped names can be swapped back.
+		var back []renamePair
+		moving := map[string]bool{}
+		for _, pr := range r.pairs {
+			moving[compareKey(pr[1])] = true
+			back = append(back, renamePair{from: pr[1], to: pr[0]})
+		}
+		for _, b := range back {
+			if !exists(b.from) {
+				return 0, r.pairs, fmt.Errorf("%s is gone", b.from)
+			}
+			if exists(b.to) && !moving[compareKey(b.to)] {
+				return 0, r.pairs, fmt.Errorf("%s exists again; not replacing it", b.to)
+			}
+		}
+		if err := renameAll(back); err != nil {
+			return 0, r.pairs, err
+		}
+		return len(back), nil, nil
+	case undoMove:
+		var jobs []ops.Task
+		each(func(pr [2]string) error {
+			orig, now := pr[0], pr[1]
+			if exists(orig) {
+				return fmt.Errorf("%s exists again; not replacing it", orig)
+			}
+			if !exists(now) {
+				return fmt.Errorf("%s is gone", now)
+			}
+			if err := os.MkdirAll(filepath.Dir(orig), 0o755); err != nil {
+				return err
+			}
+			err := osRename(now, orig)
+			if err != nil && ops.IsCrossDevice(err) && filepath.Base(orig) == filepath.Base(now) {
+				// Back to the other drive: a copy and delete, in the background.
+				jobs = append(jobs, ops.Task{ID: newTaskID(), Type: ops.TaskMove, Sources: []string{now}, Target: filepath.Dir(orig), ConflictPolicy: ops.ConflictSkip})
+				done-- // not restored yet
+				return nil
+			}
+			if err != nil {
+				return fmt.Errorf("move %s back: %w", now, err)
+			}
+			return nil
+		})
+		if len(jobs) > 0 {
+			m.startJob("undo", jobs)
+		}
+	case undoCreate:
+		each(func(pr [2]string) error {
+			p := pr[0]
+			fi, err := os.Lstat(p)
+			if errors.Is(err, os.ErrNotExist) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
 			if fi.IsDir() {
-				if entries, _ := os.ReadDir(p); len(entries) > 0 {
-					return done, fmt.Errorf("%s is no longer empty; not deleting it", p)
+				if entries, err := os.ReadDir(p); err != nil {
+					return err
+				} else if len(entries) > 0 {
+					return fmt.Errorf("%s is no longer empty; not deleting it", p)
 				}
 			} else if fi.Size() > 0 {
-				return done, fmt.Errorf("%s has content now; not deleting it", p)
+				return fmt.Errorf("%s has content now; not deleting it", p)
 			}
-			if err := os.Remove(p); err != nil {
-				return done, err
-			}
-			done++
-		}
+			return os.Remove(p)
+		})
 	case undoTrash:
-		for _, pr := range r.pairs {
+		each(func(pr [2]string) error {
 			it, ok := trashListFn(pr[0], r.when)
 			if !ok {
-				return done, fmt.Errorf("%s is no longer in the trash", filepath.Base(pr[0]))
+				return fmt.Errorf("%s is no longer in the trash", filepath.Base(pr[0]))
 			}
-			if _, err := trashRestoreFn(it, ""); err != nil {
-				return done, err
-			}
-			done++
-		}
+			_, err := trashRestoreFn(it, "")
+			return err
+		})
 	case undoReplace:
 		set, err := backup.Open(r.dir)
 		if err != nil {
-			return 0, err
+			return 0, nil, err
 		}
-		paths, err := set.Restore()
-		return len(paths), err
+		paths, changed, err := set.Restore()
+		if err == nil && len(changed) > 0 {
+			err = errors.New(uiText("m_err_undo_edited", map[string]any{"Count": len(changed), "Name": filepath.Base(changed[0]), "Dir": r.dir},
+				fmt.Sprintf("%d file(s) were edited since and were left alone (their old versions are in %s)", len(changed), r.dir)))
+		}
+		return len(paths), nil, err
 	case undoCopy:
 		var copies []string
 		for _, pr := range r.pairs {
@@ -169,15 +241,18 @@ func (m *model) applyUndo(r undoRec) (int, error) {
 			}
 		}
 		if len(copies) == 0 {
-			return 0, errors.New("the copies are gone")
+			return 0, nil, errors.New("the copies are gone")
 		}
 		if err := trashMoveAll(copies); err != nil {
-			return 0, err
+			return 0, r.pairs, err
 		}
-		return len(copies), nil
+		return len(copies), nil, nil
 	}
-	return done, nil
+	return done, left, first
 }
+
+// osRename is replaced in tests to stand in for a move between drives.
+var osRename = os.Rename
 
 // submitUndoCopy runs a confirmed copy undo.
 func (m *model) submitUndoCopy(choice int) {
@@ -188,10 +263,7 @@ func (m *model) submitUndoCopy(choice int) {
 		m.status = uiText("m_status_canceled", nil, "Canceled")
 		return
 	}
-	m.undo = m.undo[:len(m.undo)-1]
-	n, err := m.applyUndo(*r)
-	m.reportUndo(*r, n, err)
-	m.refreshAll()
+	m.runUndo(*r) // by its number: a job may have finished meanwhile and added a record
 }
 
 // recordPlaced turns a finished move/copy job's placements into undo records.

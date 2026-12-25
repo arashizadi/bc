@@ -24,6 +24,11 @@ Fixes and features from the [2026-11 audit](docs/AUDIT-2026-11.md).
 - Remote moves onto or into the same folder are refused, and a move keeps its source when
   anything in it could not be copied (which is reported).
 - Remote folders with links back to themselves no longer copy forever.
+- Bulk rename: a failure half-way can no longer overwrite files while putting names back.
+- Undo: works for swapped or case-only renames and for moves between drives, keeps going
+  past an item it cannot restore, and never overwrites files edited after a search &
+  replace.
+- Saving a linked config file (dotfiles) keeps the link.
 
 ### New features
 

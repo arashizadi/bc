@@ -1009,6 +1009,7 @@ namespaces → deployments → pods; Enter on a pod shows kubectl describe.{{end
 {{define "m_status_terminal_opened"}}Opened a terminal in {{.Path}}{{end}}
 {{define "m_err_no_terminal"}}no terminal program found (set $TERMINAL){{end}}
 {{define "m_status_undo_empty"}}Nothing to undo{{end}}
+{{define "m_err_undo_edited"}}{{.Count}} file(s) were edited since and left alone, such as {{.Name}} (old versions: {{.Dir}}){{end}}
 {{define "m_status_undo_failed"}}Undo stopped{{if .Done}} after {{.Done}} item(s){{end}}: {{.Error}}{{end}}
 {{define "m_status_undone"}}Undid the {{.Kind}}{{if gt .Count 1}} ({{.Count}} items){{end}}{{end}}
 {{define "m_title_undo_copy"}}Undo the copy of {{.Count}} item(s)? The copies go to the trash:{{end}}

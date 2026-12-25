@@ -82,3 +82,46 @@ func TestBulkRename_SedSwapsAndRefusesConflicts(t *testing.T) {
 		t.Fatal("invalid names are flagged before anything runs")
 	}
 }
+
+func TestRenameAll_FailurePutsEverythingBack(t *testing.T) {
+	root := t.TempDir()
+	p := func(n string) string { return filepath.Join(root, n) }
+	for _, n := range []string{"a", "b", "c", "taken"} {
+		writeFile(t, p(n), n)
+	}
+	// a and b swap, then c hits a name that is in use.
+	err := renameAll([]renamePair{{from: p("a"), to: p("b")}, {from: p("b"), to: p("a")}, {from: p("c"), to: p("taken")}})
+	if err == nil {
+		t.Fatal("a taken name must fail")
+	}
+	for _, n := range []string{"a", "b", "c", "taken"} {
+		if b, err := os.ReadFile(p(n)); err != nil || string(b) != n {
+			t.Errorf("%s holds %q, %v", n, b, err)
+		}
+	}
+	if got := dirNames(t, root); len(got) != 4 {
+		t.Fatalf("items left behind: %v", got)
+	}
+}
+
+func TestBulkRename_SwapUndoAndPatterns(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "a1"), "a")
+	writeFile(t, filepath.Join(root, "b1"), "b")
+	m := newTestModel(t, root, root)
+	if err := m.applyRename([]renamePair{{from: filepath.Join(root, "a1"), to: filepath.Join(root, "b1")}, {from: filepath.Join(root, "b1"), to: filepath.Join(root, "a1")}}); err != nil {
+		t.Fatal(err)
+	}
+	m.undoLast()
+	if b, _ := os.ReadFile(filepath.Join(root, "a1")); string(b) != "a" || len(m.undo) != 0 {
+		t.Fatalf("a swap should be undoable: %q (%s)", b, m.status)
+	}
+	dot := filepath.Join(root, ".bashrc")
+	writeFile(t, dot, "x")
+	for pattern, want := range map[string]string{"{name}-old{ext}": ".bashrc-old", "s-{n}": "s-1", "s_{name}": "s_.bashrc", "s-bash-zsh-": ".zshrc"} {
+		pairs, err := planRename([]string{dot}, pattern)
+		if err != nil || filepath.Base(pairs[0].to) != want {
+			t.Errorf("%s: %v %v, want %s", pattern, pairs, err, want)
+		}
+	}
+}

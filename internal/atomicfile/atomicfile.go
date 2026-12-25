@@ -8,8 +8,32 @@ import (
 	"path/filepath"
 )
 
-// WriteFile atomically replaces path with data, creating parent directories as needed.
+// followLinks returns the file path stands for, which may not exist yet.
+func followLinks(path string) (string, error) {
+	for range 40 {
+		fi, err := os.Lstat(path)
+		if err != nil || fi.Mode()&os.ModeSymlink == 0 {
+			return path, nil // a missing file is created
+		}
+		to, err := os.Readlink(path)
+		if err != nil {
+			return "", err
+		}
+		if !filepath.IsAbs(to) {
+			to = filepath.Join(filepath.Dir(path), to)
+		}
+		path = to
+	}
+	return "", fmt.Errorf("%s: too many links", path)
+}
+
+// WriteFile atomically replaces path with data, creating parent directories as needed. A
+// link stays a link: the file it points to is replaced (dotfile managers link configs).
 func WriteFile(path string, data []byte, perm os.FileMode) (err error) {
+	path, err = followLinks(path)
+	if err != nil {
+		return err
+	}
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
