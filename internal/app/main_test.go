@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -52,8 +53,9 @@ func TestMain(m *testing.M) {
 	notifySystem = func(string, string) {}             // nor show desktop notifications
 	startDetached = func(string, ...string) error { return nil }
 	gitStatusRun = func(context.Context, string) ([]byte, error) { return nil, errors.New("git disabled in tests") }
-	lookRipgrep = func() (string, bool) { return "", false }        // the built-in search, unless a test opts in
-	trashItemsFn = func() ([]trash.Item, error) { return nil, nil } // never list or restore the real trash
+	lookReader = func(string) (string, error) { return "", exec.ErrNotFound } // no real md-reader either
+	lookRipgrep = func() (string, bool) { return "", false }                  // the built-in search, unless a test opts in
+	trashItemsFn = func() ([]trash.Item, error) { return nil, nil }           // never list or restore the real trash
 	trashListFn = func(string, time.Time) (trash.Item, bool) { return trash.Item{}, false }
 	trashRestoreFn = func(trash.Item, string) (string, error) { return "", errors.New("real trash disabled in tests") }
 	// No real docker, podman, kubectl or rclone: tests that need them install fakes.
@@ -71,6 +73,7 @@ func TestMain(m *testing.M) {
 // helperMain acts as a small external program and exits:
 //   - echo:   prints its arguments and BC_PATH
 //   - color:  prints colored text with a hostile hyperlink and a screen clear
+//   - reader: prints its arguments and its standard input in capitals
 //   - fail:   prints to stderr and exits 3
 //   - record: appends "event status paths" (from BC_* variables) to $BC_TEST_RECORD
 func helperMain(mode string) {
@@ -81,6 +84,10 @@ func helperMain(mode string) {
 	case "color":
 		fmt.Println("\x1b[31mred\x1b[0m plain")
 		fmt.Println("\x1b]8;;https://evil.example/\x07looks-safe\x1b]8;;\x07\x1b[2J")
+	case "reader":
+		text, _ := io.ReadAll(os.Stdin)
+		fmt.Println("\x1b[1mread by reader\x1b[0m", strings.Join(os.Args[1:], "|"))
+		fmt.Println(strings.ToUpper(string(text)))
 	case "fail":
 		fmt.Fprintln(os.Stderr, "boom: no such thing")
 		os.Exit(3)

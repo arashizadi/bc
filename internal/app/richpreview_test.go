@@ -328,7 +328,7 @@ func TestInfoPane_HighlightsCode(t *testing.T) {
 	needRich(t)
 	p := filepath.Join(t.TempDir(), "x.py")
 	writeFile(t, p, "def f():\n    return 1\n")
-	lines, note := fileHead(p)
+	lines, _, note := fileHead(p)
 	if note != "" || len(lines) != 2 || !strings.Contains(lines[0], "\x1b[38;2;") {
 		t.Fatalf("lines=%q note=%q", lines, note)
 	}

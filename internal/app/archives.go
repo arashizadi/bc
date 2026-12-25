@@ -146,7 +146,7 @@ func (m *model) openArchivePreview(p string) tea.Cmd {
 		}
 		return nil
 	}
-	return m.startRichPreview(path.Base(inner), m.previewReqSeq, text)
+	return m.startRichPreview(path.Base(inner), text)
 }
 
 // executeArchiveTask copies items out of an archive: they are extracted into a staging

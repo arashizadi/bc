@@ -9,6 +9,7 @@ import (
 	"runtime"
 
 	"github.com/arash/bc/internal/config"
+	"github.com/arash/bc/internal/integration"
 	"github.com/arash/bc/internal/monitor"
 	"github.com/arash/bc/internal/plugin"
 	"github.com/arash/bc/internal/termpane"
@@ -34,6 +35,21 @@ openers:
   # ".mp4":
   #   terminal: ["ffplay", "-autoexit"]
   #   fallback_os: true
+
+# Programs that show text without editing it. Default: md-reader, when it is installed.
+#   preview:  prints the file for the preview window and the info pane. It gets the text on
+#             standard input, or the file with {path}. {width} and {style} (dark | light) say
+#             how to render it. ["builtin"] is bc's own rendering.
+#   terminal: opens the file read-only in the terminal (Enter in the preview).
+#             ["editor"] is $VISUAL or $EDITOR in its read-only mode.
+#   command:  the same for a program with its own window.
+readers:
+  # ".md":
+  #   preview: ["glow", "--width", "{width}", "--style", "{style}", "-"]
+  #   terminal: ["glow", "--pager", "{path}"]
+  # "*":
+  #   preview: ["bat", "--color=always", "--style=plain", "{path}"]
+  #   terminal: ["bat", "--paging=always", "{path}"]
 
 # User commands; run from Ctrl+R or their key. Placeholders: {path} {paths} {dir} {other} {name}
 commands:
@@ -221,6 +237,7 @@ func newDoctorCmd(cfg config.Config) *cobra.Command {
 				}
 			}
 			fmt.Fprintln(w, "Tools:")
+			check(integration.DefaultReader, "Markdown previews and read-only mode (see readers: in config.yaml)")
 			check("ssh", "CLI backend for ProxyJump/ProxyCommand hosts")
 			check("scp", "CLI backend transfers")
 			check("ffprobe", "media metadata in previews")
@@ -232,6 +249,9 @@ func newDoctorCmd(cfg config.Config) *cobra.Command {
 			check("podman", "files inside Podman containers")
 			check("rclone", "cloud storage (S3, GCS, Azure, Drive, ...)")
 			check("k9s", "Kubernetes (opened instead of the explorer when installed)")
+			for _, name := range configuredReaders(cfg.Readers) {
+				check(name, "reader from config.yaml")
+			}
 			if p, ok := monitor.GPUTool(cfg.Tools["nvidia-smi"]); ok {
 				fmt.Fprintf(w, "  ok       %-12s GPU monitor (%s)\n", "nvidia-smi", p)
 			} else {

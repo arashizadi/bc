@@ -90,7 +90,7 @@ func (m *model) openFilePreview(path string) tea.Cmd {
 	m.status = uiText("preview_status_opened", nil, "Opened file preview")
 	m.previewReqSeq++
 	seq := m.previewReqSeq
-	rich := m.startRichPreview(filepath.Base(path), seq, text)
+	rich := m.startRichPreview(filepath.Base(path), text)
 	m.previewByPlugin = false
 	if pv, p, ok := m.previewerFor(path); ok {
 		// A plugin previewer replaces the built-in rendering (which is the fallback).
@@ -111,7 +111,7 @@ func (m *model) openPreviewText(path, title string, lines, meta []string) {
 	m.previewMeta = meta
 	m.previewScroll = 0
 	m.previewReqSeq++ // drop any media probe still in flight
-	m.startRichPreview("", m.previewReqSeq, false)
+	m.startRichPreview("", false)
 	m.previewByPlugin = false
 	m.openPrompt(prompt.KindFilePreview, title, "")
 	m.status = uiText("preview_status_opened", nil, "Opened file preview")
@@ -199,8 +199,7 @@ func (m *model) showRemotePreview(msg remotePreviewMsg) tea.Cmd {
 	m.openPrompt(prompt.KindFilePreview, uiText("preview_title", nil, "File Preview"), "")
 	m.status = uiText("preview_status_opened", nil, "Opened file preview")
 	m.previewReqSeq++
-	seq := m.previewReqSeq
-	rich := m.startRichPreview(filepath.Base(rp), seq, text)
+	rich := m.startRichPreview(filepath.Base(rp), text)
 	if !text && isImageExt(strings.ToLower(filepath.Ext(rp))) && m.previewMediaOn && m.previewImageOn {
 		// External tools cannot read a remote file; the picture is decoded here.
 		opts := m.probeOptions()
@@ -623,8 +622,9 @@ func probeImageDetails(path string, opts previewProbeOptions) ([]string, []strin
 
 // editorDoneMsg is delivered when an editor that took over the terminal exits.
 type editorDoneMsg struct {
-	Path string
-	Err  error
+	Path   string
+	Err    error
+	Reader string // the reader that showed the file read-only, or "" for an editor
 }
 
 // openInEditor opens path in the configured editor (or the OS opener). Terminal editors are run
@@ -648,6 +648,11 @@ func (m *model) openInEditor(path string, readOnly bool) (tea.Cmd, error) {
 		remoteCmd := integration.TerminalEditorCommand() + " " + remoteShellPath(rp)
 		cmd := exec.Command("ssh", sshCommandArgs(c, remoteCmd, "-t")...)
 		return tea.ExecProcess(cmd, func(err error) tea.Msg { return editorDoneMsg{Path: path, Err: err} }), nil
+	}
+	if readOnly {
+		if cmd, ok, err := m.openInReader(path); ok {
+			return cmd, err
+		}
 	}
 	ed, ok := integration.EditorFor(path, readOnly)
 	if !ok {

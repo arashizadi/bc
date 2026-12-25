@@ -69,6 +69,7 @@ type model struct {
 	freeSpaces      map[string]freeSpace // by volume (see freespace.go)
 	freePending     map[string]bool
 	infoCache       infoView
+	infoRenders     map[infoRenderKey][]string // recent reader output for the info pane
 	infoScroll      int
 	kubeItems       map[string]kubeItem // details of listed kube objects, by pane path
 	wmSel           int                 // pane selected in the pane manager
@@ -251,6 +252,7 @@ type model struct {
 	createDir          bool                 // the create prompt makes a folder (New Folder)
 	plugins            []plugin.Manifest    // installed plugins
 	pluginErrs         []error              // plugins that failed to load
+	previewBusy        bool                 // a render of the open preview is running
 	previewByPlugin    bool                 // a plugin previewer owns the open preview
 	keymapOptions      []KeyAction
 	keymapCapture      KeyAction

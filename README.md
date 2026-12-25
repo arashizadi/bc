@@ -123,6 +123,25 @@ prints where). Everything is optional: themes, openers per file type, user comma
 `protected_paths`, and AI settings. Environment variables `BC_*` override settings for one
 run and are never written back.
 
+### Readers
+
+Text is shown in a reader before anything edits it. If
+`md-reader` is on the `PATH` (or named under `tools:`), it renders Markdown in the preview
+window and the info pane, and opens text files read-only (Enter in the preview; Shift+Enter
+edits). `readers:` picks other programs, by extension, file name, or `"*"`:
+
+```yaml
+readers:
+  ".md":
+    preview: ["glow", "--width", "{width}", "--style", "{style}", "-"] # text on stdin
+  "*":
+    terminal: ["less", "-R", "{path}"] # read-only mode; "command:" for a GUI program
+```
+
+`preview: ["builtin"]` is bc's own rendering, and `terminal: ["editor"]` is `$VISUAL` or
+`$EDITOR` in its read-only mode. Without md-reader bc does both of these. `bc doctor` shows
+what it found.
+
 ## Development
 
 ```sh

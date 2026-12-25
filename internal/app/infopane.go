@@ -25,7 +25,19 @@ type infoView struct {
 	Meta  [][2]string // label, value
 	Body  []string    // file head, folder listing, or kube details
 	Note  string      // e.g. "binary file"
+
+	text  []string      // a text file's lines as they are; Body may show them rendered
+	stamp entryStamp    // the version of the file this describes
+	asked infoRenderKey // the last render started (or found unnecessary)
 }
+
+// entryStamp tells versions of a file apart.
+type entryStamp struct {
+	size int64
+	mod  int64
+}
+
+func stampOf(e fs.Entry) entryStamp { return entryStamp{e.Size, e.ModTime.UnixNano()} }
 
 // infoMaxRead bounds how much of a file the info pane reads.
 const infoMaxRead = 32 << 10
@@ -53,10 +65,23 @@ func (m *model) syncInfoPane() {
 		m.infoCache = infoView{}
 		return
 	}
-	if m.infoCache.Path == e.Path && m.infoCache.Title != "" {
+	prev := m.infoCache
+	if prev.Path == e.Path && prev.Title != "" && (prev.stamp == stampOf(e) || !isLocalEntry(e)) {
+		m.syncInfoRender(e)
 		return
 	}
-	m.infoScroll = 0
+	if prev.Path != e.Path {
+		m.infoScroll = 0
+	}
+	m.loadInfoView(e)
+	m.infoCache.stamp = stampOf(e)
+	if m.syncInfoRender(e) && prev.Path == e.Path && len(prev.Body) > 0 {
+		m.infoCache.Body = prev.Body // no flicker while a changed file is rendered again
+	}
+}
+
+// loadInfoView reads what the info pane shows for e.
+func (m *model) loadInfoView(e fs.Entry) {
 	if !isLocalEntry(e) {
 		m.infoCache = m.buildInfoView(e) // no I/O
 		return
@@ -87,7 +112,9 @@ type infoViewMsg struct{ View infoView }
 // applyInfoView installs a late info view if the pane still describes that item.
 func (m *model) applyInfoView(msg infoViewMsg) {
 	if m.infoCache.Path == msg.View.Path {
+		stamp := m.infoCache.stamp
 		m.infoCache = msg.View
+		m.infoCache.stamp = stamp
 	}
 }
 
@@ -204,21 +231,22 @@ func localInfoView(e fs.Entry, showHidden, icons bool) infoView {
 		}
 		return v
 	}
-	v.Body, v.Note = fileHead(e.Path)
+	v.Body, v.text, v.Note = fileHead(e.Path)
 	return v
 }
 
-// fileHead returns the first lines of a text file, or a note for binary/unreadable files.
-func fileHead(path string) ([]string, string) {
+// fileHead returns the first lines of a text file (highlighted, and as they are), or a note
+// for binary/unreadable files.
+func fileHead(path string) (shown, text []string, note string) {
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, err.Error()
+		return nil, nil, err.Error()
 	}
 	defer f.Close()
 	buf := make([]byte, infoMaxRead)
 	n, err := io.ReadFull(f, buf)
 	if err != nil && err != io.ErrUnexpectedEOF && err != io.EOF {
-		return nil, err.Error()
+		return nil, nil, err.Error()
 	}
 	b := buf[:n]
 	// A read that stopped mid-character is still text.
@@ -226,10 +254,10 @@ func fileHead(path string) ([]string, string) {
 		b = b[:len(b)-1]
 	}
 	if !isLikelyText(b) {
-		return nil, uiText("info_binary", nil, "Binary file — Enter opens a full preview")
+		return nil, nil, uiText("info_binary", nil, "Binary file — Enter opens a full preview")
 	}
 	if len(b) == 0 {
-		return nil, uiText("preview_empty", nil, "(empty file)")
+		return nil, nil, uiText("preview_empty", nil, "(empty file)")
 	}
 	var lines []string
 	for l := range strings.Lines(string(b)) {
@@ -237,9 +265,9 @@ func fileHead(path string) ([]string, string) {
 		lines = append(lines, sanitizeLine(strings.ReplaceAll(l, "\t", "    ")))
 	}
 	if hl := highlightLines(filepath.Base(path), lines, richDark.Load()); hl != nil {
-		return hl, ""
+		return hl, lines, ""
 	}
-	return lines, ""
+	return lines, lines, ""
 }
 
 // sanitizeLine replaces control characters so file content cannot drive the terminal.

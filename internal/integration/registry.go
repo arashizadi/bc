@@ -2,8 +2,10 @@ package integration
 
 import (
 	"errors"
+	"maps"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/arash/bc/internal/config"
@@ -39,27 +41,30 @@ func ResolveOpener(rules map[string]config.OpenerRule, path string) (Plan, error
 }
 
 func matchRule(rules map[string]config.OpenerRule, path string) (string, config.OpenerRule, bool) {
+	if keys := matchKeys(rules, path); len(keys) > 0 {
+		return keys[0], rules[keys[0]], true
+	}
+	return "", config.OpenerRule{}, false
+}
+
+// matchKeys returns the rules that apply to path, the most specific first: its exact name
+// (without case), its extension, then "*".
+func matchKeys[R any](rules map[string]R, path string) []string {
 	base := strings.ToLower(filepath.Base(path))
 	ext := strings.ToLower(filepath.Ext(path))
-	var extHit, starHit string
-	for k := range rules {
+	var name, byExt, star []string
+	for _, k := range slices.Sorted(maps.Keys(rules)) {
 		lk := strings.ToLower(k)
 		switch {
 		case lk == base:
-			return k, rules[k], true
+			name = append(name, k)
 		case ext != "" && (lk == ext || lk == strings.TrimPrefix(ext, ".")):
-			extHit = k
+			byExt = append(byExt, k)
 		case lk == "*":
-			starHit = k
+			star = append(star, k)
 		}
 	}
-	if extHit != "" {
-		return extHit, rules[extHit], true
-	}
-	if starHit != "" {
-		return starHit, rules[starHit], true
-	}
-	return "", config.OpenerRule{}, false
+	return slices.Concat(name, byExt, star)
 }
 
 // lookup expands placeholders and verifies the program exists on PATH.

@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"errors"
 	"image"
 	"image/color"
 	_ "image/gif" // registered decoders for the built-in image preview
@@ -9,13 +10,15 @@ import (
 	_ "image/png"
 	"io"
 	"os"
-	"path"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/arash/bc/internal/integration"
 	"github.com/arash/bc/internal/prompt"
 	_ "golang.org/x/image/bmp"
 	_ "golang.org/x/image/tiff"
@@ -80,42 +83,45 @@ type richPreviewMsg struct {
 	Path     string
 	Width    int      // the width Markdown was rendered for
 	Code     []string // highlighted source, or nil
-	Markdown []string // rendered Markdown, or nil
+	Markdown []string // what the reader or bc rendered, or nil
+	Reader   string   // the program asked to render it, if any
+	Err      error    // why that program did not
 }
 
-func isMarkdownName(name string) bool {
-	switch strings.ToLower(path.Ext(strings.ReplaceAll(name, `\`, "/"))) {
-	case ".md", ".markdown", ".mdown", ".mkd", ".mdx":
-		return true
-	}
-	return false
-}
+func isMarkdownName(name string) bool { return integration.IsMarkdown(name) }
 
 // startRichPreview records the plain lines of a new preview and, for text, returns the
 // background work that highlights or renders them. name picks the language (it may
 // differ from the preview path, e.g. inside an archive).
-func (m *model) startRichPreview(name string, seq int, text bool) tea.Cmd {
+func (m *model) startRichPreview(name string, text bool) tea.Cmd {
 	m.previewName = name
 	m.previewSource = m.previewLines
 	m.previewMode = previewPlain
 	m.previewCode, m.previewRendered = nil, nil
-	if !richBuilt || !text || name == "" || len(m.previewLines) == 0 {
+	m.previewBusy, m.previewByPlugin = false, false
+	if !text || name == "" || len(m.previewLines) == 0 {
 		return nil
 	}
-	return richPreviewCmd(seq, m.previewPath, name, m.previewSource, m.previewBodyWidth(), richDark.Load())
+	return m.richPreviewCmd()
 }
 
-func richPreviewCmd(seq int, p, name string, lines []string, width int, dark bool) tea.Cmd {
+// richPreviewCmd highlights and renders the open preview in the background.
+func (m *model) richPreviewCmd() tea.Cmd {
+	local := ""
+	if filepath.IsAbs(m.previewPath) {
+		local = m.previewPath
+	}
+	render := m.rendererFor(m.previewName, local)
+	if !richBuilt && render == nil {
+		return nil
+	}
+	m.previewBusy = true
+	name, lines, dark := m.previewName, m.previewSource, richDark.Load()
+	msg := richPreviewMsg{Seq: m.previewReqSeq, Path: m.previewPath, Width: m.previewBodyWidth()}
 	return func() tea.Msg {
-		msg := richPreviewMsg{Seq: seq, Path: p, Width: width}
 		msg.Code = highlightLines(name, lines, dark)
-		if isMarkdownName(name) {
-			if md, err := renderMarkdown(strings.Join(lines, "\n"), width, dark); err == nil && len(md) > 0 {
-				msg.Markdown = md
-			}
-		}
-		if msg.Code == nil && msg.Markdown == nil {
-			return nil
+		if render != nil {
+			msg.Markdown, msg.Reader, msg.Err = render(strings.Join(lines, "\n"), msg.Width, dark)
 		}
 		return msg
 	}
@@ -123,28 +129,47 @@ func richPreviewCmd(seq int, p, name string, lines []string, width int, dark boo
 
 // applyRichPreview installs finished rich lines if the preview still shows that file.
 func (m *model) applyRichPreview(msg richPreviewMsg) tea.Cmd {
-	if msg.Seq != m.previewReqSeq || msg.Path != m.previewPath || m.previewMode == previewImage ||
-		(m.previewByPlugin && m.previewRendered != nil) {
+	if msg.Seq != m.previewReqSeq || msg.Path != m.previewPath {
+		return nil
+	}
+	m.previewBusy = false
+	if m.previewMode == previewImage || (m.previewByPlugin && m.previewRendered != nil) {
 		return nil
 	}
 	if msg.Markdown != nil && msg.Width != m.previewBodyWidth() {
-		// The window was resized while rendering: render again for the new width.
-		return richPreviewCmd(msg.Seq, m.previewPath, m.previewName, m.previewSource, m.previewBodyWidth(), richDark.Load())
+		return m.richPreviewCmd() // the window was resized while rendering
 	}
+	m.noteReader(msg.Reader, msg.Err)
 	if msg.Code != nil {
 		m.previewCode = msg.Code
 	}
-	if msg.Markdown != nil {
+	switch {
+	case msg.Markdown != nil:
 		m.previewRendered = msg.Markdown
 		m.previewMode = previewMarkdown
 		m.previewLines = msg.Markdown
 		m.previewScroll = 0
-		return nil
-	}
-	if m.previewMode == previewPlain {
+	case m.previewMode == previewPlain && m.previewCode != nil:
 		m.previewLines = m.previewCode
 	}
 	return nil
+}
+
+// noteReader adds the reader, and why it failed if it did, to the file details.
+func (m *model) noteReader(by string, err error) {
+	if by == "" {
+		return
+	}
+	label := uiText("preview_meta_reader", nil, "Reader") + ": "
+	m.previewMeta = slices.DeleteFunc(slices.Clone(m.previewMeta), func(l string) bool { return strings.HasPrefix(l, label) })
+	line := label + safeLine(by)
+	switch {
+	case errors.Is(err, exec.ErrNotFound):
+		line += " — " + uiText("reader_not_installed", nil, "not installed")
+	case err != nil:
+		line += " — " + uiText("preview_previewer_failed", map[string]any{"Error": safeLine(err.Error())}, "failed: "+err.Error())
+	}
+	m.previewMeta = append(m.previewMeta, line)
 }
 
 // togglePreviewSource switches a Markdown preview between rendered and source.
@@ -168,10 +193,11 @@ func (m *model) togglePreviewSource() bool {
 
 // rerenderPreviewForWidth re-renders a Markdown preview after the window was resized.
 func (m *model) rerenderPreviewForWidth() tea.Cmd {
-	if m.previewRendered == nil || m.prompts.Kind != prompt.KindFilePreview {
+	// One render at a time: a result for an outdated width starts the next one.
+	if m.previewRendered == nil || m.previewByPlugin || m.previewBusy || m.prompts.Kind != prompt.KindFilePreview {
 		return nil
 	}
-	return richPreviewCmd(m.previewReqSeq, m.previewPath, m.previewName, m.previewSource, m.previewBodyWidth(), richDark.Load())
+	return m.richPreviewCmd()
 }
 
 // Built-in image preview.

@@ -131,14 +131,14 @@ func TestInfoPane_BinaryAndSanitized(t *testing.T) {
 	if err := os.WriteFile(bin, []byte{0, 1, 2, 3}, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if lines, note := fileHead(bin); lines != nil || note == "" {
+	if lines, _, note := fileHead(bin); lines != nil || note == "" {
 		t.Fatalf("binary file: lines=%v note=%q", lines, note)
 	}
 	esc := filepath.Join(dir, "esc.txt")
 	if err := os.WriteFile(esc, []byte("a\x1b[31mred\tb\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	lines, _ := fileHead(esc)
+	lines, _, _ := fileHead(esc)
 	if len(lines) != 1 || strings.ContainsRune(lines[0], 0x1b) || !strings.Contains(lines[0], "    b") {
 		t.Fatalf("control characters must be neutralized: %q", lines)
 	}

@@ -1,8 +1,6 @@
 package app
 
 import (
-	"bytes"
-	"context"
 	"fmt"
 	"io"
 	"os"
@@ -115,26 +113,10 @@ func pluginPreviewCmd(seq int, path string, pv plugin.Previewer, p plugin.Manife
 			msg.Err = err
 			return msg
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), plugin.TimeoutOr(pv.Timeout, 3*time.Second))
-		defer cancel()
-		cmd := exec.CommandContext(ctx, bin, args...)
-		cmd.Dir = filepath.Dir(path)
-		cmd.Env = pluginEnv(vars)
-		cmd.WaitDelay = time.Second
-		var out, errOut bytes.Buffer
-		cmd.Stdout = &limitedWriter{w: &out, n: previewMaxOutput}
-		cmd.Stderr = &limitedWriter{w: &errOut, n: 4 << 10}
-		if err := cmd.Run(); err != nil {
-			if s := strings.TrimSpace(errOut.String()); s != "" {
-				err = fmt.Errorf("%w: %s", err, firstLine(s))
-			}
-			msg.Err = err
-			return msg
-		}
-		text := strings.TrimRight(strings.ReplaceAll(out.String(), "\r\n", "\n"), "\n")
-		for l := range strings.SplitSeq(text, "\n") {
-			msg.Lines = append(msg.Lines, compactSGR(keepSGR(l)))
-		}
+		msg.Lines, msg.Err = previewOutput(plugin.TimeoutOr(pv.Timeout, 3*time.Second), previewMaxOutput, func(cmd *exec.Cmd) {
+			cmd.Dir = filepath.Dir(path)
+			cmd.Env = pluginEnv(vars)
+		}, bin, args...)
 		return msg
 	}
 }
@@ -169,7 +151,8 @@ func (m *model) applyPluginPreview(msg pluginPreviewMsg) tea.Cmd {
 	meta := uiText("preview_meta_previewer", map[string]any{"Plugin": msg.Plugin}, "Previewer: "+msg.Plugin)
 	if msg.Err != nil {
 		m.previewMeta = append(m.previewMeta, meta+" — "+uiText("preview_previewer_failed", map[string]any{"Error": safeLine(msg.Err.Error())}, "failed: "+msg.Err.Error()))
-		return richPreviewCmd(msg.Seq, m.previewPath, m.previewName, m.previewSource, m.previewBodyWidth(), richDark.Load())
+		m.previewByPlugin = false
+		return m.richPreviewCmd()
 	}
 	m.previewMeta = append(m.previewMeta, meta)
 	if len(msg.Lines) == 0 {

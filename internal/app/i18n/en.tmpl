@@ -467,13 +467,14 @@ How to open:
 - Shift+Enter always forces Preview from pane view (even when that is off).
 
 Inside Preview:
-- Enter: open read-only mode (best effort by editor/opener availability).
+- Enter: open read-only in md-reader, or in the program set under readers: in config.yaml.
 - Shift+Enter / Ctrl+Enter / Alt+Enter: open writable mode.
 - Up/Down/PgUp/PgDn/Home/End: scroll preview content.
 - Esc: close preview.
 
 Previewed content types:
-- Text files: direct content preview.
+- Markdown: rendered by md-reader; Tab shows the source.
+- Other text files: direct content preview with syntax colors.
 - Images: terminal render with metadata when supported (`chafa` + media tooling).
 - Videos: metadata preview and thumbnail-like preview when supported.
 - Audio: structured media preview details in the content area.
@@ -719,7 +720,11 @@ Command line:
 - --cpuprofile / --memprofile / --trace: write profiles for performance investigations.
 
 Config sections: theme (preset, overrides), layout (dual/single/stacked), reduced_motion,
-openers (per extension or file name), commands, keybindings, connections, monitors, ai, tools.
+openers and readers (per extension or file name), commands, keybindings, connections, monitors, ai, tools.
+
+Readers show text without editing it: preview (the preview window and the info pane) and
+terminal or command (read-only mode, Enter in the preview). md-reader is the default; when it
+is not installed, bc renders Markdown itself and read-only mode uses $VISUAL or $EDITOR.
 
 Themes: Preferences cycles minimal-dark, minimal-light, high-contrast, and terminal (inherits
 your terminal palette). Layouts: F11 Pane Manager chooses tiled, accordion, single, or stacked.{{end}}
@@ -734,6 +739,11 @@ your terminal palette). Layouts: F11 Pane Manager chooses tiled, accordion, sing
 {{define "hdr_panes"}}panes{{end}}
 {{define "hdr_utility"}}util{{end}}
 {{define "hdr_blocking"}}blocking{{end}}
+{{define "preview_meta_reader"}}Reader{{end}}
+{{define "reader_not_installed"}}not installed{{end}}
+{{define "m_err_reader_missing"}}{{.Program}} is not installed (see "readers" in config.yaml){{end}}
+{{define "st_closed_reader"}}Closed {{.Path}}{{end}}
+{{define "st_reader_failed"}}{{.Program}} failed: {{.Error}}{{end}}
 {{define "hint_preview_text"}}↑↓ PgUp PgDn: scroll  Enter: close  Esc: close{{end}}
 {{define "preview_position"}}lines {{.From}}–{{.To}} of {{.Total}}{{end}}
 {{define "layout_tiled"}}Tiled{{end}}

@@ -35,6 +35,8 @@ Fixes and features from the [2026-11 audit](docs/AUDIT-2026-11.md).
   order, and a failure holds the queue.
 - **Keymap presets**: `keymap: mc`, `tc` or `vim` (also in Preferences), with new view,
   edit and new-folder actions.
+- **Readers**: md-reader renders Markdown in the preview window and the info pane, and opens
+  text files read-only. `readers:` in config.yaml picks other programs per file type.
 - **Plugins**: folders with a `plugin.yaml` add commands, previewers and hooks
   ([docs/PLUGINS.md](docs/PLUGINS.md)).
 - **Containers, pods and cloud storage**: Docker and Podman containers, files inside
@@ -115,6 +117,7 @@ Fixes and features from the [2026-11 audit](docs/AUDIT-2026-11.md).
 - **Remapping a key** takes the key you press; its name can still be typed.
 - What is behind an open dialog is always up to date.
 - Text stays readable when the theme and the terminal background disagree.
+- The info pane renders Markdown, and follows changes to the file it shows.
 
 ### Engineering
 

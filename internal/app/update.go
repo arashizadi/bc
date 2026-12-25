@@ -126,6 +126,11 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case recoveredMsg:
 		m.handleRecovered(msg)
 		return m, nil
+	case infoRenderDueMsg:
+		return m, m.startInfoRender(msg.key)
+	case infoRenderedMsg:
+		m.applyInfoRender(msg)
+		return m, nil
 	case infoViewMsg:
 		m.applyInfoView(msg)
 		return m, nil
@@ -199,7 +204,11 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case userCmdTickMsg:
 		return m, m.handleUserCmdTick(msg)
 	case editorDoneMsg:
-		if msg.Err != nil {
+		if msg.Reader != "" && msg.Err == nil {
+			m.status = uiText("st_closed_reader", map[string]any{"Path": safeName(msg.Path)}, "Closed "+msg.Path)
+		} else if msg.Reader != "" {
+			m.status = uiText("st_reader_failed", map[string]any{"Program": msg.Reader, "Error": safeLine(msg.Err.Error())}, msg.Reader+" failed: "+msg.Err.Error())
+		} else if msg.Err != nil {
 			m.status = uiText("st_editor_exited_with_error", map[string]any{"Value": msg.Err.Error()}, "Editor exited with error: "+msg.Err.Error())
 		} else {
 			m.status = uiText("st_closed_editor", map[string]any{"Value": msg.Path}, "Closed editor: "+msg.Path)

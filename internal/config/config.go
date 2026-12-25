@@ -27,6 +27,9 @@ type Config struct {
 	Theme ThemeConfig `yaml:"theme,omitempty"`
 	// Openers maps a file extension (".go") or exact file name ("Makefile") to an opener rule.
 	Openers map[string]OpenerRule `yaml:"openers,omitempty"`
+	// Readers maps a file extension, exact file name, or "*" to the programs that show text
+	// without editing it. The default is md-reader.
+	Readers map[string]ReaderRule `yaml:"readers,omitempty"`
 	// Commands are user-defined actions, typically bound to Shift+F1..F12.
 	Commands []UserCommand `yaml:"commands,omitempty"`
 	// Keybindings maps an action id (see Preferences > Keyboard) to a key, e.g. quit: "f10".
@@ -117,6 +120,21 @@ type OpenerRule struct {
 	Command []string `yaml:"command,omitempty"`
 	// FallbackOS opens with the OS default opener when the command is not installed.
 	FallbackOS bool `yaml:"fallback_os,omitempty"`
+}
+
+// ReaderRule names the programs that show matching text files without editing them. What a
+// rule leaves out comes from the next matching rule (name, extension, "*"), then from the
+// default, md-reader.
+type ReaderRule struct {
+	// Preview prints the file for the preview window and the info pane. It gets the text on
+	// standard input, or the file with "{path}"; "{width}" and "{style}" (dark or light) say
+	// how to render it. ["builtin"] is bc's own rendering.
+	Preview []string `yaml:"preview,omitempty"`
+	// Terminal opens the file read-only in the terminal ("{path}" is replaced, or the path is
+	// appended). ["editor"] is $VISUAL or $EDITOR in its read-only mode.
+	Terminal []string `yaml:"terminal,omitempty"`
+	// Command opens the file in a program with its own window.
+	Command []string `yaml:"command,omitempty"`
 }
 
 // UserCommand is a user-defined action (RFC G7).
