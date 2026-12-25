@@ -314,9 +314,11 @@ func (m *model) handleJobCenterKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 
 // renderJobCenter draws the job center window.
 func (m model) renderJobCenter() string {
-	w := max(60, min(m.width-8, 120))
+	w := m.modalWidth(60, 8, 120)
 	bodyW := w - 6
-	lines := strings.Split(modalTitle(m.prompts.Title, bodyW), "\n")
+	head := splitLines(modalTitle(m.prompts.Title, bodyW))
+	var lines []string
+	selLine := 0
 	rows := m.jobCenterRows()
 	sel := min(max(m.jobCenterSel, 0), max(0, len(rows)-1))
 	if len(rows) == 0 {
@@ -338,6 +340,7 @@ func (m model) renderJobCenter() string {
 		marker := "  "
 		if i == sel {
 			marker = "▸ "
+			selLine = len(lines)
 		}
 		if r.job == nil {
 			pj := m.jobBacklog[r.backlog]
@@ -378,11 +381,13 @@ func (m model) renderJobCenter() string {
 			lines = append(lines, mutedText(ansi.Truncate("    "+safeName(filepath.Base(cur)), bodyW, "…")))
 		}
 	}
-	hint := uiText("hint_job_center", nil, "↑↓ select  P pause/resume  X cancel  R resume queue  Esc close")
-	lines = append(lines, "", hintBar(hint, bodyW))
-	rendered := modalFrame(w).Render(strings.Join(lines, "\n"))
-	if m.shadowsOn() {
-		rendered = withShadow(rendered)
+	hint := splitLines(hintBar(uiText("hint_job_center", nil, "↑↓: select  P: pause/resume  X: cancel  R: resume queue  Esc: close"), bodyW))
+	// A long queue scrolls with the selection.
+	room := m.dialogRoom(len(head)+1+len(hint), len(lines))
+	if len(lines) > room {
+		start := scrollStart(selLine-room/2, min(selLine+3, len(lines)-1), len(lines), room)
+		lines = lines[start : start+room]
 	}
-	return rendered
+	lines = append(append(append(head, lines...), ""), hint...)
+	return m.dialogFrame(w).Render(strings.Join(lines, "\n"))
 }

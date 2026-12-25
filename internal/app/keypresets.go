@@ -255,7 +255,7 @@ func (m model) keymapPresetLabel() string {
 	if p := presetByName(label); p != nil {
 		label = p.label
 	}
-	return uiText("m_opt_keymap_preset", map[string]any{"Name": label}, "Keymap preset: "+label)
+	return uiText("m_opt_keymap_preset", nil, "Preset") + "\t" + label
 }
 
 // editCursorFile opens the file under the cursor in the editor, writable.

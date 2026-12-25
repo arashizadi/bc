@@ -361,7 +361,7 @@ func (m *model) planJobDone(job *opJob, msg opDoneMsg) {
 
 // renderPlanReview draws the dry run.
 func (m model) renderPlanReview() string {
-	w := max(60, min(m.width-8, 120))
+	w := m.modalWidth(60, 8, 120)
 	bodyW := w - 6
 	lines := strings.Split(modalTitle(m.prompts.Title, bodyW), "\n")
 	if m.aiPlan != nil {
@@ -370,13 +370,14 @@ func (m model) renderPlanReview() string {
 	lines = append(lines, "")
 	ok, warn := lipgloss.NewStyle().Foreground(colSuccess), lipgloss.NewStyle().Foreground(colWarning)
 	bad := lipgloss.NewStyle().Foreground(colError)
-	rows := max(5, m.height-14)
+	hint := splitLines(hintBar(uiText("hint_plan", nil, "Space: on/off  Enter: apply  Esc: reject"), bodyW))
+	rows := m.dialogRoom(len(lines)+2+len(hint), 40)
 	start := max(0, min(m.aiPlanSel-rows/2, len(m.aiPlanItems)-rows))
 	for i := start; i < len(m.aiPlanItems) && i < start+rows; i++ {
 		it := m.aiPlanItems[i]
 		box := "[ ]"
 		if it.on {
-			box = ok.Render("[x]")
+			box = "[" + ok.Render("✓") + "]"
 		}
 		desc := planDescription(it, m.aiBase)
 		line := box + " " + desc
@@ -400,12 +401,7 @@ func (m model) renderPlanReview() string {
 		}
 	}
 	lines = append(lines, "", mutedText(uiText("plan_counts", map[string]any{"On": on, "Total": total}, fmt.Sprintf("%d of %d will run", on, total))))
-	lines = append(lines, hintBar(uiText("hint_plan", nil, "Space: on/off  Enter: apply  Esc: reject"), bodyW))
-	rendered := modalFrame(w).Render(strings.Join(lines, "\n"))
-	if m.shadowsOn() {
-		rendered = withShadow(rendered)
-	}
-	return rendered
+	return m.dialogFrame(w).Render(strings.Join(append(lines, hint...), "\n"))
 }
 
 // planDescription is one operation in words; paths inside the folder the plan was made

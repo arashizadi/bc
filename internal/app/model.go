@@ -269,7 +269,6 @@ type model struct {
 	searchCase         bool
 	searchPartial      bool
 	searchSelected     int
-	searchPreview      string
 	searchReqSeq       int
 	globalFilter       string
 	globalExtFilter    string
@@ -315,6 +314,8 @@ type model struct {
 	helpCursor         int
 	helpSelAnchor      int
 	helpSelected       int
+	helpScroll         int    // first visible line of the topic
+	helpShown          string // topic and search the scroll position belongs to
 	helpContext        string
 	previewPath        string
 	previewLines       []string

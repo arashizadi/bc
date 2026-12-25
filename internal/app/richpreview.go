@@ -91,16 +91,6 @@ func isMarkdownName(name string) bool {
 	return false
 }
 
-// previewBodyWidth is the width of the preview window's text area.
-func (m model) previewBodyWidth() int {
-	return max(20, max(68, min(m.width-8, 132))-6)
-}
-
-// previewBodyRows is how many text rows the preview window shows.
-func (m model) previewBodyRows() int {
-	return max(6, min(m.height-14-len(m.previewMeta), 26))
-}
-
 // startRichPreview records the plain lines of a new preview and, for text, returns the
 // background work that highlights or renders them. name picks the language (it may
 // differ from the preview path, e.g. inside an archive).

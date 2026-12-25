@@ -88,6 +88,7 @@ Fixes and features from the [2026-11 audit](docs/AUDIT-2026-11.md).
 - Local copies use CopyFile2 on Windows (512 MB: 671 ms -> 209 ms here), clonefile on
   macOS and copy_file_range on Linux, copy small files in parallel, and keep folder times.
 - Natural, allocation-free name sorting (10,000 entries: ~40 ms -> ~12 ms).
+- Listings sort by precomputed keys instead of moving whole entries.
 - Windows input no longer polls every 10 ms (ultraviolet upgrade): idle CPU ~0.45 s per
   20 s -> 0.
 
@@ -102,6 +103,18 @@ Fixes and features from the [2026-11 audit](docs/AUDIT-2026-11.md).
 - Windows hidden/system files follow the "show hidden" setting; online-only cloud files
   are marked and never downloaded by the info pane or search; drives are listed without
   probing.
+
+- **Panes** show size and time columns, a full-width cursor, a scrollbar, and a last line
+  with totals, free space, or the size of the selection. Click a column title to sort,
+  again to reverse (Alt+Shift+S); the list no longer moves under a double-click.
+- **Windows and dialogs** fit any terminal from 60x16 up; before, the help window could be
+  taller than the screen. They have real shadows, and menus show each setting's value in a
+  column of its own.
+- **Search** lists matches in rows with the match highlighted below, and can be used with
+  the mouse. **Help** scrolls, highlights what you search for, and starts at the first match.
+- **Remapping a key** takes the key you press; its name can still be typed.
+- What is behind an open dialog is always up to date.
+- Text stays readable when the theme and the terminal background disagree.
 
 ### Engineering
 

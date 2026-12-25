@@ -15,39 +15,19 @@ import (
 
 // submitPrefsChoice applies a choice made in the Preferences menus. It reports true when the submit is finished (the
 // caller must return).
-func (m *model) submitPrefsChoice(choice string) bool {
+func (m *model) submitPrefsChoice() bool {
 	switch m.prefsMode {
 	case "caret":
 		sel := m.prompts.Selected
-		switch choice {
-		case "Block  █  (filled block)":
-			m.caretStyle = "block"
-			m.saveUserData()
-			m.status = uiText("st_applied_new_preferences_config", nil, "Applied new Preferences config")
-			m.openCaretMenu(sel)
-			return true
-		case "Bar    |  (vertical bar)":
-			m.caretStyle = "bar"
-			m.saveUserData()
-			m.status = uiText("st_applied_new_preferences_config", nil, "Applied new Preferences config")
-			m.openCaretMenu(sel)
-			return true
-		case "Underline  _  (underscore)":
-			m.caretStyle = "underline"
-			m.saveUserData()
-			m.status = uiText("st_applied_new_preferences_config", nil, "Applied new Preferences config")
-			m.openCaretMenu(sel)
-			return true
-		case "None   (no caret)":
-			m.caretStyle = "none"
-			m.saveUserData()
-			m.status = uiText("st_applied_new_preferences_config", nil, "Applied new Preferences config")
-			m.openCaretMenu(sel)
-			return true
-		default:
-			m.openPrefsMenuAt(7)
+		if sel < 0 || sel >= len(caretStyles) {
+			m.openPrefsAt("caret")
 			return true
 		}
+		m.caretStyle = caretStyles[sel]
+		m.saveUserData()
+		m.status = uiText("st_applied_new_preferences_config", nil, "Applied new Preferences config")
+		m.openCaretMenu(sel)
+		return true
 	case "policy":
 		sel := m.prompts.Selected
 		policies := []ops.ConflictPolicy{ops.ConflictSkip, ops.ConflictOverwrite, ops.ConflictRename, ops.ConflictAsk, ops.ConflictNewer}
@@ -59,56 +39,14 @@ func (m *model) submitPrefsChoice(choice string) bool {
 			m.openPolicyMenu(sel)
 			return true
 		default:
-			m.openPrefsMenuAt(6)
+			m.openPrefsAt("policy")
 			return true
 		}
 	case "preview_media":
-		sel := m.prompts.Selected
-		switch choice {
-		case m.prefMediaMasterLabel():
-			m.previewMediaOn = !m.previewMediaOn
-			m.saveUserData()
-			m.status = uiText("st_applied_new_preferences_config", nil, "Applied new Preferences config")
-			m.openPreviewMediaMenu(sel)
-			return true
-		case m.prefMediaImageLabel():
-			m.previewImageOn = !m.previewImageOn
-			m.saveUserData()
-			m.status = uiText("st_applied_new_preferences_config", nil, "Applied new Preferences config")
-			m.openPreviewMediaMenu(sel)
-			return true
-		case m.prefMediaVideoLabel():
-			m.previewVideoOn = !m.previewVideoOn
-			m.saveUserData()
-			m.status = uiText("st_applied_new_preferences_config", nil, "Applied new Preferences config")
-			m.openPreviewMediaMenu(sel)
-			return true
-		case m.prefMediaAudioLabel():
-			m.previewAudioOn = !m.previewAudioOn
-			m.saveUserData()
-			m.status = uiText("st_applied_new_preferences_config", nil, "Applied new Preferences config")
-			m.openPreviewMediaMenu(sel)
-			return true
-		case m.prefMediaPDFLabel():
-			m.previewPDFOn = !m.previewPDFOn
-			m.saveUserData()
-			m.status = uiText("st_applied_new_preferences_config", nil, "Applied new Preferences config")
-			m.openPreviewMediaMenu(sel)
-			return true
-		case m.prefMediaBackendLabel():
-			if m.previewBackend == mediaBackendFull {
-				m.previewBackend = mediaBackendBuiltin
-			} else {
-				m.previewBackend = mediaBackendFull
-			}
-			m.saveUserData()
-			m.status = uiText("st_applied_new_preferences_config", nil, "Applied new Preferences config")
-			m.openPreviewMediaMenu(sel)
-			return true
-		default:
-			m.openPrefsMenuAt(5)
-			return true
+		if items := m.prefsMediaItems(); m.prompts.Selected >= 0 && m.prompts.Selected < len(items) {
+			items[m.prompts.Selected].run(m)
 		}
+		return true
 	case "keymap":
 		sel := m.prompts.Selected
 		if sel < 0 {
@@ -124,7 +62,8 @@ func (m *model) submitPrefsChoice(choice string) bool {
 			target := m.keymapOptions[sel-1]
 			m.keymapCapture = target
 			m.prefsMode = "keymap_capture"
-			m.openPrompt(prompt.KindPrefs, "Remap "+actionDisplayName(target)+" (current: "+m.keyActionToCombo[target]+")", m.keyActionToCombo[target])
+			m.openPrompt(prompt.KindPrefs, uiText("m_title_remap", map[string]any{"Action": actionDisplayName(target)}, "New key for "+actionDisplayName(target))+
+				" | "+uiText("m_remap_hint", nil, "Press the key combination, or type it (like ctrl+f5)"), m.keyActionToCombo[target])
 			m.status = uiText("st_type_new_key_combo_and_press_enter", nil, "Type new key combo and press Enter")
 			return true
 		}
@@ -134,71 +73,14 @@ func (m *model) submitPrefsChoice(choice string) bool {
 			m.openKeymapMenu(sel)
 			return true
 		}
-		m.openPrefsMenuAt(8)
+		m.openPrefsAt("keymap")
 		return true
 	default:
-		sel := m.prompts.Selected
-		switch choice {
-		case m.prefToggleMouseLabel():
-			m.enableMouse = !m.enableMouse
-			m.saveUserData()
-			m.status = uiText("m_status_mouse_toggle_restart", nil, "Mouse setting updated (restart app to fully apply terminal capture mode)")
-			m.openPrefsMenuAt(sel)
-			return true
-		case m.prefToggleShadowLabel():
-			m.renderShadows = !m.renderShadows
-			m.saveUserData()
-			m.status = uiText("st_applied_new_preferences_config", nil, "Applied new Preferences config")
-			m.openPrefsMenuAt(sel)
-			return true
-		case m.prefToggleIconsLabel():
-			m.renderIcons = !m.renderIcons
-			m.saveUserData()
-			m.status = uiText("st_applied_new_preferences_config", nil, "Applied new Preferences config")
-			m.openPrefsMenuAt(sel)
-			return true
-		case m.prefTogglePreviewLabel():
-			m.previewOnEnter = !m.previewOnEnter
-			m.saveUserData()
-			m.status = uiText("st_applied_new_preferences_config", nil, "Applied new Preferences config")
-			m.openPrefsMenuAt(sel)
-			return true
-		case m.prefToggleRenameSelectLabel():
-			m.renameSelectBase = !m.renameSelectBase
-			m.saveUserData()
-			m.status = uiText("st_applied_new_preferences_config", nil, "Applied new Preferences config")
-			m.openPrefsMenuAt(sel)
-			return true
-		case m.prefThemeLabel():
-			m.cycleTheme()
-			m.openPrefsMenuAt(sel)
-			return true
-		case m.prefReducedMotionLabel():
-			m.reducedMotion = !m.reducedMotion
-			m.saveUserData()
-			m.status = uiText("st_applied_new_preferences_config", nil, "Applied new Preferences config")
-			m.openPrefsMenuAt(sel)
-			return true
-		case uiText("m_opt_media_preview_support", nil, "Media Preview Support"):
-			m.openPreviewMediaMenu(0)
-			return true
-		case uiText("m_opt_file_exist_policy", nil, "File Already Exist Policy"):
-			m.openPolicyMenu(0)
-			return true
-		case uiText("m_opt_caret", nil, "Caret"):
-			m.openCaretMenu(0)
-			return true
-		case uiText("m_opt_keyboard_mapping", nil, "Keyboard Mapping"):
-			m.openKeymapMenu(0)
-			return true
-		case uiText("m_opt_keyboard_diagnostics", nil, "Keyboard diagnostics"):
-			m.openPrompt(prompt.KindHelp, "Keyboard Diagnostics", "")
-			return true
-		default:
-			m.status = uiText("st_canceled_preferences", nil, "Canceled Preferences")
+		if items := m.prefsRootItems(); m.prompts.Selected >= 0 && m.prompts.Selected < len(items) {
+			items[m.prompts.Selected].run(m)
 		}
+		return true
 	}
-	return false
 }
 
 // submitConnectionsChoice applies a choice made in the Connections dialogs. It reports true when the submit is finished (the

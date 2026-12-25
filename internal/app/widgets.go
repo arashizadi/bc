@@ -63,14 +63,26 @@ func fitCut(s string, w int) string {
 // keyHints renders "key, description" pairs as key caps with plain descriptions, wrapped
 // to width w.
 func keyHints(w int, pairs ...string) string {
+	items := make([]string, 0, len(pairs)/2)
+	for i := 0; i+1 < len(pairs); i += 2 {
+		if pairs[i] == "" {
+			items = append(items, mutedText(pairs[i+1]))
+			continue
+		}
+		items = append(items, keyCap(" "+pairs[i]+" ")+" "+mutedText(pairs[i+1]))
+	}
+	return flowItems(w, items)
+}
+
+// flowItems places items side by side, starting a new line when the next one does not fit.
+func flowItems(w int, items []string) string {
 	var lines []string
 	line, lineW := "", 0
-	for i := 0; i+1 < len(pairs); i += 2 {
-		item := keyCap(" "+pairs[i]+" ") + " " + mutedText(pairs[i+1])
-		if pairs[i] == "" {
-			item = mutedText(pairs[i+1])
-		}
+	for _, item := range items {
 		itemW := ansi.StringWidth(item)
+		if itemW > w {
+			item, itemW = ansi.Truncate(item, w, "…"), w
+		}
 		if lineW > 0 && lineW+3+itemW > w {
 			lines = append(lines, line)
 			line, lineW = "", 0
@@ -149,28 +161,30 @@ func sectionFrame(w int) frame {
 }
 
 // menuRow renders one option in a vertical menu. The selected option is a full-width
-// highlighted bar with a marker, so the choice is obvious at a glance.
-func menuRow(text string, selected bool, w int) string {
-	text = ansi.Truncate(text, max(1, w-3), "…")
-	if selected {
-		pad := max(0, w-3-ansi.StringWidth(text))
-		return lipgloss.NewStyle().Background(colHighlight).Foreground(colHighlightText).Bold(true).
-			Render(" ▸ " + text + strings.Repeat(" ", pad))
+// highlighted bar with a marker, so the choice is obvious at a glance. An option written as
+// "label<tab>value" shows the value (a key, a setting) in a column at the right.
+func menuRow(option string, selected bool, w int) string {
+	label, value, _ := strings.Cut(option, "\t")
+	value = ansi.Truncate(safeName(value), max(0, w/2), "…")
+	room := max(1, w-3)
+	if value != "" {
+		room = max(1, room-cellWidth(value)-3)
 	}
-	return "   " + text
+	label = ansi.Truncate(safeName(label), room, "…")
+	pad := strings.Repeat(" ", max(0, w-3-cellWidth(label)-cellWidth(value)-1))
+	if selected {
+		return sgrCursor.wrap(" ▸ " + label + pad + value + " ")
+	}
+	if value == "" {
+		return "   " + label
+	}
+	return "   " + label + pad + sgrMuted.wrap(value)
 }
 
-// withRightStatus appends a short status, right-aligned within w cells, to an entry line.
-func withRightStatus(line, status string, warn bool, w int) string {
-	st := lipgloss.NewStyle().Foreground(colMuted)
-	if warn {
-		st = st.Foreground(colWarning)
+// onOff is the value column of a setting that is on or off.
+func onOff(on bool) string {
+	if on {
+		return uiText("val_on", nil, "on")
 	}
-	sw := cellWidth(status)
-	lw := cellWidth(line)
-	if lw+sw+2 > w {
-		line = ansi.Truncate(line, max(1, w-sw-2), "…")
-		lw = cellWidth(line)
-	}
-	return line + strings.Repeat(" ", max(1, w-lw-sw)) + st.Render(status)
+	return uiText("val_off", nil, "off")
 }

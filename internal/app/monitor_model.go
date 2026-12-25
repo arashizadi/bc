@@ -318,7 +318,8 @@ func monitorTickInterval(modalOpen, barOpen bool) time.Duration {
 }
 
 func (m *model) monitorViewportRows() int {
-	return max(10, min(34, m.height-14))
+	hint := splitLines(hintBar(renderUI("hint_monitor_modal", nil), m.monitorWidth()-6))
+	return m.dialogRoom(3+len(hint), 60)
 }
 
 func (m *model) monitorScrollBy(delta int) {

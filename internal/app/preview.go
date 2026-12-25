@@ -82,7 +82,7 @@ func (m *model) openFilePreview(path string) tea.Cmd {
 		uiText("preview_meta_path", map[string]any{"Value": safeName(path)}, "Path: "+safeName(path)),
 		uiText("preview_meta_size", map[string]any{"Value": fmt.Sprintf("%d B", info.Size())}, fmt.Sprintf("Size: %d B", info.Size())),
 		uiText("preview_meta_permissions", map[string]any{"Value": info.Mode().Perm().String()}, "Permissions: "+info.Mode().Perm().String()),
-		uiText("preview_meta_modified", map[string]any{"Value": info.ModTime().Format(time.RFC3339)}, "Modified: "+info.ModTime().Format(time.RFC3339)),
+		uiText("preview_meta_modified", map[string]any{"Value": info.ModTime().Local().Format(time.DateTime)}, "Modified: "+info.ModTime().Local().Format(time.DateTime)),
 		uiText("preview_meta_probe_pending", nil, "Media metadata: loading..."),
 	}
 	m.previewScroll = 0

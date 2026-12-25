@@ -56,7 +56,6 @@ func (m *model) openSearchPrompt() {
 	m.searchReplaceSel = -1
 	m.searchResults = nil
 	m.searchSelected = 0
-	m.searchPreview = ""
 	m.searchMode = false
 	m.searchReqSeq = 0
 	m.openPrompt(prompt.KindSearch, "Search / Find / Replace", "")
@@ -74,7 +73,6 @@ func (m *model) searchMoveSelection(delta int) {
 	if m.searchSelected >= len(m.searchResults) {
 		m.searchSelected = len(m.searchResults) - 1
 	}
-	m.updateSearchPreview()
 }
 
 func (m *model) searchJumpToFirst() {
@@ -82,7 +80,6 @@ func (m *model) searchJumpToFirst() {
 		return
 	}
 	m.searchSelected = 0
-	m.updateSearchPreview()
 }
 
 func (m *model) searchJumpToLast() {
@@ -90,47 +87,12 @@ func (m *model) searchJumpToLast() {
 		return
 	}
 	m.searchSelected = len(m.searchResults) - 1
-	m.updateSearchPreview()
-}
-
-func (m *model) updateSearchPreview() {
-	if len(m.searchResults) == 0 || m.searchSelected < 0 || m.searchSelected >= len(m.searchResults) {
-		m.searchPreview = ""
-		return
-	}
-	h := m.searchResults[m.searchSelected]
-	text := h.Text
-	start := h.Start
-	end := h.End
-	if start < 0 {
-		start = 0
-	}
-	if end < start {
-		end = start
-	}
-	if end > len(text) {
-		end = len(text)
-	}
-	const window = 80
-	left := max(0, start-window)
-	right := min(len(text), end+window)
-	before := text[left:start]
-	match := text[start:end]
-	after := text[end:right]
-	if left > 0 {
-		before = "..." + before
-	}
-	if right < len(text) {
-		after = after + "..."
-	}
-	m.searchPreview = before + "[" + match + "]" + after
 }
 
 func (m *model) refreshSearchResults() {
 	query := strings.TrimSpace(m.searchQuery)
 	m.searchResults = nil
 	m.searchSelected = 0
-	m.searchPreview = ""
 	if query == "" {
 		m.status = uiText("st_type_to_search", nil, "Type to search")
 		return
@@ -141,7 +103,6 @@ func (m *model) refreshSearchResults() {
 		return
 	}
 	m.searchResults = results
-	m.updateSearchPreview()
 	if partial {
 		m.status = uiText("m_status_search_matched_partial", map[string]any{"Count": len(m.searchResults)}, "Search matched")
 		return

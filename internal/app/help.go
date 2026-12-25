@@ -12,10 +12,6 @@ type helpTopic struct {
 	Content string
 }
 
-func (m model) helpText() string {
-	return uiText("help_topic_overview_content", nil, "")
-}
-
 func helpTopics() []helpTopic {
 	return []helpTopic{
 		{ID: "overview", Title: uiText("help_topic_overview_title", nil, "Overview"), Content: uiText("help_topic_overview_content", nil, "")},

@@ -218,7 +218,6 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.searchPartial = msg.Partial
 		m.replacePlan = nil
 		m.searchSelected = 0
-		m.updateSearchPreview()
 		if msg.Partial {
 			m.status = uiText("m_status_search_matched_partial", map[string]any{"Count": len(m.searchResults)}, "Search matched")
 		} else {
@@ -373,6 +372,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					return m, cmd
 				}
 			}
+			if m.captureKeyCombo(msg) {
+				return m, nil
+			}
 			if !m.prompts.ConfirmMode && m.prompts.Kind != prompt.KindSearch && m.prompts.Kind != prompt.KindHelp {
 				if cmd, ok := m.handleTextEditKey(msg); ok {
 					return m, cmd
@@ -432,7 +434,6 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 						if q == "" {
 							m.searchResults = nil
 							m.searchSelected = 0
-							m.searchPreview = ""
 							m.status = uiText("st_type_to_search", nil, "Type to search")
 							return m, nil
 						}
@@ -457,7 +458,6 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 						if q == "" {
 							m.searchResults = nil
 							m.searchSelected = 0
-							m.searchPreview = ""
 							m.status = uiText("st_type_to_search", nil, "Type to search")
 							return m, nil
 						}
@@ -486,7 +486,6 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 						if q == "" {
 							m.searchResults = nil
 							m.searchSelected = 0
-							m.searchPreview = ""
 							m.status = uiText("st_type_to_search", nil, "Type to search")
 							return m, nil
 						}
@@ -675,6 +674,9 @@ func (m *model) handleMouse(ev mouseEvent) tea.Cmd {
 		m.handleHelpMouse(ev.X, ev.Y, clickCount)
 		return nil
 	}
+	if m.prompts.Kind == prompt.KindSearch {
+		return m.handleSearchMouse(ev.X, ev.Y, clickCount)
+	}
 	if m.prompts.Active() {
 		m.handlePromptMouse(ev.X, ev.Y, clickCount)
 		return nil
@@ -686,10 +688,12 @@ func (m *model) handleMouse(ev mouseEvent) tea.Cmd {
 func (m *model) handleWheel(ev mouseEvent) {
 	const step = 3
 	switch {
+	case m.helpVisible:
+		m.scrollHelp(ev.Wheel * step)
 	case m.prompts.Kind == prompt.KindMonitors:
 		m.monitorScrollBy(ev.Wheel * step)
 	case m.prompts.Kind == prompt.KindFilePreview:
-		m.previewScroll = max(0, m.previewScroll+ev.Wheel*step)
+		m.previewScroll = min(max(0, m.previewScroll+ev.Wheel*step), max(0, len(m.previewLines)-m.previewBodyRows()))
 	case m.prompts.Kind == prompt.KindJobs:
 		m.jobCenterSel = min(max(0, m.jobCenterSel+ev.Wheel), max(0, len(m.jobCenterRows())-1))
 	case m.prompts.Kind == prompt.KindSearch:
@@ -697,7 +701,7 @@ func (m *model) handleWheel(ev mouseEvent) {
 	case m.prompts.ConfirmMode && len(m.prompts.Options) > 0:
 		n := len(m.prompts.Options)
 		m.prompts.Selected = (m.prompts.Selected + ev.Wheel + n) % n
-	case m.prompts.Active() || m.helpVisible:
+	case m.prompts.Active():
 	default:
 		if r, ok := m.paneRectAt(ev.X, ev.Y); ok {
 			if m.panes[r.idx].isInfo() {
@@ -775,85 +779,7 @@ func (m *model) openMonitorModal() tea.Cmd {
 	return m.startMonitorLoop()
 }
 
-func (m *model) handleHelpMouse(x, y, clickCount int) {
-	modalW := max(72, min(m.width-8, 128))
-	modalH := max(18, min(m.height-6, 34))
-	x0 := max(0, (m.width-modalW)/2)
-	y0 := max(0, (m.height-modalH)/2)
-	if x < x0 || x >= x0+modalW || y < y0 || y >= y0+modalH {
-		return
-	}
-	inputY := y0 + 2
-	if y != inputY {
-		return
-	}
-	prefix := len("Search: ")
-	pos := max(0, x-(x0+3+prefix))
-	m.helpCursor = min(pos, len([]rune(m.helpQuery)))
-	switch clickCount {
-	case 2:
-		start, end := wordRangeAt(m.helpQuery, m.helpCursor)
-		m.helpSelAnchor = start
-		m.helpCursor = end
-	case 3:
-		m.helpSelAnchor = 0
-		m.helpCursor = len([]rune(m.helpQuery))
-	default:
-		m.helpSelAnchor = -1
-	}
-}
-
 func (m *model) handlePromptMouse(x, y, clickCount int) {
-	if m.prompts.Kind == prompt.KindSearch {
-		modalW := max(64, min(m.width-8, 118))
-		modalH := max(18, min(m.height-6, 32))
-		x0 := max(0, (m.width-modalW)/2)
-		y0 := max(0, (m.height-modalH)/2)
-		if x < x0 || x >= x0+modalW || y < y0 || y >= y0+modalH {
-			return
-		}
-		qY := y0 + 3
-		rY := y0 + 4
-		if y == qY {
-			m.searchFocus = 0
-			m.searchReplaceSel = -1
-			prefix := len("> Find: ")
-			pos := max(0, x-(x0+3+prefix))
-			m.searchQueryCur = min(pos, len([]rune(m.searchQuery)))
-			switch clickCount {
-			case 2:
-				start, end := wordRangeAt(m.searchQuery, m.searchQueryCur)
-				m.searchQuerySel = start
-				m.searchQueryCur = end
-			case 3:
-				m.searchQuerySel = 0
-				m.searchQueryCur = len([]rune(m.searchQuery))
-			default:
-				m.searchQuerySel = -1
-			}
-			return
-		}
-		if y == rY {
-			m.searchFocus = 1
-			m.searchQuerySel = -1
-			prefix := len("  Replace: ")
-			pos := max(0, x-(x0+3+prefix))
-			m.searchReplaceCur = min(pos, len([]rune(m.searchReplace)))
-			switch clickCount {
-			case 2:
-				start, end := wordRangeAt(m.searchReplace, m.searchReplaceCur)
-				m.searchReplaceSel = start
-				m.searchReplaceCur = end
-			case 3:
-				m.searchReplaceSel = 0
-				m.searchReplaceCur = len([]rune(m.searchReplace))
-			default:
-				m.searchReplaceSel = -1
-			}
-			return
-		}
-		return
-	}
 	if m.prompts.Kind == prompt.KindWindows || m.prompts.Kind == prompt.KindFilePreview || m.prompts.Kind == prompt.KindHelp ||
 		m.prompts.Kind == prompt.KindMonitors || m.prompts.Kind == prompt.KindAIChat || m.prompts.Kind == prompt.KindJobs ||
 		m.prompts.Kind == prompt.KindAIPlan {

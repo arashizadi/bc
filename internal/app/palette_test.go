@@ -23,7 +23,7 @@ func TestPalette_ListsActionsWithKeysAndRunsThem(t *testing.T) {
 		t.Fatalf("Ctrl+E should open the palette, got %q", m.prompts.Kind)
 	}
 	all := strings.Join(m.prompts.Options, "\n")
-	for _, want := range []string{"Pane Manager   F11", "Copy Path to Clipboard   Alt+C", "Run: Lint   Shift+F3"} {
+	for _, want := range []string{"Pane Manager\tF11", "Copy Path to Clipboard\tAlt+C", "Run: Lint\tShift+F3"} {
 		if !strings.Contains(all, want) {
 			t.Fatalf("palette missing %q:\n%s", want, all)
 		}

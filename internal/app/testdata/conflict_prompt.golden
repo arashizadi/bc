@@ -1,24 +1,24 @@
 bc Tab 1
-╭ ▘ ╮
-│ <ROOT> ▏╭ ╮▕al › Temp › bc-golden › src │
-│ Name ▲ ▏│ notes.txt already exists in /dst │▕ Size Modified │
-│ 📁 ../ ▏│ │▕ │
-│ 📁 docs/ ▏│ Incoming: 2.0KB (larger) · 2026-11-02 10:00:00 (newer) │▕ 7B 2026-01-02 03:04 │
-│ 📁 src/ ▏│ Existing: 1.0KB · 2026-10-31 10:00:00 │▕ │
-│ 📄 notes.txt ▏│ │▕ │
-│ 🌄 photo.png ▏│ ▸ Skip │▕ │
-│ ▏│ Overwrite │▕ │
-│ ▏│ Overwrite if newer │▕ │
-│ ▏│ Keep both │▕ │
-│ ▏│ Skip all │▕ │
-│ ▏│ Overwrite all │▕ │
-│ ▏│ Overwrite all older │▕ │
-│ ▏│ Cancel operation │▕ │
-│ ▏│ │▕ │
-│ ▏│ ↑↓ ←→ choose Enter confirm Backspace back Esc close │▕ │
-│ ▏╰ ╯▕ │
-│ ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄ │
-│ 2 folders, 2 files · 14B ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄ 1/2 │
+╭ ╮╭ ╮
+│ <ROOT> ││ <ROOT> › src │
+│ Name ▲ ╭ ╮ Size Modified │
+│ 📁 ../ │ notes.txt already exists in /dst │ │
+│ 📁 docs/ │ │ 7B 2026-01-02 03:04 │
+│ 📁 src/ │ Incoming: 2.0KB (larger) · 2026-11-02 10:00:00 (newer) │ │
+│ 📄 notes.txt │ Existing: 1.0KB · 2026-10-31 10:00:00 │ │
+│ 🌄 photo.png │ │ │
+│ │ ▸ Skip │ │
+│ │ Overwrite │ │
+│ │ Overwrite if newer │ │
+│ │ Keep both │ │
+│ │ Skip all │ │
+│ │ Overwrite all │ │
+│ │ Overwrite all older │ │
+│ │ Cancel operation │ │
+│ │ │ │
+│ │ ↑↓ choose Enter confirm Backspace back Esc close │ │
+│ ╰ ╯ │
+│ 2 folders, 2 files · 14B 1/5 ││ 0 folders, 1 file · 7B 1/2 │
 ╰ ╯╰ ╯
 Ready
  ⇧ ^ F1 Help F2 Rename F3 Search F4 Monitor F5 Refresh F6 Connect F7 Move F8 Copy F9 Paste F10 Quit F11 Panes F12 Prefs

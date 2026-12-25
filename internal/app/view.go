@@ -85,17 +85,18 @@ func (m model) render() string {
 	if m.width == 0 {
 		return renderUI("starting", nil)
 	}
-	out := m.baseFrame()
+	out := fitHeight(m.baseFrame(), m.height-1)
+	shadow := m.shadowsOn()
 	if m.blockingMode && len(m.jobs) > 0 {
-		out = overlayCentered(out, m.renderBlockingModal())
+		out = overlayDialog(out, m.renderBlockingModal(), shadow)
 	}
 	if m.prompts.Active() {
-		out = overlayCentered(out, m.renderPromptModal())
+		out = overlayDialog(out, m.renderPromptModal(), shadow)
 	}
 	if m.helpVisible {
-		out = overlayCentered(out, m.renderHelpOverlay())
+		out = overlayDialog(out, m.renderHelpOverlay(), shadow)
 	}
-	return fitHeight(out, m.height-1) + "\n" + m.renderFKeyBar()
+	return out + "\n" + m.renderFKeyBar()
 }
 
 // fitHeight makes s exactly h lines, so the function keys always sit on the last screen row
@@ -144,9 +145,6 @@ func (m model) renderBase() string {
 			BorderForeground(colBorderUnfocused).
 			Padding(0, 1).
 			Render(panelText)
-		if m.shadowsOn() {
-			panel = withShadow(panel)
-		}
 		parts = append(parts, panel)
 	}
 	return strings.Join(parts, "\n")
@@ -170,7 +168,7 @@ func (m model) paneRows() int {
 		chrome++
 	}
 	if m.utilityVisible {
-		chrome += 4
+		chrome += 3
 	}
 	return max(3, m.height-chrome)
 }
@@ -226,118 +224,17 @@ func (m model) renderPromptModal() string {
 		return m.renderPlanReview()
 	}
 	if m.prompts.Kind == prompt.KindHelp {
-		text := m.helpText()
-		if strings.Contains(strings.ToLower(m.prompts.Title), "keyboard") {
-			text = m.keyboardDiagnosticsText()
-		}
 		w := m.dialogWidth()
-		body := modalTitle(m.prompts.Title, w-6) + "\n\n" + text + "\n\n" + hintBar(renderUI("hint_default", nil), w-6)
-		rendered := modalFrame(w).Render(body)
-		if m.shadowsOn() {
-			rendered = withShadow(rendered)
+		hint := splitLines(hintBar(uiText("hint_close", nil, "Esc: close"), w-6))
+		lines := splitLines(modalTitle(m.prompts.Title, w-6))
+		body := splitLines(m.keyboardDiagnosticsText(w - 6))
+		if room := m.dialogRoom(len(lines)+len(hint)+1, len(body)); len(body) > room {
+			body = body[:room]
 		}
-		return rendered
+		lines = append(append(append(lines, body...), ""), hint...)
+		return m.dialogFrame(w).Render(strings.Join(lines, "\n"))
 	}
 	return m.layoutDialog().view
-}
-
-func (m model) renderFilePreviewModal() string {
-	modalWidth := max(68, min(m.width-8, 132))
-	bodyW := m.previewBodyWidth()
-	maxBodyRows := m.previewBodyRows()
-	scroll := min(max(m.previewScroll, 0), max(0, len(m.previewLines)-1))
-	end := min(len(m.previewLines), scroll+maxBodyRows)
-	lines := make([]string, 0, maxBodyRows+8+len(m.previewMeta))
-	lines = append(lines, strings.Split(modalTitle(m.prompts.Title, bodyW), "\n")...)
-	lines = append(lines, mutedText(ansi.Truncate(displayPath(m.previewPath), bodyW, "…")), "")
-	if len(m.previewLines) == 0 {
-		lines = append(lines, mutedText(uiText("preview_empty", nil, "(empty file)")))
-	} else if m.previewMode != previewPlain {
-		// Rendered Markdown and pictures have no source line numbers.
-		for i := scroll; i < end; i++ {
-			lines = append(lines, ansi.Truncate(m.previewLines[i], bodyW, "…"))
-		}
-	} else {
-		// A line-number gutter makes long files easier to follow while scrolling.
-		gw := len(strconv.Itoa(len(m.previewLines)))
-		gutter := lipgloss.NewStyle().Foreground(colMuted)
-		for i := scroll; i < end; i++ {
-			num := gutter.Render(fmt.Sprintf("%*d │ ", gw, i+1))
-			lines = append(lines, num+ansi.Truncate(m.previewLines[i], max(1, bodyW-gw-3), "…"))
-		}
-	}
-	if len(m.previewLines) > maxBodyRows {
-		pos := uiText("preview_position", map[string]any{"From": scroll + 1, "To": end, "Total": len(m.previewLines)},
-			fmt.Sprintf("lines %d–%d of %d", scroll+1, end, len(m.previewLines)))
-		lines = append(lines, lipgloss.PlaceHorizontal(bodyW, lipgloss.Right, mutedText(pos)))
-	}
-	if len(m.previewMeta) > 0 {
-		lines = append(lines, "", lipgloss.NewStyle().Bold(true).Foreground(colAccent).Render(uiText("preview_info_title", nil, "File Info")))
-		for _, meta := range m.previewMeta {
-			k, v, ok := strings.Cut(meta, ": ")
-			if ok {
-				meta = mutedText(k+":") + " " + v
-			}
-			lines = append(lines, ansi.Truncate(meta, bodyW, "…"))
-		}
-	}
-	hint := uiText("hint_preview", nil, "Enter: open read-only  Shift+Enter: open writable  Up/Down/PgUp/PgDn/Home/End: scroll  Esc: close")
-	if m.previewIsText() {
-		hint = uiText("hint_preview_text", nil, "↑↓ PgUp PgDn: scroll  Enter: close  Esc: close")
-	}
-	if m.previewRendered != nil {
-		key := "hint_preview_markdown_source"
-		if m.previewMode != previewMarkdown {
-			key = "hint_preview_markdown_rendered"
-		}
-		hint = uiText(key, nil, "Tab: source") + "  " + hint
-	}
-	lines = append(lines, "", hintBar(hint, bodyW))
-	rendered := modalFrame(modalWidth).Render(strings.Join(lines, "\n"))
-	if m.shadowsOn() {
-		rendered = withShadow(rendered)
-	}
-	return rendered
-}
-
-func (m model) renderHelpOverlay() string {
-	topics := m.filteredHelpTopics()
-	sel := max(m.helpSelected, 0)
-	if len(topics) == 0 {
-		sel = 0
-	}
-	if sel >= len(topics) && len(topics) > 0 {
-		sel = len(topics) - 1
-	}
-	leftW := max(24, min(40, m.width/3))
-	rightW := max(40, min(88, m.width-18-leftW))
-	query := m.renderInputWithSelection(m.helpQuery, m.helpCursor, m.helpSelAnchor)
-	list := make([]string, 0, max(1, len(topics)))
-	if len(topics) == 0 {
-		list = append(list, uiText("help_no_topics", nil, "(no help topics matched)"))
-	} else {
-		for i, t := range topics {
-			prefix := "  "
-			if i == sel {
-				prefix = "> "
-			}
-			list = append(list, ansi.Truncate(prefix+t.Title, leftW-2, "..."))
-		}
-	}
-	preview := ""
-	if len(topics) > 0 {
-		preview = topics[sel].Content
-	}
-	bodyLeft := uiText("help_search_label", nil, "Search:") + " " + query + "\n\n" + strings.Join(list, "\n")
-	left := sectionFrame(leftW).Render(bodyLeft)
-	right := sectionFrame(rightW).Render(preview)
-	grid := joinH(left, "  ", right)
-	modal := modalFrame(max(74, min(m.width-6, leftW+rightW+10)))
-	rendered := modal.Render(uiText("help_title", nil, "Help") + "\n\n" + grid + "\n\n" + uiText("help_hint", nil, "Type: search  Up/Down: select topic  Esc/F1: close"))
-	if m.shadowsOn() {
-		rendered = withShadow(rendered)
-	}
-	return rendered
 }
 
 func (m model) renderMonitorModal() string {
@@ -346,7 +243,7 @@ func (m model) renderMonitorModal() string {
 	if fresh {
 		bodyLines = m.monitorBodyLines()
 	}
-	key := fmt.Sprint(themeGen, m.width, m.height, m.monitorScroll, m.monitorVersion, m.shadowsOn())
+	key := fmt.Sprint(themeGen, m.width, m.height, m.monitorScroll, m.monitorVersion)
 	if !fresh && m.rc != nil && m.rc.monKey == key {
 		return m.rc.monView
 	}
@@ -369,23 +266,26 @@ func (m model) renderMonitorFrame(bodyLines []string) string {
 	}
 	end := min(len(bodyLines), scroll+vh)
 	visible := bodyLines[scroll:end]
-	scrollInfo := renderUI("monitor_scroll", map[string]any{"From": scroll + 1, "To": end, "Total": len(bodyLines)})
-	body := strings.Join(visible, "\n") + "\n\n" + scrollInfo
-	modal := modalFrame(max(72, min(m.width-4, 132)))
-	rendered := modal.Render(renderUI("prompt_with_hint", map[string]any{
-		"Body": body,
-		"Hint": renderUI("hint_monitor_modal", nil),
-	}))
-	if m.shadowsOn() {
-		rendered = withShadow(rendered)
-	}
-	return rendered
+	w := m.monitorWidth()
+	lines := splitLines(modalTitle(uiText("monitor_title", nil, "System monitor"), w-6))
+	lines = append(append(lines, visible...), "")
+	hint := splitLines(hintBar(renderUI("hint_monitor_modal", nil), w-6))
+	pos := mutedText(renderUI("monitor_scroll", map[string]any{"From": scroll + 1, "To": end, "Total": len(bodyLines)}))
+	lines[0] = rightText(lines[0], pos, w-6)
+	return m.dialogFrame(w).Render(strings.Join(append(lines, hint...), "\n"))
 }
 
+// monitorWidth is the width of the monitor window.
+func (m model) monitorWidth() int { return m.modalWidth(40, 4, 132) }
+
 func (m model) monitorBodyLines() []string {
-	contentW := max(70, min(m.width-6, 124))
-	colW := max(28, (contentW-6)/2)
-	graphW := max(20, colW-12)
+	contentW := m.monitorWidth() - 6
+	twoCols := contentW >= 70
+	colW := contentW
+	if twoCols {
+		colW = (contentW - 2) / 2
+	}
+	graphW := max(12, colW-14)
 	cpu := m.monitorCPU
 	mem := m.monitorMem
 	netRx := m.monitorNetRxKB
@@ -470,14 +370,16 @@ func (m model) monitorBodyLines() []string {
 		fmt.Sprintf("Drives %d", len(m.monitorDisks)),
 	}, colW)
 	connSection := m.renderConnectionResourceSection(colW)
-	leftCol := padBlock(cpuSection+"\n\n"+memSection+"\n\n"+netSection, colW)
-	rightBody := diskRWSection + "\n\n" + diskUsageSection + "\n\n" + connSection
+	leftBody := cpuSection + "\n" + memSection + "\n" + netSection
+	rightBody := diskRWSection + "\n" + diskUsageSection + "\n" + connSection
 	if gpu := m.renderGPUSection(colW); gpu != "" {
-		rightBody += "\n\n" + gpu
+		rightBody += "\n" + gpu
 	}
-	rightCol := padBlock(rightBody, colW)
-	graphGrid := joinH(leftCol, "  ", rightCol)
-	body := graphGrid + "\n\n" + ifaceGraphs
+	body := leftBody + "\n" + rightBody
+	if twoCols {
+		body = joinH(padBlock(leftBody, colW), "  ", padBlock(rightBody, colW))
+	}
+	body += "\n\n" + ifaceGraphs
 	return strings.Split(body, "\n")
 }
 
@@ -562,7 +464,7 @@ func monitorSection(title, body string, extra []string, width int) string {
 	if len(extra) > 0 {
 		lines = append(lines, extra...)
 	}
-	return sectionFrame(max(24, width)).Render(strings.Join(lines, "\n"))
+	return sectionFrame(width).Render(truncateLines(strings.Join(lines, "\n"), width-4))
 }
 
 func (m model) renderNetworkInterfaceGraphs(width int) string {
@@ -665,10 +567,10 @@ func oneLineOrDash(s string) string {
 
 func (m model) renderDiskUsageGraph(width int) string {
 	if len(m.monitorDisks) == 0 {
-		return "Disk Usage\n(no disks)"
+		return mutedText(uiText("monitor_no_disks", nil, "(no disks sampled yet)"))
 	}
 	barW := max(8, width-30)
-	lines := []string{"Disk Usage (per drive)"}
+	lines := make([]string, 0, len(m.monitorDisks))
 	for i, d := range m.monitorDisks {
 		usedPct := d.UsedPct / 100.0
 		if usedPct < 0 {
@@ -689,98 +591,6 @@ func (m model) renderDiskUsageGraph(width int) string {
 		lines = append(lines, fmt.Sprintf("%-10s %s%s  %.1f%% used  %dMB free", label, used, free, d.UsedPct, d.FreeMB))
 	}
 	return strings.Join(lines, "\n")
-}
-
-func (m model) renderSearchModal() string {
-	focusMark := func(i int) string {
-		if m.searchFocus == i {
-			return ">"
-		}
-		return " "
-	}
-	query := m.searchQuery
-	if m.searchFocus == 0 {
-		query = m.renderInputWithSelection(m.searchQuery, m.searchQueryCur, m.searchQuerySel)
-	}
-	replace := m.searchReplace
-	if m.searchFocus == 1 {
-		replace = m.renderInputWithSelection(m.searchReplace, m.searchReplaceCur, m.searchReplaceSel)
-	}
-	mode := renderUI("search_mode_find", nil)
-	if m.searchMode {
-		mode = renderUI("search_mode_replace", nil)
-	}
-	modalWidth := max(64, min(m.width-8, 118))
-	contentWidth := max(20, modalWidth-8)
-	lines := make([]string, 0, 24)
-	lines = append(lines, renderUI("search_header", map[string]any{"Mode": mode, "Names": m.searchByName, "Regex": m.searchRegex, "Case": m.searchCase}))
-	lines = append(lines, ansi.Truncate(renderUI("search_input", map[string]any{"Prefix": focusMark(0), "Label": renderUI("search_label_find", nil), "Value": query}), contentWidth, "..."))
-	lines = append(lines, ansi.Truncate(renderUI("search_input", map[string]any{"Prefix": focusMark(1), "Label": renderUI("search_label_replace", nil), "Value": replace}), contentWidth, "..."))
-	lines = append(lines, renderUI("search_count", map[string]any{"Count": len(m.searchResults)}))
-	lines = append(lines, "")
-	maxList := max(5, min(10, m.height/4))
-	if plan := m.replacePlan; plan != nil {
-		lines = append(lines, renderUI("search_plan_title", map[string]any{"Matches": plan.total, "Files": len(plan.files), "Partial": plan.partial}))
-		for _, smp := range plan.samples {
-			lines = append(lines, "  "+ansi.Truncate(safeName(smp), contentWidth-2, "…"))
-		}
-		if more := plan.total - len(plan.samples); more > 0 {
-			lines = append(lines, "  "+renderUI("search_plan_more", map[string]any{"Count": more}))
-		}
-		lines = append(lines, "", renderUI("search_plan_hint", nil))
-		modal := modalFrame(modalWidth)
-		rendered := modal.Render(renderUI("prompt_with_hint", map[string]any{
-			"Body": strings.Join(lines, "\n"),
-			"Hint": renderUI("hint_search", nil),
-		}))
-		if m.shadowsOn() {
-			rendered = withShadow(rendered)
-		}
-		return rendered
-	}
-	start := max(0, m.searchSelected-maxList/2)
-	end := min(len(m.searchResults), start+maxList)
-	if end-start < maxList {
-		start = max(0, end-maxList)
-	}
-	for i := start; i < end; i++ {
-		h := m.searchResults[i]
-		prefix := "  "
-		if i == m.searchSelected {
-			prefix = ">"
-		}
-		lineTpl := "search_result_line"
-		if m.searchByName {
-			lineTpl = "search_result_name_line"
-		}
-		lines = append(lines, ansi.Truncate(renderUI(lineTpl, map[string]any{
-			"Dir":    h.IsDir,
-			"Prefix": prefix,
-			"Path":   safeName(h.Path),
-			"Line":   h.Line,
-			"Col":    h.Col,
-		}), contentWidth, "..."))
-	}
-	if len(m.searchResults) == 0 {
-		lines = append(lines, renderUI("search_no_results", nil))
-	}
-	lines = append(lines, "")
-	lines = append(lines, renderUI("search_preview_title", nil))
-	preview := safeName(m.searchPreview)
-	if preview == "" {
-		preview = renderUI("search_preview_empty", nil)
-	}
-	lines = append(lines, ansi.Truncate(preview, contentWidth, "..."))
-
-	modal := modalFrame(modalWidth)
-	rendered := modal.Render(renderUI("prompt_with_hint", map[string]any{
-		"Body": strings.Join(lines, "\n"),
-		"Hint": renderUI("hint_search", nil),
-	}))
-	if m.shadowsOn() {
-		rendered = withShadow(rendered)
-	}
-	return rendered
 }
 
 func (m model) caretGlyph() string {
@@ -825,88 +635,6 @@ func (m model) renderInputWithSelection(value string, cursor, anchor int) string
 		b.WriteString(ch)
 	}
 	return b.String()
-}
-
-func overlayCentered(background, foreground string) string {
-	bgLines := strings.Split(background, "\n")
-	fgLines := strings.Split(foreground, "\n")
-	bgH := len(bgLines)
-	fgH := len(fgLines)
-	if bgH == 0 || fgH == 0 {
-		return background
-	}
-	// Measure every line once.
-	bgWs := make([]int, bgH)
-	bgW := 0
-	for i, l := range bgLines {
-		bgWs[i] = cellWidth(l)
-		bgW = max(bgW, bgWs[i])
-	}
-	fgWs := make([]int, fgH)
-	fgW := 0
-	for i, l := range fgLines {
-		fgWs[i] = cellWidth(l)
-		fgW = max(fgW, fgWs[i])
-	}
-	canvasW := max(bgW, fgW+2)
-	canvasH := max(bgH, fgH+2)
-
-	// Normalize the background into a full canvas so the modal never gets clipped.
-	canvas := make([]string, canvasH)
-	for i := range canvasH {
-		switch {
-		case i >= bgH:
-			canvas[i] = strings.Repeat(" ", canvasW)
-		case bgWs[i] < canvasW:
-			canvas[i] = bgLines[i] + strings.Repeat(" ", canvasW-bgWs[i])
-		default:
-			canvas[i] = bgLines[i]
-		}
-	}
-
-	rowStart := (canvasH - fgH) / 2
-	colStart := (canvasW - fgW) / 2
-	for i := 0; i < fgH && rowStart+i < canvasH; i++ {
-		line := canvas[rowStart+i]
-		end := colStart + fgWs[i]
-		var b strings.Builder
-		b.WriteString(cutCells(line, 0, colStart))
-		b.WriteString(fgLines[i])
-		if end < canvasW {
-			b.WriteString(cutCells(line, end, canvasW))
-		}
-		canvas[rowStart+i] = b.String()
-	}
-	return strings.Join(canvas, "\n")
-}
-
-func withShadow(content string) string {
-	lines := strings.Split(content, "\n")
-	if len(lines) == 0 {
-		return content
-	}
-	maxW := 0
-	for _, l := range lines {
-		if w := cellWidth(l); w > maxW {
-			maxW = w
-		}
-	}
-	hi := lipgloss.NewStyle().Foreground(colShadowHi).Render("▘")
-	hiEdge := lipgloss.NewStyle().Foreground(colShadowEdge).Render("▏")
-	depthEdge := lipgloss.NewStyle().Foreground(colShadowDepth).Render("▕")
-	depthFill := lipgloss.NewStyle().Foreground(colShadowDepth).Render("▄")
-
-	out := make([]string, 0, len(lines)+3)
-	// subtle highlight on top-left for raised 3D effect
-	out = append(out, " "+hi+strings.Repeat(" ", maxW))
-	for _, l := range lines {
-		padded := l + strings.Repeat(" ", max(0, maxW-cellWidth(l)))
-		out = append(out, hiEdge+padded+depthEdge)
-	}
-	// depth on bottom/right
-	out = append(out, " "+strings.Repeat(depthFill, maxW+1))
-	out = append(out, "  "+strings.Repeat(depthFill, maxW))
-	return strings.Join(out, "\n")
 }
 
 // renderGPUSection shows per-GPU utilization, memory, temperature, and power (RFC K3).

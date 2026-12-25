@@ -16,6 +16,21 @@ import (
 
 // handleHelpKey handles keys while the help overlay is open.
 func (m *model) handleHelpKey(msg tea.KeyPressMsg) tea.Cmd {
+	page := max(1, m.layoutHelp().rows-1)
+	switch normalizeKey(msg.String()) {
+	case "pgup":
+		m.scrollHelp(-page)
+		return nil
+	case "pgdown":
+		m.scrollHelp(page)
+		return nil
+	case "shift+up":
+		m.scrollHelp(-1)
+		return nil
+	case "shift+down":
+		m.scrollHelp(1)
+		return nil
+	}
 	if cmd, ok := m.handlePromptKeys(msg); ok {
 		return cmd
 	}
@@ -321,7 +336,6 @@ func (m *model) handleSearchKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		if q == "" {
 			m.searchResults = nil
 			m.searchSelected = 0
-			m.searchPreview = ""
 			m.status = uiText("st_type_to_search", nil, "Type to search")
 			return nil, true
 		}

@@ -142,9 +142,10 @@ func (m *model) closeAIChat() {
 }
 
 func (m model) renderAIChatModal() string {
-	modalW := max(40, min(m.width-6, 110))
+	modalW := m.modalWidth(40, 6, 110)
 	textW := max(20, modalW-6)
-	bodyRows := max(5, m.height-12)
+	// Title (2), sharing notes, blank line, rule, and input.
+	bodyRows := m.dialogRoom(6+min(1, len(m.aiAttach)), 200)
 	var lines []string
 	name := "AI"
 	if m.ai != nil {
@@ -171,11 +172,14 @@ func (m model) renderAIChatModal() string {
 	if len(lines) > bodyRows {
 		lines = lines[len(lines)-bodyRows:]
 	}
+	for len(lines) < min(bodyRows, 8) {
+		lines = append(lines, "") // the window does not jump while the chat is short
+	}
 	input := "> " + m.promptInputWithCaret()
 	if m.aiBusy {
 		input = lipgloss.NewStyle().Foreground(colMuted).Render(uiText("m_ai_busy", nil, "Replying… (Esc cancels)"))
 	}
-	body := strings.Join(lines, "\n") + "\n" + strings.Repeat("─", textW) + "\n" + input
+	body := strings.Join(lines, "\n") + "\n" + lipgloss.NewStyle().Foreground(colBorderUnfocused).Render(strings.Repeat("─", textW)) + "\n" + input
 	// Say exactly what leaves the machine with each message.
 	shared := uiText("m_ai_shares_messages", nil, "Sends: your messages only · Ctrl+F also sends the folder path")
 	if m.aiShareFolder {
@@ -192,13 +196,8 @@ func (m model) renderAIChatModal() string {
 		}
 		shared += "\n" + uiText("m_ai_attachments", map[string]any{"Names": strings.Join(names, ", ")}, "Attached (sent with your next message): "+strings.Join(names, ", "))
 	}
-	rendered := modalStyle().Padding(0, 2).Width(modalW).Render(
-		headerStyle.Render(uiText("m_title_ai_chat", nil, "AI chat")) + "\n" +
-			lipgloss.NewStyle().Foreground(colMuted).Render(truncateLines(shared, textW)) + "\n\n" + body)
-	if m.shadowsOn() {
-		rendered = withShadow(rendered)
-	}
-	return rendered
+	head := modalTitle(uiText("m_title_ai_chat", nil, "AI chat"), textW)
+	return m.dialogFrame(modalW).Render(head + "\n" + mutedText(truncateLines(shared, textW)) + "\n\n" + body)
 }
 
 // truncateLines truncates each line of s to w cells.

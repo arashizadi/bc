@@ -31,8 +31,8 @@ type Tokens struct {
 	Progress        string
 	Directory       string
 	Queued          string
-	ShadowHighlight string
-	ShadowEdge      string
+	ShadowHighlight string // no longer drawn; still accepted in theme files
+	ShadowEdge      string // no longer drawn; still accepted in theme files
 	ShadowDepth     string
 	Series          [4]string // chart series colors
 
@@ -55,7 +55,7 @@ var presets = map[string]Tokens{
 		Background: "0", Text: "7", Muted: "8", Accent: "14", Warning: "11", Error: "9", Success: "10",
 		SelectionLocal: "238", SelectionLocalF: "11", SelectionGlobal: "236", SelectionGlobF: "13",
 		BorderFocused: "12", BorderUnfocused: "8", Progress: "11", Directory: "10", Queued: "9",
-		ShadowHighlight: "254", ShadowEdge: "252", ShadowDepth: "238",
+		ShadowHighlight: "254", ShadowEdge: "252", ShadowDepth: "235",
 		Series: [4]string{"10", "11", "12", "13"},
 		Button: "237", ButtonText: "252", KeyCap: "14", KeyCapText: "16", Highlight: "24", HighlightText: "15", ModifierHeld: "15",
 	},
@@ -63,7 +63,7 @@ var presets = map[string]Tokens{
 		Background: "255", Text: "235", Muted: "244", Accent: "25", Warning: "130", Error: "160", Success: "28",
 		SelectionLocal: "229", SelectionLocalF: "94", SelectionGlobal: "225", SelectionGlobF: "53",
 		BorderFocused: "25", BorderUnfocused: "248", Progress: "130", Directory: "28", Queued: "160",
-		ShadowHighlight: "255", ShadowEdge: "250", ShadowDepth: "247",
+		ShadowHighlight: "255", ShadowEdge: "250", ShadowDepth: "250",
 		Series: [4]string{"28", "130", "25", "90"},
 		Button: "252", ButtonText: "235", KeyCap: "25", KeyCapText: "255", Highlight: "153", HighlightText: "17", ModifierHeld: "16",
 	},
@@ -71,7 +71,7 @@ var presets = map[string]Tokens{
 		Background: "16", Text: "15", Muted: "250", Accent: "51", Warning: "226", Error: "196", Success: "46",
 		SelectionLocal: "226", SelectionLocalF: "16", SelectionGlobal: "90", SelectionGlobF: "15",
 		BorderFocused: "15", BorderUnfocused: "250", Progress: "226", Directory: "46", Queued: "196",
-		ShadowHighlight: "15", ShadowEdge: "250", ShadowDepth: "244",
+		ShadowHighlight: "15", ShadowEdge: "250", ShadowDepth: "238",
 		Series: [4]string{"46", "226", "51", "201"},
 		Button: "238", ButtonText: "15", KeyCap: "51", KeyCapText: "16", Highlight: "21", HighlightText: "15", ModifierHeld: "15",
 	},

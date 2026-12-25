@@ -1,7 +1,6 @@
 package app
 
 import (
-	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -278,20 +277,16 @@ func (m *model) openTabManager() {
 	opts := []string{
 		uiText("m_opt_tab_new", nil, "New tab"),
 		uiText("m_opt_tab_close", nil, "Close current tab"),
-		uiText("m_opt_layout", map[string]any{"Name": label}, "Layout: "+label),
+		uiText("m_opt_layout", nil, "Layout") + "\t" + label,
 		uiText("m_opt_window_manager", nil, "Pane manager…"),
 	}
 	for i, t := range m.navTabs.Items {
-		mark := " "
-		if i == m.navTabs.Active {
-			mark = "*"
-		}
 		paths := t.AllPaths()
 		shown := make([]string, len(paths))
 		for j, p := range paths {
 			shown[j] = displayPath(p)
 		}
-		opts = append(opts, fmt.Sprintf("%s %s   %s", mark, t.Name, strings.Join(shown, " | ")))
+		opts = append(opts, markCurrent(safeName(t.Name)+"   "+strings.Join(shown, " · "), i == m.navTabs.Active))
 	}
 	m.openConfirm(prompt.KindTabs, uiText("m_title_tab_manager", nil, "Tab Manager"), opts, m.navTabs.Active+tabManagerFixed)
 }

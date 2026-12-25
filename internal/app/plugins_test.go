@@ -3,6 +3,7 @@ package app
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -77,7 +78,7 @@ func TestPlugins_PreviewerOutputIsSanitizedAndTabShowsSource(t *testing.T) {
 	frame := m.renderFilePreviewModal()
 	assertInert(t, frame)
 	text := ansi.Strip(frame)
-	if !strings.Contains(text, "red plain") || !strings.Contains(text, "looks-safe") || !strings.Contains(text, "Previewer: viewer") {
+	if !strings.Contains(text, "red plain") || !strings.Contains(text, "looks-safe") || !regexp.MustCompile(`Previewer +viewer`).MatchString(text) {
 		t.Fatalf("previewer output should show:\n%s", text)
 	}
 	if !strings.Contains(m.previewLines[0], "\x1b[31m") {

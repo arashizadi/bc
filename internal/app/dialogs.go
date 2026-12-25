@@ -34,15 +34,11 @@ type dialogLayout struct {
 	inCol int // first column of the input text
 }
 
-// dialog frame geometry: border + vertical padding above the body, border + horizontal
-// padding left of it.
-const (
-	dialogTop  = 2
-	dialogLeft = 3
-)
+// dialogLeft is the border and horizontal padding left of a dialog's text.
+const dialogLeft = 3
 
 func (m model) dialogWidth() int {
-	return max(48, min(m.width-8, 96))
+	return m.modalWidth(48, 8, 96)
 }
 
 // buttonsFit reports whether options read better as a row of buttons (Yes/No style).
@@ -52,17 +48,12 @@ func buttonsFit(opts []string, w int) bool {
 	}
 	total := 0
 	for _, o := range opts {
-		if ansi.StringWidth(o) > 22 {
+		if ansi.StringWidth(o) > 22 || strings.Contains(o, "\t") {
 			return false
 		}
 		total += ansi.StringWidth(o) + 4
 	}
 	return total <= w
-}
-
-// maxMenuRows is how many menu options are shown at once; longer menus scroll.
-func (m model) maxMenuRows() int {
-	return max(4, min(16, m.height-14))
 }
 
 // fitDialogWidth sizes a dialog to its content: wide enough for the title, details, and
@@ -79,6 +70,9 @@ func (m model) fitDialogWidth() int {
 		row := 0
 		for _, o := range m.prompts.Options {
 			want = max(want, ansi.StringWidth(o)+4)
+			if strings.Contains(o, "\t") {
+				want = max(want, ansi.StringWidth(o)+8) // room between the label and its value
+			}
 			row += ansi.StringWidth(o) + 4
 		}
 		if buttonsFit(m.prompts.Options, maxW-6) {
@@ -103,7 +97,12 @@ func (m model) layoutDialog() dialogLayout {
 	head, rest, multi := strings.Cut(title, "\n")
 	add(strings.Split(modalTitle(head, inner), "\n")...)
 	if multi {
-		for l := range strings.SplitSeq(rest, "\n") {
+		body := splitLines(rest)
+		// Long item lists leave room for the options and hints.
+		if room := m.dialogRoom(12, len(body)); len(body) > room {
+			body = append(body[:room], "…")
+		}
+		for _, l := range body {
 			add(ansi.Truncate(l, inner, "…"))
 		}
 	}
@@ -114,6 +113,7 @@ func (m model) layoutDialog() dialogLayout {
 	}
 	add("")
 	lay := dialogLayout{input: -1}
+	hint := splitLines(hintBar(m.dialogHint(), inner))
 
 	switch {
 	case m.prompts.ConfirmMode && buttonsFit(m.prompts.Options, inner):
@@ -140,7 +140,11 @@ func (m model) layoutDialog() dialogLayout {
 		add(row)
 	case m.prompts.ConfirmMode:
 		n := len(m.prompts.Options)
-		rows := m.maxMenuRows()
+		// Besides the options: these lines, two "more" lines, a blank one, and the hints.
+		rows := m.dialogRoom(len(lines)+3+len(hint), 16)
+		if n <= m.dialogRoom(len(lines)+1+len(hint), 16) {
+			rows = n // everything fits, so no "more" lines are needed
+		}
 		start := 0
 		if n > rows {
 			start = min(max(0, m.prompts.Selected-rows/2), n-rows)
@@ -151,49 +155,20 @@ func (m model) layoutDialog() dialogLayout {
 		}
 		for i := start; i < end; i++ {
 			lay.hits = append(lay.hits, optionHit{row: len(lines), col0: 0, col1: inner, idx: i})
-			add(menuRow(safeName(m.prompts.Options[i]), i == m.prompts.Selected, inner))
+			add(menuRow(m.prompts.Options[i], i == m.prompts.Selected, inner))
 		}
 		if end < n {
 			add(mutedText("   ↓ " + uiText("dlg_more", map[string]any{"Count": n - end}, "more")))
 		}
-	case m.prompts.Kind == prompt.KindPrefs:
-		shadow := "[ ]"
-		if m.shadowsOn() {
-			shadow = "[x]"
-		}
-		add(strings.Split(renderUI("prompt_prefs", map[string]any{"Title": "", "Input": m.prompts.Input, "Checkbox": shadow}), "\n")...)
 	default:
 		lay.input = len(lines)
 		lay.inCol = 1
 		add(inputField(m.promptInputWithCaret(), inner))
 	}
 	add("")
-	add(strings.Split(hintBar(m.dialogHint(), inner), "\n")...)
-
-	frame := modalFrame(w)
-	top := dialogTop
-	extra := 4 // border and vertical padding
-	if m.shadowsOn() {
-		extra += 3
-	}
-	if len(lines)+extra > m.height-3 {
-		// Short terminal: drop the vertical padding so the dialog still fits.
-		frame = frame.Padding(0, 2)
-		top = 1
-	}
-	lay.view = frame.Render(strings.Join(lines, "\n"))
-	if m.shadowsOn() {
-		lay.view = withShadow(lay.view)
-		for i := range lay.hits {
-			lay.hits[i].row++
-			lay.hits[i].col0++
-			lay.hits[i].col1++
-		}
-		if lay.input >= 0 {
-			lay.input++
-			lay.inCol++
-		}
-	}
+	add(hint...)
+	lay.view = m.dialogFrame(w).Render(strings.Join(lines, "\n"))
+	top := 1 + m.dialogPad()
 	for i := range lay.hits {
 		lay.hits[i].row += top
 		lay.hits[i].col0 += dialogLeft
@@ -229,14 +204,4 @@ func inputField(value string, w int) string {
 	pad := max(0, w-2-ansi.StringWidth(value))
 	return lipgloss.NewStyle().Background(colButton).Foreground(colButtonText).
 		Render(" " + value + strings.Repeat(" ", pad) + " ")
-}
-
-// dialogOrigin is where a dialog of the given size is drawn by overlayCentered.
-func (m model) dialogOrigin(view string) (x, y int) {
-	bgH := strings.Count(m.baseFrame(), "\n") + 1
-	fgH := strings.Count(view, "\n") + 1
-	fgW := lipgloss.Width(view)
-	canvasW := max(m.width, fgW+2)
-	canvasH := max(bgH, fgH+2)
-	return (canvasW - fgW) / 2, (canvasH - fgH) / 2
 }

@@ -210,7 +210,7 @@ func (m *model) submitPrompt() {
 			break
 		}
 		if strings.EqualFold(input, "keyboard") || strings.EqualFold(input, "keys") {
-			m.openPrompt(prompt.KindHelp, "Keyboard Diagnostics", "")
+			m.openPrompt(prompt.KindHelp, uiText("m_title_keyboard_diagnostics", nil, "Keyboard diagnostics"), "")
 			m.status = uiText("st_keyboard_diagnostics_opened", nil, "Keyboard diagnostics opened")
 			return
 		}
@@ -350,7 +350,7 @@ func (m *model) submitConfirmPrompt() {
 			m.status = uiText("st_drive_switch_canceled", nil, "Drive switch canceled")
 		}
 	case prompt.KindPrefs:
-		if m.submitPrefsChoice(choice) {
+		if m.submitPrefsChoice() {
 			return
 		}
 	case prompt.KindConnections:

@@ -103,6 +103,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	nm.syncWatches()
 	nm.syncInfoPane()
 	nm.syncPaneScroll()
+	nm.syncHelpScroll()
 	nm.refreshBulkPreview()
 	if nm.gitStale {
 		nm.gitStale = false

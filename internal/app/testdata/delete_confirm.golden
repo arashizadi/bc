@@ -1,23 +1,23 @@
 bc Tab 1
 ╭ ╮╭ ╮
-│ <ROOT> ▘ al › Temp › bc-golden › src │
-│ Name ▲ ▏╭ ╮▕ Size Modified │
-│ 📁 ../ ▏│ │▕ │
-│ 📁 docs/ ▏│ Delete 1 item(s)? │▕ 7B 2026-01-02 03:04 │
-│ 📁 src/ ▏│ │▕ │
-│ 📄 notes.txt ▏│ Contains 1 file(s) — 7B │▕ │
-│ 🌄 photo.png ▏│ │▕ │
-│ ▏│ <ROOT>/notes.txt │▕ │
-│ ▏│ │▕ │
-│ ▏│ ▸ No │▕ │
-│ ▏│ Move to Trash (recoverable) │▕ │
-│ ▏│ Delete permanently │▕ │
-│ ▏│ │▕ │
-│ ▏│ ↑↓ ←→ choose Enter confirm Backspace back Esc close │▕ │
-│ ▏│ │▕ │
-│ ▏╰ ╯▕ │
-│ ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄ │
-│ ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄ │
+│ <ROOT> ││ <ROOT> › src │
+│ Name ▲ Size Modified ││ Name ▲ Size Modified │
+│ 📁 ../ ││ 📁 ../ │
+│ 📁 docs/ ╭ ╮ 7B 2026-01-02 03:04 │
+│ 📁 src/ │ Delete 1 item(s)? │ │
+│ 📄 notes.txt │ │ │
+│ 🌄 photo.png │ Contains 1 file(s) — 7B │ │
+│ │ │ │
+│ │ <ROOT>/notes.txt │ │
+│ │ │ │
+│ │ ▸ No │ │
+│ │ Move to Trash (recoverable) │ │
+│ │ Delete permanently │ │
+│ │ │ │
+│ │ ↑↓ choose Enter confirm Backspace back Esc close │ │
+│ ╰ ╯ │
+│ ││ │
+│ ││ │
 │ 2 folders, 2 files · 14B 4/5 ││ 0 folders, 1 file · 7B 1/2 │
 ╰ ╯╰ ╯
 Ready

@@ -12,13 +12,13 @@ import (
 var (
 	colText, colMuted, colAccent, colWarning, colSuccess, colError color.Color
 	colModalBg, colBorderFocused, colBorderUnfocused               color.Color
-	colShadowHi, colShadowEdge, colShadowDepth                     color.Color
+	colShadow                                                      color.Color
 	colButton, colButtonText, colKeyCap, colKeyCapText             color.Color
 	colHighlight, colHighlightText, colModifierHeld                color.Color
 	colSeries                                                      [4]color.Color
 	colPalette                                                     []color.Color
 
-	headerStyle, dirStyle, cursorStyle                              lipgloss.Style
+	headerStyle, dirStyle                                           lipgloss.Style
 	statusStyle, jobStyle, helpStyle, localSelStyle, globalSelStyle lipgloss.Style
 	queuedStyle                                                     lipgloss.Style
 )
@@ -50,9 +50,7 @@ func applyTheme(t theme.Tokens) {
 	colModalBg = tokenColor(t.Background)
 	colBorderFocused = tokenColor(t.BorderFocused)
 	colBorderUnfocused = tokenColor(t.BorderUnfocused)
-	colShadowHi = tokenColor(t.ShadowHighlight)
-	colShadowEdge = tokenColor(t.ShadowEdge)
-	colShadowDepth = tokenColor(t.ShadowDepth)
+	colShadow = tokenColor(t.ShadowDepth)
 	colButton = tokenColor(t.Button)
 	colButtonText = tokenColor(t.ButtonText)
 	colKeyCap = tokenColor(t.KeyCap)
@@ -67,7 +65,6 @@ func applyTheme(t theme.Tokens) {
 
 	headerStyle = lipgloss.NewStyle().Bold(true).Foreground(colAccent)
 	dirStyle = lipgloss.NewStyle().Foreground(tokenColor(t.Directory))
-	cursorStyle = lipgloss.NewStyle().Reverse(true)
 	statusStyle = lipgloss.NewStyle().Foreground(colText)
 	jobStyle = lipgloss.NewStyle().Foreground(tokenColor(t.Progress))
 	helpStyle = lipgloss.NewStyle().Foreground(colMuted)
@@ -75,9 +72,4 @@ func applyTheme(t theme.Tokens) {
 	globalSelStyle = lipgloss.NewStyle().Background(tokenColor(t.SelectionGlobal)).Foreground(tokenColor(t.SelectionGlobF))
 	queuedStyle = lipgloss.NewStyle().Foreground(tokenColor(t.Queued))
 	buildPaneStyles()
-}
-
-// modalStyle is the shared frame for prompt-like overlays.
-func modalStyle() lipgloss.Style {
-	return lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(colAccent).Background(colModalBg)
 }

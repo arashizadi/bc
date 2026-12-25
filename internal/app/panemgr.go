@@ -361,7 +361,7 @@ func (m model) renderWindowManager() string {
 
 // wmGeometry is shared by the renderer and the height estimate so they always agree.
 func (m model) wmGeometry(level int) (w, inner, bodyW, thumbH, tplPerRow, cardPerRow int) {
-	w = max(64, min(m.width-8, 110))
+	w = m.modalWidth(64, 8, 110)
 	inner = w - 6
 	bodyW = inner - 13
 	thumbH = 5

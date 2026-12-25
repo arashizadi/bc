@@ -1,13 +1,13 @@
 package app
 
 import (
-	"fmt"
 	"image/color"
 	"maps"
 	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"charm.land/log/v2"
 	"github.com/arash/bc/internal/config"
 	"github.com/arash/bc/internal/ops"
@@ -15,155 +15,169 @@ import (
 	"github.com/arash/bc/internal/session"
 	"github.com/arash/bc/internal/theme"
 	"github.com/arash/bc/internal/userdata"
+	"github.com/charmbracelet/x/ansi"
 )
 
+// prefItem is a row of a Preferences menu. Its action either changes a setting, after which
+// the menu is shown again, or opens another window.
+type prefItem struct {
+	id, label, value string
+	run              func(m *model)
+}
+
+// setting is a prefItem that changes a value and saves it.
+func setting(id, label, value string, change func(m *model)) prefItem {
+	return prefItem{id: id, label: label, value: value, run: func(m *model) {
+		change(m)
+		m.saveUserData()
+		m.status = uiText("st_applied_new_preferences_config", nil, "Applied new Preferences config")
+		m.reopenPrefs(id)
+	}}
+}
+
+func (m *model) prefsRootItems() []prefItem {
+	return []prefItem{
+		{"mouse", uiText("m_opt_mouse", nil, "Mouse"), onOff(m.enableMouse), func(m *model) {
+			m.enableMouse = !m.enableMouse
+			m.saveUserData()
+			m.status = uiText("m_status_mouse_toggle", nil, "Mouse setting updated")
+			m.reopenPrefs("mouse")
+		}},
+		setting("shadow", uiText("m_opt_shadow", nil, "Dialog shadows"), onOff(m.renderShadows), func(m *model) { m.renderShadows = !m.renderShadows }),
+		setting("icons", uiText("m_opt_icons", nil, "File icons"), onOff(m.renderIcons), func(m *model) { m.renderIcons = !m.renderIcons }),
+		setting("preview", uiText("m_opt_preview_enter", nil, "Enter previews files"), onOff(m.previewOnEnter), func(m *model) { m.previewOnEnter = !m.previewOnEnter }),
+		setting("rename", uiText("m_opt_rename_select", nil, "Rename selects the name without extension"), onOff(m.renameSelectBase), func(m *model) { m.renameSelectBase = !m.renameSelectBase }),
+		{"theme", uiText("m_opt_theme", nil, "Theme"), m.themePreset(), func(m *model) { m.cycleTheme(); m.reopenPrefs("theme") }},
+		setting("motion", uiText("m_opt_reduced_motion", nil, "Reduced motion (no shadows or animation)"), onOff(m.reducedMotion), func(m *model) { m.reducedMotion = !m.reducedMotion }),
+		{"media", uiText("m_opt_media_preview_support", nil, "Media previews"), onOff(m.previewMediaOn) + " ›", func(m *model) { m.openPreviewMediaMenu(0) }},
+		{"policy", uiText("m_opt_file_exist_policy", nil, "When a file already exists"), policyName(m.queuePolicy) + " ›", func(m *model) { m.openPolicyMenu(0) }},
+		{"caret", uiText("m_opt_caret", nil, "Text cursor"), caretName(m.caretStyle) + " ›", func(m *model) { m.openCaretMenu(0) }},
+		{"keymap", uiText("m_opt_keyboard_mapping", nil, "Keyboard mapping"), m.keymapName() + " ›", func(m *model) { m.openKeymapMenu(0) }},
+		{"keys", uiText("m_opt_keyboard_diagnostics", nil, "Keyboard diagnostics"), "›", func(m *model) {
+			m.openPrompt(prompt.KindHelp, uiText("m_title_keyboard_diagnostics", nil, "Keyboard diagnostics"), "")
+			m.status = uiText("st_keyboard_diagnostics_opened", nil, "Keyboard diagnostics opened")
+		}},
+		{"close", uiText("m_opt_close", nil, "Close"), "", func(m *model) { m.prompts.Close() }},
+	}
+}
+
+func (m *model) prefsMediaItems() []prefItem {
+	toggle := func(id, label string, v func(m *model) *bool) prefItem {
+		return setting(id, label, onOff(*v(m)), func(m *model) { *v(m) = !*v(m) })
+	}
+	return []prefItem{
+		toggle("all", uiText("m_opt_media_master", nil, "Media previews"), func(m *model) *bool { return &m.previewMediaOn }),
+		toggle("image", uiText("m_opt_media_image", nil, "Images"), func(m *model) *bool { return &m.previewImageOn }),
+		toggle("video", uiText("m_opt_media_video", nil, "Video details"), func(m *model) *bool { return &m.previewVideoOn }),
+		toggle("audio", uiText("m_opt_media_audio", nil, "Audio details"), func(m *model) *bool { return &m.previewAudioOn }),
+		toggle("pdf", uiText("m_opt_media_pdf", nil, "PDF text"), func(m *model) *bool { return &m.previewPDFOn }),
+		setting("tools", uiText("m_opt_media_backend", nil, "Tools"), m.previewBackend, func(m *model) {
+			if m.previewBackend == mediaBackendFull {
+				m.previewBackend = mediaBackendBuiltin
+			} else {
+				m.previewBackend = mediaBackendFull
+			}
+		}),
+		{"back", uiText("m_opt_back", nil, "Back"), "", func(m *model) { m.openPrefsAt("media") }},
+	}
+}
+
+func (m *model) showPrefItems(mode, title string, items []prefItem, selected int) {
+	m.prefsMode = mode
+	opts := make([]string, len(items))
+	for i, it := range items {
+		opts[i] = it.label
+		if it.value != "" {
+			opts[i] += "\t" + it.value // menuRow lines the values up
+		}
+	}
+	m.openConfirm(prompt.KindPrefs, title, opts, selected)
+}
+
 func (m *model) openPrefsMenuAt(selected int) {
-	m.prefsMode = "root"
-	m.openConfirm(prompt.KindPrefs, uiText("m_title_preferences", nil, "Preferences"), []string{
-		m.prefToggleMouseLabel(),
-		m.prefToggleShadowLabel(),
-		m.prefToggleIconsLabel(),
-		m.prefTogglePreviewLabel(),
-		m.prefToggleRenameSelectLabel(),
-		m.prefThemeLabel(),
-		m.prefReducedMotionLabel(),
-		uiText("m_opt_media_preview_support", nil, "Media Preview Support"),
-		uiText("m_opt_file_exist_policy", nil, "File Already Exist Policy"),
-		uiText("m_opt_caret", nil, "Caret"),
-		uiText("m_opt_keyboard_mapping", nil, "Keyboard Mapping"),
-		uiText("m_opt_keyboard_diagnostics", nil, "Keyboard diagnostics"),
-		uiText("m_opt_close", nil, "Close"),
-	}, selected)
+	m.showPrefItems("root", uiText("m_title_preferences", nil, "Preferences"), m.prefsRootItems(), selected)
 }
 
-func (m *model) prefToggleMouseLabel() string {
-	if m.enableMouse {
-		return uiText("m_opt_toggle_mouse_on", nil, "Enable mouse: [ON]")
-	}
-	return uiText("m_opt_toggle_mouse_off", nil, "Enable mouse: [OFF]")
-}
-
-func (m *model) prefToggleShadowLabel() string {
-	if m.renderShadows {
-		return uiText("m_opt_toggle_shadow_on", nil, "Render shadow: [ON]")
-	}
-	return uiText("m_opt_toggle_shadow_off", nil, "Render shadow: [OFF]")
-}
-
-func (m *model) prefToggleIconsLabel() string {
-	if m.renderIcons {
-		return uiText("m_opt_toggle_icons_on", nil, "Render icons: [ON]")
-	}
-	return uiText("m_opt_toggle_icons_off", nil, "Render icons: [OFF]")
-}
-
-func (m *model) prefTogglePreviewLabel() string {
-	if m.previewOnEnter {
-		return uiText("m_opt_toggle_preview_on", nil, "Preview on Enter: [ON]")
-	}
-	return uiText("m_opt_toggle_preview_off", nil, "Preview on Enter: [OFF]")
-}
-
-func (m *model) prefToggleRenameSelectLabel() string {
-	if m.renameSelectBase {
-		return uiText("m_opt_toggle_rename_select_on", nil, "Rename select name-only: [ON]")
-	}
-	return uiText("m_opt_toggle_rename_select_off", nil, "Rename select name-only: [OFF]")
-}
-
-func (m *model) prefMediaMasterLabel() string {
-	if m.previewMediaOn {
-		return uiText("m_opt_media_master_on", nil, "Media support: [ON]")
-	}
-	return uiText("m_opt_media_master_off", nil, "Media support: [OFF]")
-}
-
-func (m *model) prefMediaImageLabel() string {
-	if m.previewImageOn {
-		return uiText("m_opt_media_image_on", nil, "Image preview: [ON]")
-	}
-	return uiText("m_opt_media_image_off", nil, "Image preview: [OFF]")
-}
-
-func (m *model) prefMediaVideoLabel() string {
-	if m.previewVideoOn {
-		return uiText("m_opt_media_video_on", nil, "Video metadata: [ON]")
-	}
-	return uiText("m_opt_media_video_off", nil, "Video metadata: [OFF]")
-}
-
-func (m *model) prefMediaAudioLabel() string {
-	if m.previewAudioOn {
-		return uiText("m_opt_media_audio_on", nil, "Audio metadata: [ON]")
-	}
-	return uiText("m_opt_media_audio_off", nil, "Audio metadata: [OFF]")
-}
-
-func (m *model) prefMediaPDFLabel() string {
-	if m.previewPDFOn {
-		return uiText("m_opt_media_pdf_on", nil, "PDF preview: [ON]")
-	}
-	return uiText("m_opt_media_pdf_off", nil, "PDF preview: [OFF]")
-}
-
-func (m *model) prefMediaBackendLabel() string {
-	return uiText("m_opt_media_backend", map[string]any{"Value": m.previewBackend}, "Media backend: "+m.previewBackend)
+// openPrefsAt opens Preferences with the cursor on the row named id.
+func (m *model) openPrefsAt(id string) {
+	m.openPrefsMenuAt(max(0, slices.IndexFunc(m.prefsRootItems(), func(it prefItem) bool { return it.id == id })))
 }
 
 func (m *model) openPreviewMediaMenu(selected int) {
-	m.prefsMode = "preview_media"
-	m.openConfirm(prompt.KindPrefs, uiText("m_title_media_preview_support", nil, "Media Preview Support"), []string{
-		m.prefMediaMasterLabel(),
-		m.prefMediaImageLabel(),
-		m.prefMediaVideoLabel(),
-		m.prefMediaAudioLabel(),
-		m.prefMediaPDFLabel(),
-		m.prefMediaBackendLabel(),
-		uiText("m_opt_back", nil, "Back"),
-	}, selected)
+	m.showPrefItems("preview_media", uiText("m_title_media_preview_support", nil, "Media previews"), m.prefsMediaItems(), selected)
+}
+
+// reopenPrefs shows the current menu again after one of its settings changed.
+func (m *model) reopenPrefs(id string) {
+	if m.prefsMode == "preview_media" {
+		m.openPreviewMediaMenu(max(0, slices.IndexFunc(m.prefsMediaItems(), func(it prefItem) bool { return it.id == id })))
+		return
+	}
+	m.openPrefsAt(id)
+}
+
+func policyName(p ops.ConflictPolicy) string {
+	switch p {
+	case ops.ConflictOverwrite:
+		return uiText("policy_overwrite", nil, "overwrite")
+	case ops.ConflictRename:
+		return uiText("policy_rename", nil, "keep both")
+	case ops.ConflictAsk:
+		return uiText("policy_ask", nil, "ask")
+	case ops.ConflictNewer:
+		return uiText("policy_newer", nil, "overwrite older")
+	}
+	return uiText("policy_skip", nil, "skip")
+}
+
+func caretName(style string) string {
+	switch style {
+	case "block":
+		return uiText("caret_block", nil, "block")
+	case "underline":
+		return uiText("caret_underline", nil, "underline")
+	case "none":
+		return uiText("caret_none", nil, "none")
+	}
+	return uiText("caret_bar", nil, "bar")
+}
+
+// markCurrent shows a check mark in the value column of the option in effect.
+func markCurrent(label string, current bool) string {
+	if current {
+		return label + "\t✓"
+	}
+	return label
 }
 
 func (m *model) openPolicyMenu(selected int) {
 	m.prefsMode = "policy"
-	current := "Skip"
-	switch m.queuePolicy {
-	case ops.ConflictOverwrite:
-		current = "Overwrite"
-	case ops.ConflictRename:
-		current = "Keep Both"
-	case ops.ConflictAsk:
-		current = "Ask Me Anytime"
-	case ops.ConflictNewer:
-		current = "Overwrite Older"
-	}
-	m.openConfirm(prompt.KindPrefs, "File Already Exist Policy (Current: "+current+")", []string{
-		"Skip - Keep existing files; folders still merge in new files",
-		"Overwrite - Replace existing files; folders merge, extra files stay",
-		"Keep Both - Rename the incoming item (\"name (1)\")",
-		"Ask Me Anytime - Ask for each existing file",
-		"Overwrite Older - Replace existing files only when the incoming one is newer",
-		"Back",
+	at := func(p ops.ConflictPolicy) bool { return m.queuePolicy == p }
+	m.openConfirm(prompt.KindPrefs, uiText("m_title_policy", nil, "When a file already exists"), []string{
+		markCurrent("Skip: keep existing files; folders still merge in new files", at(ops.ConflictSkip)),
+		markCurrent("Overwrite: replace existing files; folders merge, extra files stay", at(ops.ConflictOverwrite)),
+		markCurrent("Keep both: rename the incoming item (\"name (1)\")", at(ops.ConflictRename)),
+		markCurrent("Ask: decide for each existing file", at(ops.ConflictAsk)),
+		markCurrent("Overwrite older: replace a file only when the incoming one is newer", at(ops.ConflictNewer)),
+		uiText("m_opt_back", nil, "Back"),
 	}, selected)
 }
 
+// caretStyles are the text cursor choices in menu order.
+var caretStyles = []string{"block", "bar", "underline", "none"}
+
 func (m *model) openCaretMenu(selected int) {
 	m.prefsMode = "caret"
-	current := "Bar"
-	switch m.caretStyle {
-	case "block":
-		current = "Block"
-	case "underline":
-		current = "Underline"
-	case "none":
-		current = "None"
+	current := m.caretStyle
+	if current == "" {
+		current = "bar"
 	}
-	m.openConfirm(prompt.KindPrefs, "Caret Style (Current: "+current+")", []string{
-		"Block  █  (filled block)",
-		"Bar    |  (vertical bar)",
-		"Underline  _  (underscore)",
-		"None   (no caret)",
-		"Back",
-	}, selected)
+	glyphs := []string{" █", " |", " _", ""}
+	opts := make([]string, 0, len(caretStyles)+1)
+	for i, s := range caretStyles {
+		opts = append(opts, markCurrent(caretName(s)+glyphs[i], s == current))
+	}
+	m.openConfirm(prompt.KindPrefs, uiText("m_title_caret", nil, "Text cursor"), append(opts, uiText("m_opt_back", nil, "Back")), selected)
 }
 
 func applyPreference(m *model, input string) {
@@ -376,11 +390,30 @@ func (m *model) openKeymapMenu(selected int) {
 	m.keymapOptions = actions
 	opts = append(opts, m.keymapPresetLabel())
 	for _, a := range actions {
-		opts = append(opts, actionDisplayName(a)+" => "+m.keyActionToCombo[a])
+		opts = append(opts, actionDisplayName(a)+"\t"+keyDisplay(m.keyActionToCombo[a]))
 	}
-	opts = append(opts, "Reset to Defaults")
-	opts = append(opts, "Back")
-	m.openConfirm(prompt.KindPrefs, "Keyboard Mapping", opts, selected)
+	opts = append(opts, uiText("m_opt_reset_keys", nil, "Reset to defaults"))
+	opts = append(opts, uiText("m_opt_back", nil, "Back"))
+	m.openConfirm(prompt.KindPrefs, uiText("m_opt_keyboard_mapping", nil, "Keyboard mapping"), opts, selected)
+}
+
+// captureKeyCombo fills the remap dialog with the combination just pressed, so nobody has
+// to know how a key is spelled. Plain characters are still typed, and the keys that edit
+// or close the dialog keep doing that.
+func (m *model) captureKeyCombo(msg tea.KeyPressMsg) bool {
+	if m.prompts.Kind != prompt.KindPrefs || m.prompts.ConfirmMode || m.prefsMode != "keymap_capture" || modifierBit(msg.Code) != 0 {
+		return false
+	}
+	key := normalizeKey(msg.String())
+	combo := strings.Contains(key, "ctrl+") || strings.Contains(key, "alt+")
+	fkey := msg.Code >= tea.KeyF1 && msg.Code <= tea.KeyF12
+	if !combo && !fkey && key != "insert" && key != "pgup" && key != "pgdown" {
+		return false
+	}
+	m.prompts.Input = key
+	m.prompts.Cursor = len([]rune(key))
+	m.promptSelAnchor = -1
+	return true
 }
 
 // resetKeyBindingsToDefault drops Preferences remaps, returning to defaults plus config.yaml.
@@ -401,30 +434,31 @@ func (m *model) recordKeyEvent(key string) {
 	}
 }
 
-func (m model) keyboardDiagnosticsText() string {
+func (m model) keyboardDiagnosticsText(w int) string {
 	checks := []string{
 		"f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12",
 		"insert", "delete", "home", "end", "pgup", "pgdown", "pause", "printscreen", "screenlock",
 		"tab", "shift+tab", "shift+space", "shift+pause", "shift+printscreen",
 	}
+	const cell = 24
+	perRow := max(1, w/cell)
 	var b strings.Builder
-	b.WriteString("Keyboard Diagnostics\n\n")
-	b.WriteString("Observed key sequences in this session:\n")
-	for _, k := range checks {
-		status := "missing"
+	b.WriteString(uiText("kbd_intro", nil, "Keys this terminal has delivered so far (✓). Press a key to test it.") + "\n\n")
+	for i, k := range checks {
+		mark := mutedText("· " + keyDisplay(k))
 		if m.observedKeys[k] > 0 {
-			status = "ok"
+			mark = lipgloss.NewStyle().Foreground(colSuccess).Render("✓ ") + keyDisplay(k)
 		}
-		b.WriteString(fmt.Sprintf("- %s: %s\n", k, status))
+		b.WriteString(fitLine(mark, cell))
+		if (i+1)%perRow == 0 {
+			b.WriteByte('\n')
+		}
 	}
 	if len(m.lastKeys) > 0 {
-		b.WriteString("\nRecent raw key strings:\n")
-		for _, k := range m.lastKeys {
-			b.WriteString("- " + k + "\n")
-		}
+		b.WriteString("\n\n" + mutedText(uiText("kbd_recent", nil, "Last keys:")) + " " + safeName(strings.Join(m.lastKeys, "  ")))
 	}
-	b.WriteString("\nTip: If a key remains missing, map an alternate binding in your terminal or use a fallback key.")
-	return b.String()
+	b.WriteString("\n\n" + mutedText(uiText("kbd_tip", nil, "A key that stays unmarked is taken by the terminal: remap the action under Keyboard mapping.")))
+	return ansi.Wrap(b.String(), w, "")
 }
 
 // themePreset is the preset in effect: a Preferences choice wins over config.
@@ -489,14 +523,6 @@ func (m *model) cycleTheme() {
 		}
 	}
 	m.setTheme(next)
-}
-
-func (m model) prefThemeLabel() string {
-	return uiText("m_opt_theme", map[string]any{"Name": m.themePreset()}, "Theme: "+m.themePreset())
-}
-
-func (m model) prefReducedMotionLabel() string {
-	return uiText("m_opt_reduced_motion", map[string]any{"On": m.reducedMotion}, "Reduced motion")
 }
 
 // shadowsOn reports whether decorative modal shadows are drawn.

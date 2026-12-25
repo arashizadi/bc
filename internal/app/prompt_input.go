@@ -523,19 +523,19 @@ func (m *model) backFromSubmenu() bool {
 	case prompt.KindPrefs:
 		switch m.prefsMode {
 		case "preview_media":
-			m.openPrefsMenuAt(5)
+			m.openPrefsAt("media")
 			m.status = uiText("st_back_to_preferences", nil, "Back to Preferences")
 			return true
 		case "policy":
-			m.openPrefsMenuAt(6)
+			m.openPrefsAt("policy")
 			m.status = uiText("st_back_to_preferences", nil, "Back to Preferences")
 			return true
 		case "caret":
-			m.openPrefsMenuAt(7)
+			m.openPrefsAt("caret")
 			m.status = uiText("st_back_to_preferences", nil, "Back to Preferences")
 			return true
 		case "keymap", "keymap_capture":
-			m.openPrefsMenuAt(8)
+			m.openPrefsAt("keymap")
 			m.status = uiText("st_back_to_preferences", nil, "Back to Preferences")
 			return true
 		}

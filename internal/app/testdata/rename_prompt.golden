@@ -3,19 +3,19 @@ bc Tab 1
 │ <ROOT> ││ <ROOT> › src │
 │ Name ▲ Size Modified ││ Name ▲ Size Modified │
 │ 📁 ../ ││ 📁 ../ │
-│ 📁 docs/ ▘ 7B 2026-01-02 03:04 │
-│ 📁 src/ ▏╭ ╮▕ │
-│ 📄 notes.txt ▏│ │▕ │
-│ 🌄 photo.png ▏│ Rename │▕ │
-│ ▏│ │▕ │
-│ ▏│ │▕ │
-│ ▏│ notes|.txt │▕ │
-│ ▏│ │▕ │
-│ ▏│ Enter confirm Esc cancel │▕ │
-│ ▏│ │▕ │
-│ ▏╰ ╯▕ │
-│ ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄ │
-│ ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄ │
+│ 📁 docs/ 2026-01-02 03:04 ││ 🐹 main.go 7B 2026-01-02 03:04 │
+│ 📁 src/ 2026-01-02 03:04 ││ │
+│ 📄 notes.txt ╭ ╮ │
+│ 🌄 photo.png │ Rename │ │
+│ │ │ │
+│ │ │ │
+│ │ notes|.txt │ │
+│ │ │ │
+│ │ Enter confirm Esc cancel │ │
+│ ╰ ╯ │
+│ ││ │
+│ ││ │
+│ ││ │
 │ ││ │
 │ ││ │
 │ 2 folders, 2 files · 14B 4/5 ││ 0 folders, 1 file · 7B 1/2 │

@@ -51,7 +51,7 @@ func (m *model) openConnectionsRoot() {
 		}
 		items = append(items, cwrap{
 			idx:  i,
-			name: fmt.Sprintf("%s (%s | bc)", name, c.Type),
+			name: fmt.Sprintf("%s\t%s · saved", name, c.Type),
 			last: m.connLastUsed[connectionKey(c)],
 			kind: "saved",
 			prof: c,
@@ -65,7 +65,7 @@ func (m *model) openConnectionsRoot() {
 		}
 		items = append(items, cwrap{
 			idx:  -1,
-			name: fmt.Sprintf("%s (%s | %s)", name, c.Type, d.source),
+			name: fmt.Sprintf("%s\t%s · %s", name, c.Type, d.source),
 			last: m.connLastUsed[connectionKey(c)],
 			kind: "discovered",
 			prof: c,
@@ -93,7 +93,7 @@ func (m *model) openConnectionsRoot() {
 	for _, it := range items {
 		suffix := ""
 		if !it.last.IsZero() {
-			suffix = " | last used: " + it.last.Format("2006-01-02 15:04")
+			suffix = " · last used " + it.last.Format("2006-01-02 15:04")
 		}
 		opts = append(opts, it.name+suffix)
 		m.connOptionIndex = append(m.connOptionIndex, it.idx)

@@ -18,6 +18,7 @@ func replaceModel(t *testing.T, files map[string]string, query, repl string, reg
 		writeFile(t, filepath.Join(root, name), content)
 	}
 	m := newTestModel(t, root, root)
+	m.width, m.height = 120, 34
 	m.searchQuery, m.searchReplace, m.searchMode = query, repl, true
 	m.searchRegex, m.searchCase = regex, matchCase
 	m.refreshSearchResults()
