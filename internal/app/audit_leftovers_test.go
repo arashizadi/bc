@@ -163,3 +163,36 @@ func TestContain_APanicInADecoderIsAnError(t *testing.T) {
 		t.Fatal("the panic should become an error")
 	}
 }
+
+func TestAIAttachments_CutFilesSaySoAndTheLimitHolds(t *testing.T) {
+	root := t.TempDir()
+	var wide strings.Builder // UTF-16 text whose converted form is far below the limit
+	wide.WriteString("\xff\xfe")
+	for range aiAttachMaxFile {
+		wide.WriteString("a\x00")
+	}
+	writeFile(t, filepath.Join(root, "wide.txt"), wide.String())
+	// The read ends inside a character.
+	writeFile(t, filepath.Join(root, "accents.txt"), strings.Repeat("a", aiAttachMaxFile)+"é and more")
+	m := newTestModel(t, root, root)
+	for _, n := range []string{"wide.txt", "accents.txt"} {
+		m.aiAttach = []aiAttachment{{path: filepath.Join(root, n)}}
+		atts, notes := m.buildAttachments()
+		if len(atts) != 1 || !strings.HasSuffix(atts[0].Content, "(cut after 256 KB)") {
+			t.Errorf("%s: a cut file must say so (%d attachments, notes %v)", n, len(atts), notes)
+		}
+	}
+	m.aiAttach = nil
+	for range 5 {
+		m.aiAttach = append(m.aiAttach, aiAttachment{path: filepath.Join(root, "accents.txt")})
+	}
+	m.aiAttach = append(m.aiAttach, aiAttachment{path: root, isDir: true})
+	atts, _ := m.buildAttachments()
+	total := 0
+	for _, a := range atts {
+		total += len(a.Content)
+	}
+	if total > aiAttachMaxTotal {
+		t.Fatalf("%d bytes sent, the limit is %d", total, aiAttachMaxTotal)
+	}
+}

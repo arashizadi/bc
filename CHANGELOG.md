@@ -92,6 +92,8 @@ Fixes and features from the [2026-11 audit](docs/AUDIT-2026-11.md).
 - The monitor's network cards fit narrow terminals.
 - All dependencies are up to date; the embedded terminal uses `charm.land/cvt`, the
   successor of a deprecated module.
+- AI attachments that were shortened always say so, folder listings count toward the 1 MB
+  limit, and pipes or devices are refused.
 
 ### New features
 

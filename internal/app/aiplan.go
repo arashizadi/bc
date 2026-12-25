@@ -45,8 +45,8 @@ func (m *model) attachToAI() {
 			continue
 		}
 		fi, err := os.Stat(p)
-		if err != nil {
-			continue
+		if err != nil || !fi.IsDir() && !fi.Mode().IsRegular() {
+			continue // reading a pipe or a device may never end
 		}
 		dup := false
 		for _, a := range m.aiAttach {
@@ -100,11 +100,19 @@ func (m model) buildAttachments() (out []aichat.Attachment, notes []string) {
 					fmt.Fprintf(&b, "%s  (%s)\n", e.Name, humanSize(e.Size))
 				}
 			}
+			if total+b.Len() > aiAttachMaxTotal {
+				notes = append(notes, uiText("m_ai_note_too_much", map[string]any{"Name": name}, name+": over the 1 MB limit, not sent"))
+				continue
+			}
 			out = append(out, aichat.Attachment{Name: name, Kind: "folder", Content: b.String()})
 			total += b.Len()
 			continue
 		}
 		data, err := readFileHead(a.path, aiAttachMaxFile+1)
+		cut := false // by the file's size: a conversion changes the length of data
+		if fi, statErr := os.Stat(a.path); statErr == nil {
+			cut = fi.Size() > aiAttachMaxFile
+		}
 		data, isText := asText(data)
 		switch {
 		case err != nil:
@@ -118,8 +126,8 @@ func (m model) buildAttachments() (out []aichat.Attachment, notes []string) {
 			continue
 		}
 		content := string(data)
-		if len(data) > aiAttachMaxFile {
-			content = string(trimPartialRune(data[:aiAttachMaxFile])) + "\n… (cut after 256 KB)"
+		if cut {
+			content = string(trimPartialRune(data[:min(len(data), aiAttachMaxFile)])) + "\n… (cut after 256 KB)"
 		}
 		out = append(out, aichat.Attachment{Name: name, Kind: "file", Content: content})
 		total += len(content)
@@ -142,7 +150,12 @@ type planItem struct {
 // remove counts, so "mkdir docs" followed by "move a.md docs" is fine.
 func (m *model) resolvePlan(plan *aichat.Plan, base string) []planItem {
 	created, removed := map[string]bool{}, map[string]bool{}
-	key := func(p string) string { return strings.ToLower(filepath.Clean(p)) }
+	key := func(p string) string {
+		if p = filepath.Clean(p); ops.CaseInsensitiveFS() {
+			p = strings.ToLower(p)
+		}
+		return p
+	}
 	exists := func(p string) (bool, bool) { // exists, isDir
 		k := key(p)
 		if removed[k] {
