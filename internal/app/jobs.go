@@ -429,6 +429,7 @@ func (m *model) finishJob(job *opJob, msg opDoneMsg) {
 	}
 	job.cancel()
 	m.dropAsks(job.id)
+	m.forgetSizes(changedPaths(job.tasks)...)
 	done := make(map[string]struct{}, len(msg.Completed))
 	for _, id := range msg.Completed {
 		done[id] = struct{}{}

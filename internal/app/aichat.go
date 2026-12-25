@@ -43,7 +43,9 @@ func (m *model) openAIChat() {
 			Provider: m.cfg.AI.Provider, Model: m.cfg.AI.Model, APIKeyEnv: m.cfg.AI.APIKeyEnv, System: aiSystemPrompt,
 		})
 		if err != nil {
-			m.aiLog = append(m.aiLog, aiLine{text: err.Error()})
+			if n := len(m.aiLog); n == 0 || m.aiLog[n-1].text != err.Error() {
+				m.aiLog = append(m.aiLog, aiLine{text: err.Error()})
+			}
 		} else {
 			m.ai = p
 			m.aiEvents = make(chan tea.Msg, 64)

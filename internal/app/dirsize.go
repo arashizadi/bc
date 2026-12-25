@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 	fsx "github.com/arash/bc/internal/fs"
+	"github.com/arash/bc/internal/ops"
 )
 
 // Folder sizes are computed on demand (Alt+S) in the background: the selected folders (or
@@ -34,11 +36,11 @@ func (m *model) calcFolderSizes() tea.Cmd {
 	var dirs []string
 	p := m.active()
 	for _, path := range m.operablePaths() {
-		if e, ok := m.entryByPath(path); ok && e.IsDir && e.Name != ".." {
+		if e, ok := m.entryByPath(path); ok && e.IsDir && e.Name != ".." && !isArcPath(path) {
 			dirs = append(dirs, path)
 		}
 	}
-	if len(dirs) == 0 && p.Path != myComputerPath && !strings.HasPrefix(p.Path, kubeScheme) {
+	if len(dirs) == 0 && p.Path != myComputerPath && !strings.HasPrefix(p.Path, kubeScheme) && !isArcPath(p.Path) {
 		dirs = []string{p.Path} // no folder selected: the current folder
 	}
 	if len(dirs) == 0 {
@@ -99,6 +101,42 @@ func localDirSize(dir string, deadline time.Time) (dirSize, error) {
 		return nil
 	})
 	return s, err
+}
+
+// forgetSizes drops the sizes that a change to paths made wrong: those of the paths
+// themselves, of what is inside them and of the folders around them.
+func (m *model) forgetSizes(paths ...string) {
+	for dir := range m.dirSizes {
+		if slices.ContainsFunc(paths, func(p string) bool { return pathsOverlap(dir, p) }) {
+			delete(m.dirSizes, dir)
+		}
+	}
+}
+
+// changedPaths lists what a set of tasks may have created, replaced or removed.
+func changedPaths(tasks []ops.Task) []string {
+	var out []string
+	for _, t := range tasks {
+		if t.Type != ops.TaskCopy {
+			out = append(out, t.Sources...)
+		}
+		switch t.Type {
+		case ops.TaskCopy, ops.TaskMove:
+			for _, s := range t.Sources {
+				out = append(out, strings.TrimRight(t.Target, `/\`)+"/"+baseOfPath(s))
+			}
+		default:
+			if t.Target != "" {
+				out = append(out, t.Target)
+			}
+		}
+	}
+	return out
+}
+
+// baseOfPath is the name at the end of a local or remote path.
+func baseOfPath(p string) string {
+	return p[strings.LastIndexAny(p, `/\|`)+1:]
 }
 
 func (m *model) handleDirSize(msg dirSizeMsg) {

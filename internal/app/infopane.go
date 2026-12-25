@@ -196,6 +196,13 @@ func localInfoView(e fs.Entry, showHidden, icons bool) infoView {
 			v.Meta = append(v.Meta, [2]string{uiText("info_target", nil, "Target"), target})
 		}
 	}
+	if !e.IsDir {
+		// Opening a pipe waits for a writer, and reading a device can do anything.
+		if st, err := os.Stat(e.Path); err == nil && !st.Mode().IsRegular() {
+			v.Note = uiText("info_special_file", nil, "Special file: no content to show")
+			return v
+		}
+	}
 	if e.IsDir {
 		entries, err := fs.ReadDir(e.Path, showHidden, fs.SortName, true)
 		if err != nil {
@@ -224,7 +231,7 @@ func localInfoView(e fs.Entry, showHidden, icons bool) infoView {
 			if icons {
 				icon = iconForEntry(c.Name, c.IsDir) + " "
 			}
-			v.Body = append(v.Body, icon+name)
+			v.Body = append(v.Body, icon+safeName(name))
 		}
 		if len(entries) == 0 {
 			v.Note = uiText("info_empty_folder", nil, "Empty folder")
@@ -270,7 +277,7 @@ func fileHead(path string) (shown, text []string, note string) {
 	return lines, lines, ""
 }
 
-// sanitizeLine replaces control characters so file content cannot drive the terminal.
+// kindLabel names what an entry is.
 func kindLabel(e fs.Entry) string {
 	switch {
 	case e.IsLink && e.IsDir:
@@ -304,7 +311,7 @@ func (m model) renderInfoPane(r paneRect, focused bool) string {
 	if !ok {
 		body = append(body, mutedText(uiText("info_nothing", nil, "Nothing selected")))
 	} else {
-		title := v.Title
+		title := safeName(v.Title)
 		if m.renderIcons {
 			title = iconForEntry(e.Name, e.IsDir) + " " + title
 		}
@@ -315,13 +322,13 @@ func (m model) renderInfoPane(r paneRect, focused bool) string {
 		}
 		for _, kv := range v.Meta {
 			label := mutedText(kv[0] + strings.Repeat(" ", labelW-ansi.StringWidth(kv[0])))
-			body = append(body, ansi.Truncate(label+"  "+kv[1], textW, "…"))
+			body = append(body, ansi.Truncate(label+"  "+safeLine(kv[1]), textW, "…"))
 		}
 		if len(v.Body) > 0 || v.Note != "" {
 			body = append(body, lipgloss.NewStyle().Foreground(colBorderUnfocused).Render(strings.Repeat("─", textW)))
 		}
 		if v.Note != "" {
-			body = append(body, mutedText(ansi.Truncate(v.Note, textW, "…")))
+			body = append(body, mutedText(ansi.Truncate(safeLine(v.Note), textW, "…")))
 		}
 		scroll := min(max(m.infoScroll, 0), max(0, len(v.Body)-1))
 		for _, l := range v.Body[scroll:] {

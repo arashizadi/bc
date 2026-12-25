@@ -797,6 +797,7 @@ your terminal palette). Layouts: F11 Pane Manager chooses tiled, accordion, sing
 {{define "info_contains_value"}}{{.Dirs}} folders, {{.Files}} files ({{.Size}}){{end}}
 {{define "info_empty_folder"}}Empty folder{{end}}
 {{define "info_binary"}}Binary file — Enter opens a full preview{{end}}
+{{define "info_special_file"}}Special file: no content to show{{end}}
 {{define "info_connection"}}Connection{{end}}
 {{define "info_connection_hint"}}Enter opens the connection{{end}}
 {{define "info_remote_hint"}}Remote item — Enter opens a full preview{{end}}
@@ -813,7 +814,7 @@ your terminal palette). Layouts: F11 Pane Manager chooses tiled, accordion, sing
 {{define "kube_no_kubectl"}}kubectl not found (install it or set tools.kubectl){{end}}
 {{define "kube_no_selector"}}deployment has no matchLabels selector{{end}}
 {{define "kube_describing"}}Loading kubectl describe…{{end}}
-{{define "kube_pod_hint"}}Enter shows kubectl describe{{end}}
+{{define "kube_pod_hint"}}Enter opens its files, Shift+Enter shows kubectl describe{{end}}
 {{define "fk_help"}}Help{{end}}
 {{define "fk_rename"}}Rename{{end}}
 {{define "fk_search"}}Search{{end}}
@@ -936,6 +937,7 @@ namespaces → deployments → pods; Enter on a pod shows kubectl describe.{{end
 {{define "search_plan_hint"}}Ctrl+A applies (copies of the files are kept for undo) · any other key cancels{{end}}
 {{define "protect_home"}}your home folder{{end}}
 {{define "protect_contains_home"}}it contains your home folder{{end}}
+{{define "protect_contains"}}it contains the protected {{.Path}}{{end}}
 {{define "protect_system"}}protected: {{.Path}}{{end}}
 {{define "protect_remote_keys"}}home folder or keys on the server{{end}}
 {{define "m_title_protected"}}Protected items — type {{.Word}} and press Enter to delete them{{end}}

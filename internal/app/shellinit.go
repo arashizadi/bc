@@ -61,7 +61,7 @@ var shellWrappers = map[string]string{
     $f = New-TemporaryFile
     try {
         & %[2]s --cwd-file $f.FullName @args
-        $d = (Get-Content -LiteralPath $f.FullName -Raw)
+        $d = (Get-Content -LiteralPath $f.FullName -Raw -Encoding UTF8)
         if ($d -and (Test-Path -LiteralPath $d.Trim())) { Set-Location -LiteralPath $d.Trim() }
     } finally {
         Remove-Item -LiteralPath $f.FullName -ErrorAction SilentlyContinue
@@ -74,7 +74,7 @@ var shellWrappers = map[string]string{
     %[2]s --cwd-file "$f" "$@"
     d="$(cat -- "$f")"
     rm -f -- "$f"
-    [ -n "$d" ] && [ "$d" != "$PWD" ] && cd -- "$d"
+    if [ -n "$d" ] && [ "$d" != "$PWD" ]; then cd -- "$d"; fi
 }
 `,
 	"fish": `function %[1]s

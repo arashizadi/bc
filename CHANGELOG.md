@@ -59,6 +59,11 @@ Fixes and features from the [2026-11 audit](docs/AUDIT-2026-11.md).
 - Git marks follow changes made outside bc, and bc never holds up your own git commands.
 - Comparing folders reports a file and a folder of the same name as different.
 - Commands that redraw one line or never end it no longer fill the memory.
+- Deleting a folder that contains a protected one needs its name typed, too.
+- Security: names from servers and archives can no longer send control codes through the
+  info pane.
+- Measured folder sizes disappear when their content changes instead of going stale.
+- `bc shell-init pwsh` works with non-English folder names in Windows PowerShell.
 
 ### New features
 

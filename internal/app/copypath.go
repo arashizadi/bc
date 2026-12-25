@@ -58,6 +58,13 @@ func (m *model) clipboardForm(p string, nameOnly bool) string {
 			return sshTarget(c) + ":" + rp
 		}
 	}
+	if isArcPath(p) || strings.HasPrefix(p, kubeScheme) {
+		// Never bc's own notation, which means nothing outside it.
+		if nameOnly {
+			return path.Base(filepath.ToSlash(p[strings.LastIndexByte(p, '|')+1:]))
+		}
+		return displayPath(p)
+	}
 	if nameOnly {
 		return filepath.Base(p)
 	}

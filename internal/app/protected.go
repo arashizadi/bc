@@ -65,8 +65,14 @@ func (m *model) protectedReason(p string) string {
 		return ""
 	}
 	for _, d := range m.cfg.ProtectedPaths {
-		if d = expandHomePath(strings.TrimSpace(d)); d != "" && ops.IsWithin(d, p) {
+		if d = expandHomePath(strings.TrimSpace(d)); d == "" {
+			continue
+		}
+		if ops.IsWithin(d, p) {
 			return uiText("protect_user", map[string]any{"Path": d}, "protected in config: "+d)
+		}
+		if ops.IsWithin(p, d) && pathExists(d) {
+			return uiText("protect_contains", map[string]any{"Path": d}, "it contains the protected "+d)
 		}
 	}
 	// Temporary files are fair game even where the temp folder sits inside a system folder
@@ -89,6 +95,10 @@ func (m *model) protectedReason(p string) string {
 	for _, d := range subtree {
 		if ops.IsWithin(d, p) {
 			return uiText("protect_system", map[string]any{"Path": d}, "system folder "+d)
+		}
+		// Deleting a folder deletes the protected one inside it too.
+		if ops.IsWithin(p, d) && pathExists(d) {
+			return uiText("protect_contains", map[string]any{"Path": d}, "it contains the protected "+d)
 		}
 	}
 	return ""
