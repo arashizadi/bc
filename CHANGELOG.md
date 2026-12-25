@@ -47,6 +47,9 @@ Fixes and features from the [2026-11 audit](docs/AUDIT-2026-11.md).
 - Pasted text is never taken for key presses, and pasted passwords keep their spaces.
 - In yes/no questions `y` answers yes.
 - Typing `D:` as a folder opens the root of that drive.
+- bc could freeze for good when files changed at the moment you opened another folder.
+- Folders that change all the time, are replaced, or change very fast stay up to date.
+- Pasting a lot into the terminal pane while its shell is busy no longer blocks bc.
 
 ### New features
 

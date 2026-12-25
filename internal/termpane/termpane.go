@@ -30,6 +30,62 @@ type Terminal struct {
 	// Exited is closed when the shell exits; Err reports why.
 	Exited chan struct{}
 	err    error
+	input  inputQueue
+}
+
+// inputQueue holds what is on its way to the shell. A shell that runs a command does not
+// read its input, and the system buffers only a little: writing directly would block the
+// whole program on a long paste, and block for good when the command waits for its output
+// to be read.
+type inputQueue struct {
+	mu     sync.Mutex
+	buf    []byte
+	closed bool
+	ready  chan struct{}
+}
+
+func (q *inputQueue) Write(b []byte) (int, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.closed {
+		return 0, io.ErrClosedPipe
+	}
+	q.buf = append(q.buf, b...)
+	q.wake()
+	return len(b), nil
+}
+
+func (q *inputQueue) wake() {
+	select {
+	case q.ready <- struct{}{}:
+	default:
+	}
+}
+
+func (q *inputQueue) Close() {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.closed = true
+	q.wake()
+}
+
+// copyTo writes the queue to w until it is closed or w fails.
+func (q *inputQueue) copyTo(w io.Writer) {
+	for range q.ready {
+		q.mu.Lock()
+		b, closed := q.buf, q.closed
+		q.buf = nil
+		q.mu.Unlock()
+		if len(b) > 0 {
+			if _, err := w.Write(b); err != nil {
+				q.Close() // the shell is gone: collect nothing more for it
+				return
+			}
+		}
+		if closed {
+			return
+		}
+	}
 }
 
 // DefaultShell picks the user's shell: $SHELL on Unix; pwsh, then powershell, then
@@ -70,9 +126,11 @@ func Start(argv []string, dir string, w, h int) (*Terminal, error) {
 	t := &Terminal{
 		emu: vt.NewEmulator(w, h), pty: p, cmd: cmd, cancel: cancel,
 		Updates: make(chan struct{}, 1), Exited: make(chan struct{}),
+		input: inputQueue{ready: make(chan struct{}, 1)},
 	}
 	go t.pumpOutput()
-	go func() { _, _ = io.Copy(p, t.emu) }() // terminal replies (e.g. cursor reports) go back to the shell
+	go t.input.copyTo(p)
+	go func() { _, _ = io.Copy(&t.input, t.emu) }() // keys, pastes and terminal replies (e.g. cursor reports)
 	go func() {
 		t.err = xpty.WaitProcess(ctx, cmd)
 		close(t.Exited)
@@ -136,7 +194,7 @@ func (t *Terminal) SendKey(k uv.Key) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if seq := modifiedKeySeq(k); seq != "" {
-		_, _ = t.pty.Write([]byte(seq))
+		_, _ = t.input.Write([]byte(seq))
 		return
 	}
 	t.emu.SendKey(uv.KeyPressEvent(k))
@@ -159,6 +217,7 @@ func (t *Terminal) Close() {
 	case <-t.Exited:
 	case <-time.After(2 * time.Second):
 	}
+	t.input.Close()
 	_ = t.pty.Close()
 	t.mu.Lock()
 	_ = t.emu.Close()

@@ -45,3 +45,106 @@ func TestWatcher_CoalescesChangesPerFolder(t *testing.T) {
 	case <-time.After(400 * time.Millisecond):
 	}
 }
+
+func TestWatcher_SteadyWritesAreStillReported(t *testing.T) {
+	dir := t.TempDir()
+	w, err := NewWatcher(300 * time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	w.Watch(dir)
+	stop := time.After(6 * time.Second)
+	tick := time.NewTicker(50 * time.Millisecond) // never quiet for as long as the debounce
+	defer tick.Stop()
+	for i := 0; ; i++ {
+		select {
+		case <-w.Changes:
+			return
+		case <-stop:
+			t.Fatal("steady writes kept the change from being reported")
+		case <-tick.C:
+			_ = os.WriteFile(filepath.Join(dir, "log.txt"), make([]byte, i), 0o644)
+		}
+	}
+}
+
+func TestWatcher_ReplacedFolderIsWatchedAgain(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "build")
+	mk := func() {
+		// Windows frees the name only when the last handle of the old folder is closed.
+		var err error
+		for range 100 {
+			if err = os.Mkdir(dir, 0o755); err == nil {
+				return
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		t.Fatal(err)
+	}
+	mk()
+	w, err := NewWatcher(50 * time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	w.Watch(dir)
+	reported := func(what string) {
+		t.Helper()
+		select {
+		case <-w.Changes:
+		case <-time.After(5 * time.Second):
+			t.Fatal(what, "was not reported")
+		}
+	}
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	reported("removing the folder")
+	mk()
+	w.Watch(dir)
+	if err := os.WriteFile(filepath.Join(dir, "new.txt"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	reported("a file in the new folder")
+}
+
+// Changing the watched folders while events pour in used to deadlock.
+func TestWatcher_ChangesOfFoldersDuringEvents(t *testing.T) {
+	a, b := t.TempDir(), t.TempDir()
+	w, err := NewWatcher(10 * time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	w.Watch(a)
+	stop := make(chan struct{})
+	defer close(stop)
+	for i := range 4 {
+		go func() {
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					_ = os.WriteFile(filepath.Join(a, string(rune('a'+i))), []byte("x"), 0o644)
+					_ = os.WriteFile(filepath.Join(b, string(rune('a'+i))), []byte("x"), 0o644)
+				}
+			}
+		}()
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range 100 {
+			w.Watch(b)
+			w.Watch(a, b)
+			w.Watch(a)
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(20 * time.Second):
+		t.Fatal("deadlock")
+	}
+}
