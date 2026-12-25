@@ -64,8 +64,8 @@ func TestE2E_RealTerminal(t *testing.T) {
 	}
 
 	s := waitFor("F1 Help")
-	if !strings.Contains(s, "panes 2 tiled") || !strings.Contains(s, "Tab 1") {
-		t.Fatalf("header stats/tabs missing:\n%s", s)
+	if !strings.Contains(s, "Tab 1") || !strings.Contains(s, "readme.md") || !strings.Contains(s, "data.txt") {
+		t.Fatalf("tabs or panes missing:\n%s", s)
 	}
 	t.Logf("start:\n%s", s)
 
