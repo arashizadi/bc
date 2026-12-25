@@ -52,6 +52,13 @@ Fixes and features from the [2026-11 audit](docs/AUDIT-2026-11.md).
 - Pasting a lot into the terminal pane while its shell is busy no longer blocks bc.
 - AI chat: the result of a plan that ends late reaches the model, and an empty reply no
   longer breaks the chat.
+- Security: file names can no longer run commands through tools that are batch files
+  (Windows).
+- $EDITOR with arguments or a quoted path works; terminals open in folders with ; in their
+  name.
+- Git marks follow changes made outside bc, and bc never holds up your own git commands.
+- Comparing folders reports a file and a folder of the same name as different.
+- Commands that redraw one line or never end it no longer fill the memory.
 
 ### New features
 

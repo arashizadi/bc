@@ -19,6 +19,7 @@ import (
 
 	"github.com/arash/bc/internal/ops"
 	"github.com/arash/bc/internal/remote"
+	"github.com/arash/bc/internal/safeexec"
 )
 
 // sshQuickTimeout bounds short remote commands (listing, stat, delete) so a stalled host
@@ -63,7 +64,7 @@ func runSSH(ctx context.Context, c remote.Profile, remoteCmd string) ([]byte, er
 	if strings.TrimSpace(c.Host) == "" {
 		return nil, errors.New("missing host")
 	}
-	cmd := exec.CommandContext(ctx, "ssh", sshCommandArgs(c, remoteCmd)...)
+	cmd := safeexec.CommandContext(ctx, "ssh", sshCommandArgs(c, remoteCmd)...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -904,7 +905,7 @@ func scpTransfer(ctx context.Context, src, dst endpoint) error {
 		}
 		args = append(args, "./"+filepath.Base(dst.path))
 	}
-	cmd := exec.CommandContext(ctx, "scp", args...)
+	cmd := safeexec.CommandContext(ctx, "scp", args...)
 	cmd.Dir = dir
 	out, err := cmd.CombinedOutput()
 	if err != nil {

@@ -20,6 +20,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/arash/bc/internal/integration"
 	"github.com/arash/bc/internal/prompt"
+	"github.com/arash/bc/internal/safeexec"
 )
 
 type previewProbeMsg struct {
@@ -360,7 +361,7 @@ func probeMediaViaFFprobe(path string) ([]string, bool) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, ffprobePath,
+	cmd := safeexec.CommandContext(ctx, ffprobePath,
 		"-v", "error",
 		"-show_entries", "format=duration,bit_rate,size,format_name:stream=codec_type,codec_name,width,height,sample_rate,channels",
 		"-of", "json", path,
@@ -423,7 +424,7 @@ func probeMediaViaFFmpeg(path string) ([]string, bool) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, ffmpegPath, "-hide_banner", "-i", path, "-f", "null", "-")
+	cmd := safeexec.CommandContext(ctx, ffmpegPath, "-hide_banner", "-i", path, "-f", "null", "-")
 	// ffmpeg exits non-zero here (no output file); the metadata is in what it printed.
 	out, _ := cmd.CombinedOutput()
 	if ctx.Err() != nil || len(out) == 0 {
@@ -507,7 +508,7 @@ func probeVideoThumbnail(path string, opts previewProbeOptions) ([]string, bool)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2500*time.Millisecond)
 	defer cancel()
-	extract := exec.CommandContext(ctx, ffmpegPath, "-hide_banner", "-loglevel", "error", "-ss", "00:00:01", "-i", path, "-frames:v", "1", "-y", tmpPath)
+	extract := safeexec.CommandContext(ctx, ffmpegPath, "-hide_banner", "-loglevel", "error", "-ss", "00:00:01", "-i", path, "-frames:v", "1", "-y", tmpPath)
 	if err := extract.Run(); err != nil {
 		return nil, false
 	}
@@ -520,7 +521,7 @@ func probeVideoThumbnail(path string, opts previewProbeOptions) ([]string, bool)
 	}
 	ctx2, cancel2 := context.WithTimeout(context.Background(), 1500*time.Millisecond)
 	defer cancel2()
-	render := exec.CommandContext(ctx2, chafaPath, "--format=symbols", chafaSize(opts), tmpPath)
+	render := safeexec.CommandContext(ctx2, chafaPath, "--format=symbols", chafaSize(opts), tmpPath)
 	out, err := render.Output()
 	if err != nil || len(out) == 0 {
 		return nil, false
@@ -541,7 +542,7 @@ func probePDFDetails(path string, opts previewProbeOptions) ([]string, []string)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2500*time.Millisecond)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, pdftotextPath, "-f", "1", "-l", "1", "-nopgbrk", path, "-")
+	cmd := safeexec.CommandContext(ctx, pdftotextPath, "-f", "1", "-l", "1", "-nopgbrk", path, "-")
 	out, err := cmd.Output()
 	if err != nil || len(out) == 0 {
 		lines := []string{uiText("preview_pdf_failed", nil, "PDF preview: unavailable")}
@@ -573,7 +574,7 @@ func probeImageDetails(path string, opts previewProbeOptions) ([]string, []strin
 	if ffprobeErr == nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 350*time.Millisecond)
 		defer cancel()
-		cmd := exec.CommandContext(ctx, ffprobePath,
+		cmd := safeexec.CommandContext(ctx, ffprobePath,
 			"-v", "error",
 			"-select_streams", "v:0",
 			"-show_entries", "stream=codec_name,width,height,pix_fmt",
@@ -612,7 +613,7 @@ func probeImageDetails(path string, opts previewProbeOptions) ([]string, []strin
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 450*time.Millisecond)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, chafaPath, "--format=symbols", chafaSize(opts), path)
+	cmd := safeexec.CommandContext(ctx, chafaPath, "--format=symbols", chafaSize(opts), path)
 	out, err := cmd.Output()
 	if err != nil {
 		return builtinImagePreview(path, meta, opts, len(meta) == 1)
@@ -647,7 +648,7 @@ func (m *model) openInEditor(path string, readOnly bool) (tea.Cmd, error) {
 			return tea.ExecProcess(cmd, func(err error) tea.Msg { return editorDoneMsg{Path: path, Err: err} }), nil
 		}
 		remoteCmd := integration.TerminalEditorCommand() + " " + remoteShellPath(rp)
-		cmd := exec.Command("ssh", sshCommandArgs(c, remoteCmd, "-t")...)
+		cmd := safeexec.Command("ssh", sshCommandArgs(c, remoteCmd, "-t")...)
 		return tea.ExecProcess(cmd, func(err error) tea.Msg { return editorDoneMsg{Path: path, Err: err} }), nil
 	}
 	if isArcPath(path) {

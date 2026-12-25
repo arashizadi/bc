@@ -12,6 +12,8 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/arash/bc/internal/safeexec"
 )
 
 // Git awareness: when a local pane shows a folder inside a git work tree, items get a
@@ -97,7 +99,11 @@ var gitStatusRun = func(ctx context.Context, root string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return exec.CommandContext(ctx, git, "-C", root, "status", "--porcelain=v1", "-z", "--untracked-files=normal").Output()
+	// No optional locks: a background status must never make the user's own git command
+	// fail. No fsmonitor: it is a program named by the repository's config, and looking at a
+	// downloaded folder must not run it.
+	return safeexec.CommandContext(ctx, git, "--no-optional-locks", "-c", "core.fsmonitor=false", "-C", root,
+		"status", "--porcelain=v1", "-z", "--untracked-files=normal").Output()
 }
 
 // parseGitStatus reads porcelain v1 -z output.
@@ -125,22 +131,25 @@ func (m *model) gitRefreshCmd() tea.Cmd {
 	}
 	var cmds []tea.Cmd
 	seen := map[string]bool{}
+	var wait time.Duration // until a repository checked just now may be checked again
 	for i := range m.panes {
 		root := gitRootOf(m.panes[i].Path)
 		if root == "" || seen[root] {
 			continue
 		}
 		seen[root] = true
-		if r, ok := m.gitRepos[root]; ok && time.Since(r.checked) < 2*time.Second {
-			continue
-		}
-		if m.gitPending[root] {
+		if r, ok := m.gitRepos[root]; ok && time.Since(r.checked) < gitEvery {
+			wait = max(wait, gitEvery-time.Since(r.checked))
 			continue
 		}
 		if m.gitPending == nil {
 			m.gitPending = map[string]bool{}
 		}
-		m.gitPending[root] = true
+		if _, running := m.gitPending[root]; running {
+			m.gitPending[root] = true // it may miss this change: run once more
+			continue
+		}
+		m.gitPending[root] = false
 		cmds = append(cmds, func() tea.Msg {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
@@ -158,10 +167,30 @@ func (m *model) gitRefreshCmd() tea.Cmd {
 			return gitStatusMsg{root: root, repo: repo}
 		})
 	}
+	if wait > 0 && !m.gitDue {
+		m.gitDue = true
+		cmds = append(cmds, tea.Tick(wait, func(time.Time) tea.Msg { return gitDueMsg{} }))
+	}
 	return tea.Batch(cmds...)
 }
 
+// gitEvery is how often one repository's status is read at most.
+const gitEvery = 2 * time.Second
+
+// gitDueMsg says that a change seen too soon after the last status can be looked at now.
+type gitDueMsg struct{}
+
+// forgetGitRoots makes the next lookup see repositories created or removed since.
+func forgetGitRoots() {
+	gitRootMu.Lock()
+	clear(gitRootCache)
+	gitRootMu.Unlock()
+}
+
 func (m *model) applyGitStatus(msg gitStatusMsg) {
+	if m.gitPending[msg.root] {
+		m.gitStale = true
+	}
 	delete(m.gitPending, msg.root)
 	if m.gitRepos == nil {
 		m.gitRepos = map[string]gitRepo{}

@@ -9,6 +9,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/arash/bc/internal/ops"
+	"github.com/arash/bc/internal/safeexec"
 	"github.com/arash/bc/internal/userdata"
 )
 
@@ -109,7 +110,7 @@ var zoxideDirs = func() []string {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), zoxideDeadline)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, bin, "query", "--list").Output()
+	out, err := safeexec.CommandContext(ctx, bin, "query", "--list").Output()
 	if err != nil {
 		return nil
 	}

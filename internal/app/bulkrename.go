@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -15,6 +14,7 @@ import (
 	"github.com/arash/bc/internal/integration"
 	"github.com/arash/bc/internal/ops"
 	"github.com/arash/bc/internal/prompt"
+	"github.com/arash/bc/internal/safeexec"
 )
 
 // Bulk rename (Alt+N) renames the selected items of one folder with a pattern, showing
@@ -297,13 +297,13 @@ func (m *model) bulkRenameInEditor() tea.Cmd {
 	f.Close()
 	ed, ok := integration.EditorFor(f.Name(), false)
 	if !ok || !ed.Terminal {
-		fields := strings.Fields(os.Getenv("EDITOR"))
+		fields := integration.ConfiguredEditor()
 		if len(fields) == 0 {
 			_ = os.Remove(f.Name())
 			m.status = uiText("m_err_bulk_editor", nil, "Set $EDITOR to rename in an editor")
 			return nil
 		}
-		ed.Cmd = exec.Command(fields[0], append(fields[1:], f.Name())...)
+		ed.Cmd = safeexec.Command(fields[0], append(fields[1:], f.Name())...)
 	}
 	name := f.Name()
 	return tea.ExecProcess(ed.Cmd, func(err error) tea.Msg { return bulkEditedMsg{file: name, items: items, err: err} })

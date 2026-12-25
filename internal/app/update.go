@@ -195,6 +195,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case k9sDoneMsg:
 		m.handleK9sDone(msg)
 		return m, nil
+	case gitDueMsg:
+		m.gitDue, m.gitStale = false, true
+		return m, nil
 	case dirChangedMsg:
 		return m, m.handleDirChanged(msg.Dir)
 	case userCommandDoneMsg:

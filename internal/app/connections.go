@@ -18,6 +18,7 @@ import (
 	"github.com/arash/bc/internal/atomicfile"
 	"github.com/arash/bc/internal/prompt"
 	"github.com/arash/bc/internal/remote"
+	"github.com/arash/bc/internal/safeexec"
 )
 
 type connectionProbe struct {
@@ -343,7 +344,7 @@ func removeKubeContext(name string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, kubectl, "config", "delete-context", name)
+	cmd := safeexec.CommandContext(ctx, kubectl, "config", "delete-context", name)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		msg := strings.TrimSpace(string(out))

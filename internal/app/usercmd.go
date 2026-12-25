@@ -14,6 +14,7 @@ import (
 	"github.com/arash/bc/internal/config"
 	"github.com/arash/bc/internal/journal"
 	"github.com/arash/bc/internal/prompt"
+	"github.com/arash/bc/internal/safeexec"
 )
 
 // Background user commands run as jobs: their output is kept (the last cmdKeepLines
@@ -23,6 +24,7 @@ import (
 
 const (
 	cmdKeepLines = 2000
+	cmdMaxLine   = 16 << 10
 	cmdKeepRuns  = 20
 	cmdTick      = 250 * time.Millisecond
 )
@@ -54,12 +56,27 @@ func (r *userCmdRun) Write(p []byte) (int, error) {
 	parts := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
 	r.partial = parts[len(parts)-1]
 	for _, l := range parts[:len(parts)-1] {
-		r.lines = append(r.lines, safeLine(l))
+		r.lines = append(r.lines, safeLine(lastDrawn(l)))
+	}
+	// A progress bar redraws one line for as long as it runs, and some programs never end
+	// a line: keep what a terminal would show, and never more than a screenful of it.
+	if i := strings.LastIndexByte(strings.TrimSuffix(r.partial, "\r"), '\r'); i >= 0 {
+		r.partial = r.partial[i+1:]
+	}
+	if len(r.partial) > cmdMaxLine {
+		r.lines = append(r.lines, safeLine(strings.ToValidUTF8(r.partial, "")))
+		r.partial = ""
 	}
 	if over := len(r.lines) - cmdKeepLines; over > 0 {
 		r.lines = append(r.lines[:0], r.lines[over:]...)
 	}
 	return len(p), nil
+}
+
+// lastDrawn is what a terminal shows of a line redrawn with carriage returns.
+func lastDrawn(l string) string {
+	l = strings.TrimRight(l, "\r")
+	return l[strings.LastIndexByte(l, '\r')+1:]
 }
 
 // snapshot returns the output so far (with a trailing partial line).
@@ -68,7 +85,7 @@ func (r *userCmdRun) snapshot() []string {
 	defer r.mu.Unlock()
 	out := append([]string(nil), r.lines...)
 	if r.partial != "" {
-		out = append(out, safeLine(r.partial))
+		out = append(out, safeLine(lastDrawn(r.partial)))
 	}
 	return out
 }
@@ -201,7 +218,7 @@ func (m *model) runUserCommand(c config.UserCommand) tea.Cmd {
 			m.status = uiText("m_err_user_command_missing", map[string]any{"Name": c.Name, "Bin": c.Run[0]}, c.Run[0]+" not found")
 			return nil
 		}
-		cmd := exec.Command(bin, args...)
+		cmd := safeexec.Command(bin, args...)
 		cmd.Dir = vars["dir"][0]
 		cmd.Env = pluginEnv(vars)
 		m.status = uiText("m_status_user_command_started", map[string]any{"Name": name}, "Running "+name)
@@ -229,7 +246,7 @@ func (m *model) startBackgroundCommand(name string, argv []string, vars map[stri
 	if timeout > 0 {
 		ctx, cancel = context.WithTimeout(context.Background(), timeout)
 	}
-	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd := safeexec.CommandContext(ctx, bin, args...)
 	cmd.Dir = dir
 	cmd.Env = pluginEnv(vars)
 	cmd.WaitDelay = 3 * time.Second // do not wait forever for output pipes after a kill

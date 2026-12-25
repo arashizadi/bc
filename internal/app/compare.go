@@ -56,7 +56,11 @@ func (m *model) compareFolders() {
 		case !ok:
 			st.onlyA++
 			a.LocalSelection[ea.Path] = struct{}{}
-		case ea.IsDir || eb.IsDir:
+		case ea.IsDir != eb.IsDir:
+			st.differ++ // a file and a folder of the same name
+			a.LocalSelection[ea.Path] = struct{}{}
+			b.LocalSelection[eb.Path] = struct{}{}
+		case ea.IsDir:
 			st.same++ // folders: their contents are handled by sync
 		case ea.ModTime.Sub(eb.ModTime) > timeSlack:
 			st.newerA++

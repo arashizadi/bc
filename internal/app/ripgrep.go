@@ -7,6 +7,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"github.com/arash/bc/internal/safeexec"
 )
 
 // Content search uses ripgrep when it is installed (search_backend: auto or rg): it is
@@ -50,7 +52,7 @@ func searchRipgrep(root, query string, opts searchOptions, budget time.Duration)
 	args = append(args, "-e", query, "--", root)
 	ctx, cancel := context.WithTimeout(context.Background(), budget)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, rg, args...)
+	cmd := safeexec.CommandContext(ctx, rg, args...)
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, false, false

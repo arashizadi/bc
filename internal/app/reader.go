@@ -18,6 +18,7 @@ import (
 	"github.com/arash/bc/internal/archive"
 	"github.com/arash/bc/internal/config"
 	"github.com/arash/bc/internal/integration"
+	"github.com/arash/bc/internal/safeexec"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -120,7 +121,7 @@ func runPreviewReader(argv []string, name, path, text string, width int, dark bo
 func previewOutput(timeout time.Duration, limit int, setup func(*exec.Cmd), bin string, args ...string) ([]string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd := safeexec.CommandContext(ctx, bin, args...)
 	setup(cmd)
 	cmd.WaitDelay = time.Second
 	var out, errOut bytes.Buffer
@@ -156,7 +157,7 @@ func (m model) readOnlyCommand(path string) (cmd *exec.Cmd, terminal bool, err e
 		bin, lookErr := lookReader(r.Argv[0])
 		if lookErr == nil {
 			vars := map[string][]string{"path": {path}, "name": {filepath.Base(path)}}
-			return exec.Command(bin, integration.ExpandArgs(r.Argv[1:], vars, true)...), i == 0, nil
+			return safeexec.Command(bin, integration.ExpandArgs(r.Argv[1:], vars, true)...), i == 0, nil
 		}
 		if r.Configured {
 			err = errors.New(uiText("m_err_reader_missing", map[string]any{"Program": r.Argv[0]}, r.Argv[0]+" is not installed"))

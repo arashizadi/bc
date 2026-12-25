@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/arash/bc/internal/config"
+	"github.com/arash/bc/internal/safeexec"
 )
 
 // ErrToolMissing is returned when a rule's command is not installed and no fallback applies.
@@ -29,10 +30,10 @@ func ResolveOpener(rules map[string]config.OpenerRule, path string) (Plan, error
 		return Plan{}, nil
 	}
 	if argv, found := lookup(rule.Terminal, path); found {
-		return Plan{Cmd: exec.Command(argv[0], argv[1:]...), Terminal: true, Rule: key}, nil
+		return Plan{Cmd: safeexec.Command(argv[0], argv[1:]...), Terminal: true, Rule: key}, nil
 	}
 	if argv, found := lookup(rule.Command, path); found {
-		return Plan{Cmd: exec.Command(argv[0], argv[1:]...), Rule: key}, nil
+		return Plan{Cmd: safeexec.Command(argv[0], argv[1:]...), Rule: key}, nil
 	}
 	if rule.FallbackOS || (len(rule.Terminal) == 0 && len(rule.Command) == 0) {
 		return Plan{Rule: key}, nil
@@ -86,6 +87,15 @@ func lookup(argv []string, path string) ([]string, bool) {
 func ExpandArgs(args []string, vars map[string][]string, appendPath bool) []string {
 	out := make([]string, 0, len(args)+1)
 	used := false
+	// All placeholders of an argument are replaced in one pass, so a file whose name looks
+	// like a placeholder stays as it is.
+	var pairs []string
+	for name, vals := range vars {
+		if len(vals) > 0 {
+			pairs = append(pairs, "{"+name+"}", vals[0])
+		}
+	}
+	embedded := strings.NewReplacer(pairs...)
 	for _, a := range args {
 		if name, ok := strings.CutPrefix(a, "{"); ok {
 			if name, ok = strings.CutSuffix(name, "}"); ok {
@@ -96,14 +106,10 @@ func ExpandArgs(args []string, vars map[string][]string, appendPath bool) []stri
 				}
 			}
 		}
-		for name, vals := range vars {
-			ph := "{" + name + "}"
-			if strings.Contains(a, ph) && len(vals) > 0 {
-				a = strings.ReplaceAll(a, ph, vals[0])
-				used = true
-			}
+		for i := 0; i < len(pairs); i += 2 {
+			used = used || strings.Contains(a, pairs[i])
 		}
-		out = append(out, a)
+		out = append(out, embedded.Replace(a))
 	}
 	if appendPath && !used {
 		out = append(out, vars["path"]...)

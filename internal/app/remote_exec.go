@@ -12,7 +12,6 @@ import (
 	"io/fs"
 	"net/url"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"slices"
@@ -23,6 +22,7 @@ import (
 
 	"github.com/arash/bc/internal/ops"
 	"github.com/arash/bc/internal/remote"
+	"github.com/arash/bc/internal/safeexec"
 )
 
 // Connections served by another program's command line: Docker and Podman containers
@@ -159,7 +159,7 @@ func runTool(ctx context.Context, stdin io.Reader, stdout io.Writer, name string
 	if err != nil {
 		return fmt.Errorf("%s not found (install it or set tools.%s)", name, name)
 	}
-	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd := safeexec.CommandContext(ctx, bin, args...)
 	cmd.Stdin = stdin
 	cmd.Stdout = stdout
 	var stderr bytes.Buffer
@@ -753,7 +753,7 @@ var rcloneRunner = func(ctx context.Context, stdin io.Reader, stdout, stderr io.
 	if err != nil {
 		return errors.New("rclone not found (install it or set tools.rclone)")
 	}
-	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd := safeexec.CommandContext(ctx, bin, args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
 	cmd.WaitDelay = 3 * time.Second
 	return cmd.Run()

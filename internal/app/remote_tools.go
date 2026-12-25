@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/arash/bc/internal/fs"
 	"github.com/arash/bc/internal/remote"
+	"github.com/arash/bc/internal/safeexec"
 )
 
 // Opening tool connections: My Computer lists "Docker containers", "Podman containers"
@@ -171,7 +172,7 @@ func toolEditorCmd(c remote.Profile, rp string) (*exec.Cmd, error) {
 		if c.User != "" {
 			args = append(args, "-u", c.User)
 		}
-		return exec.Command(bin, append(args, c.Host, "sh", "-c", script, "sh", rp)...), nil
+		return safeexec.Command(bin, append(args, c.Host, "sh", "-c", script, "sh", rp)...), nil
 	case connPod:
 		bin, err := lookTool("kubectl")
 		if err != nil {
@@ -185,7 +186,7 @@ func toolEditorCmd(c remote.Profile, rp string) (*exec.Cmd, error) {
 		if c.Container != "" {
 			args = append(args, "-c", c.Container)
 		}
-		return exec.Command(bin, append(args, "--", "sh", "-c", script, "sh", rp)...), nil
+		return safeexec.Command(bin, append(args, "--", "sh", "-c", script, "sh", rp)...), nil
 	}
 	return nil, errors.New(uiText("m_err_rclone_edit", nil, "Files on rclone remotes cannot be edited in place: copy the file to a local folder"))
 }

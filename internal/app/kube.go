@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"maps"
 	"net/url"
-	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,6 +15,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/arash/bc/internal/fs"
 	"github.com/arash/bc/internal/remote"
+	"github.com/arash/bc/internal/safeexec"
 )
 
 // Kubernetes (RFC J7). Selecting a kube context opens k9s when it is installed; bc is
@@ -153,7 +153,7 @@ func (m *model) openKubeContext(c remote.Profile, builtin bool) tea.Cmd {
 	if !builtin {
 		if k9s, err := findK9s(); err == nil {
 			m.status = uiText("kube_k9s_opening", map[string]any{"Context": ctxName}, "Opening k9s: "+ctxName)
-			cmd := exec.Command(k9s, "--context", ctxName)
+			cmd := safeexec.Command(k9s, "--context", ctxName)
 			return tea.ExecProcess(cmd, func(err error) tea.Msg { return k9sDoneMsg{Context: ctxName, Err: err} })
 		}
 	}
@@ -215,7 +215,7 @@ func runKubectl(loc kubeLoc, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), kubeTimeout)
 	defer cancel()
 	full := append([]string{"--context", loc.Context, "--request-timeout", "15s"}, args...)
-	cmd := exec.CommandContext(ctx, bin, full...)
+	cmd := safeexec.CommandContext(ctx, bin, full...)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
@@ -548,7 +548,7 @@ func (m model) kubeInfoView(e fs.Entry) infoView {
 	}
 	v.Meta = it.Meta
 	if loc, ok := parseKubePath(e.Path); ok && loc.Pod != "" {
-		v.Note = uiText("kube_pod_hint", nil, "Enter shows kubectl describe")
+		v.Note = uiText("kube_pod_hint", nil, "Enter opens its files, Shift+Enter shows kubectl describe")
 	}
 	return v
 }

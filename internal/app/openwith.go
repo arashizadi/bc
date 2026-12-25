@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/arash/bc/internal/safeexec"
 )
 
 // "Open in VS Code" (Alt+V) and "Open a terminal here" (Alt+T) start the program detached,
@@ -14,8 +16,9 @@ import (
 
 // startDetached starts argv without waiting; tests replace it.
 var startDetached = func(dir string, argv ...string) error {
-	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd := safeexec.Command(argv[0], argv[1:]...)
 	cmd.Dir = dir
+	ownConsole(cmd)
 	if err := cmd.Start(); err != nil {
 		return err
 	}
@@ -113,12 +116,14 @@ func terminalCommand(dir string) ([]string, error) {
 	switch runtime.GOOS {
 	case "windows":
 		if wt, ok := lookFirst("wt"); ok {
-			return []string{wt, "-w", "0", "new-tab", "-d", dir}, nil // a tab in the current window
+			// A tab in the current window. wt splits its command line at ";".
+			return []string{wt, "-w", "0", "new-tab", "-d", strings.ReplaceAll(dir, ";", `\;`)}, nil
 		}
+		// These start in their working directory, which is dir.
 		if sh, ok := lookFirst("pwsh", "powershell"); ok {
-			return []string{"cmd", "/c", "start", "", sh, "-NoExit", "-WorkingDirectory", dir}, nil
+			return []string{sh, "-NoExit"}, nil
 		}
-		return []string{"cmd", "/c", "start", "", "cmd", "/k", "cd", "/d", dir}, nil
+		return []string{"cmd"}, nil
 	case "darwin":
 		return []string{"open", "-a", "Terminal", dir}, nil
 	}

@@ -191,6 +191,7 @@ type model struct {
 	gitRepos           map[string]gitRepo // git status per work tree root
 	gitPending         map[string]bool    // status runs in flight
 	gitStale           bool               // panes changed: refresh git status
+	gitDue             bool               // a gitDueMsg is on its way
 	cmdSeq             int
 	paletteRuns        []int  // run IDs at the top of the Ctrl+R palette
 	themeOverride      string // preset chosen in Preferences; "" follows config
@@ -662,6 +663,8 @@ func (m *model) currentEntry() (fs.Entry, bool) {
 
 func (m *model) refreshAll() {
 	m.gitStale = true
+	m.watchedPaths = "" // a folder that was replaced has to be watched again
+	forgetGitRoots()
 	// Panes showing the same folder share one directory read.
 	m.listMemo = map[string]listing{}
 	for i := range m.panes {
@@ -710,11 +713,18 @@ func (m *model) syncWatches() {
 		return
 	}
 	m.watchedPaths = key
-	m.watcher.Watch(paths...)
+	m.watcher.WatchLater(paths...)
 }
 
 // handleDirChanged reloads panes showing dir, keeping the cursor on the same item.
 func (m *model) handleDirChanged(dir string) tea.Cmd {
+	for d := range m.dirSizes {
+		if ops.IsWithin(d, dir) {
+			delete(m.dirSizes, d) // something in it changed since it was measured
+		}
+	}
+	m.gitStale = true
+	m.watchedPaths = ""
 	for i := range m.panes {
 		p := &m.panes[i]
 		if !strings.HasPrefix(p.Path, "ssh://") && p.Path != myComputerPath && ops.SamePath(p.Path, dir) {

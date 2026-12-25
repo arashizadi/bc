@@ -6,6 +6,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/arash/bc/internal/safeexec"
 )
 
 // OpenPath opens a path with the host operating system default opener.
@@ -37,7 +39,40 @@ func configuredEditor() []string {
 	if editor == "" {
 		editor = strings.TrimSpace(os.Getenv("EDITOR"))
 	}
-	return strings.Fields(editor)
+	return commandFields(editor)
+}
+
+// ConfiguredEditor is $VISUAL or $EDITOR as a program and its arguments (nil when unset).
+func ConfiguredEditor() []string { return configuredEditor() }
+
+// commandFields splits a command line at spaces, except inside double quotes. A program
+// path with spaces works without quotes too when that file exists.
+func commandFields(s string) []string {
+	if info, err := os.Stat(s); err == nil && !info.IsDir() {
+		return []string{s}
+	}
+	var out []string
+	var cur strings.Builder
+	quoted, started := false, false
+	for _, r := range s {
+		switch {
+		case r == '"':
+			quoted, started = !quoted, true
+		case (r == ' ' || r == '\t') && !quoted:
+			if started {
+				out = append(out, cur.String())
+				cur.Reset()
+				started = false
+			}
+		default:
+			cur.WriteRune(r)
+			started = true
+		}
+	}
+	if started {
+		out = append(out, cur.String())
+	}
+	return out
 }
 
 // EditorFor builds an editor command for path. readOnly adds a read-only flag for editors that
@@ -65,7 +100,7 @@ func editorFrom(fields []string, path string, readOnly bool) (Editor, bool) {
 		}
 	}
 	args = append(args, path)
-	return Editor{Cmd: exec.Command(bin, args...), Terminal: IsTerminalEditor(bin)}, true
+	return Editor{Cmd: safeexec.Command(bin, args...), Terminal: IsTerminalEditor(bin)}, true
 }
 
 // IsTerminalEditor reports whether an editor binary runs inside the terminal.
@@ -75,7 +110,11 @@ func IsTerminalEditor(bin string) bool {
 
 func editorName(bin string) string {
 	name := strings.ToLower(filepath.Base(bin))
-	return strings.TrimSuffix(name, ".exe")
+	switch ext := filepath.Ext(name); ext {
+	case ".exe", ".cmd", ".bat":
+		return strings.TrimSuffix(name, ext)
+	}
+	return name
 }
 
 // TerminalEditorCommand returns the editor command line to run on a remote host (default vi).
