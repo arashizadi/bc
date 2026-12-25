@@ -38,7 +38,7 @@ func drive(t *testing.T, m *model, cmd tea.Cmd, answer func(q remote.Question) s
 					t.Fatal("password prompt must be masked")
 				}
 				m.prompts.Input = answer(q)
-				if v := m.promptInputWithCaret(); strings.Contains(v, m.prompts.Input) {
+				if v := m.promptField(60).View(); strings.Contains(v, m.prompts.Input) {
 					t.Fatalf("secret visible in render: %q", v)
 				}
 			}

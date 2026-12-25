@@ -14,6 +14,7 @@ type helpLayout struct {
 	view       string
 	input      int // row of the search field
 	inCol      int
+	field      inputField
 	hits       []optionHit
 	rows       int // visible text rows
 	totalLines int
@@ -29,9 +30,9 @@ func (m model) layoutHelp() helpLayout {
 	lines := splitLines(modalTitle(uiText("help_title", nil, "Help"), inner))
 	label := uiText("help_search_label", nil, "Search")
 	labelW := cellWidth(label) + 2
-	lay := helpLayout{input: top + len(lines), inCol: dialogLeft + labelW + 1}
-	lines = append(lines, sgrSorted.wrap(fitLine(label, labelW))+
-		inputField(m.renderInputWithSelection(m.helpQuery, m.helpCursor, m.helpSelAnchor), inner-labelW), "")
+	lay := helpLayout{input: top + len(lines), inCol: dialogLeft + labelW + 1,
+		field: m.field(m.helpQuery, m.helpCursor, m.helpSelAnchor, inner-labelW)}
+	lines = append(lines, sgrSorted.wrap(fitLine(label, labelW))+lay.field.View(), "")
 
 	hint := splitLines(hintBar(uiText("help_hint", nil, "Type: search  ↑↓: topic  PgUp PgDn: scroll  Esc: close"), inner))
 	lay.rows = m.dialogRoom(len(lines)+1+len(hint), 40)
@@ -172,7 +173,7 @@ func (m *model) handleHelpMouse(x, y, clickCount int) {
 	ox, oy := m.dialogOrigin(lay.view)
 	x, y = x-ox, y-oy
 	if y == lay.input {
-		m.helpCursor = min(max(0, x-lay.inCol), len([]rune(m.helpQuery)))
+		m.helpCursor = lay.field.At(x - lay.inCol)
 		m.helpSelAnchor = -1
 		switch clickCount {
 		case 1:

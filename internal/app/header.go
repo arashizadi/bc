@@ -23,8 +23,27 @@ func (m model) renderHeader() (string, []tabSpan) {
 	left := brand
 	x := ansi.StringWidth(left)
 	spans := make([]tabSpan, 0, len(m.navTabs.Items))
+	chips := make([]string, len(m.navTabs.Items))
 	for i, t := range m.navTabs.Items {
-		chip := buttonChip(safeName(t.Name), i == m.navTabs.Active)
+		chips[i] = buttonChip(safeName(t.Name), i == m.navTabs.Active)
+	}
+	// With more tabs than fit, the first ones give way so the active tab is always seen.
+	from := 0
+	if active := min(m.navTabs.Active, len(chips)-1); active > 0 {
+		need := x
+		for from = active; from >= 0; from-- {
+			if need += 1 + ansi.StringWidth(chips[from]); need > m.width-2 {
+				break
+			}
+		}
+		from = min(from+1, active)
+	}
+	if from > 0 {
+		left += mutedText("…")
+		x++
+	}
+	for i := from; i < len(chips); i++ {
+		chip := chips[i]
 		w := ansi.StringWidth(chip)
 		left += " " + chip
 		spans = append(spans, tabSpan{start: x + 1, end: x + 1 + w, tab: i})

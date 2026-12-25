@@ -3,7 +3,6 @@ package app
 import (
 	"strings"
 
-	"charm.land/lipgloss/v2"
 	"github.com/arash/bc/internal/prompt"
 	"github.com/charmbracelet/x/ansi"
 )
@@ -32,6 +31,7 @@ type dialogLayout struct {
 	hits  []optionHit
 	input int // row of the input field (-1 when none), relative to the dialog
 	inCol int // first column of the input text
+	field inputField
 }
 
 // dialogLeft is the border and horizontal padding left of a dialog's text.
@@ -163,7 +163,8 @@ func (m model) layoutDialog() dialogLayout {
 	default:
 		lay.input = len(lines)
 		lay.inCol = 1
-		add(inputField(m.promptInputWithCaret(), inner))
+		lay.field = m.promptField(inner)
+		add(lay.field.View())
 	}
 	add("")
 	add(hint...)
@@ -196,12 +197,4 @@ func (m model) dialogHint() string {
 		return renderUI("hint_quick_cd", nil)
 	}
 	return renderUI("hint_default", nil)
-}
-
-// inputField draws a text field: the value on a filled background across the width.
-func inputField(value string, w int) string {
-	value = ansi.Truncate(value, max(1, w-2), "…")
-	pad := max(0, w-2-ansi.StringWidth(value))
-	return lipgloss.NewStyle().Background(colButton).Foreground(colButtonText).
-		Render(" " + value + strings.Repeat(" ", pad) + " ")
 }

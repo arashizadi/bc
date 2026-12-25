@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -65,6 +66,7 @@ func (m *model) sendAI() tea.Cmd {
 		return nil
 	}
 	m.setPromptInput("")
+	m.aiBack = 0
 	atts, notes := m.buildAttachments()
 	m.aiAttach = nil
 	m.aiLog = append(m.aiLog, aiLine{user: true, text: text})
@@ -105,7 +107,15 @@ func (m *model) handleAIMsg(msg tea.Msg) (tea.Cmd, bool) {
 	switch msg := msg.(type) {
 	case aiDeltaMsg:
 		if n := len(m.aiLog); n > 0 {
+			_, textW, _ := m.aiChatSize()
+			before := 0
+			if m.aiBack > 0 {
+				before = len(m.aiChatLines(textW))
+			}
 			m.aiLog[n-1].text += msg.text
+			if m.aiBack > 0 { // what the user has scrolled back to stays in place
+				m.aiBack += len(m.aiChatLines(textW)) - before
+			}
 		}
 		return waitAI(m.aiEvents), true
 	case aiDoneMsg:
@@ -143,11 +153,22 @@ func (m *model) closeAIChat() {
 	m.prompts.Close()
 }
 
-func (m model) renderAIChatModal() string {
-	modalW := m.modalWidth(40, 6, 110)
-	textW := max(20, modalW-6)
+// aiChatSize is the size of the chat window, of its text, and the rows for the conversation.
+func (m model) aiChatSize() (modalW, textW, bodyRows int) {
+	modalW = m.modalWidth(40, 6, 110)
 	// Title (2), sharing notes, blank line, rule, and input.
-	bodyRows := m.dialogRoom(6+min(1, len(m.aiAttach)), 200)
+	return modalW, max(20, modalW-6), m.dialogRoom(6+min(1, len(m.aiAttach)), 200)
+}
+
+// scrollAIChat moves back (negative) or forward through the conversation. The end stays in
+// view while a reply arrives, unless the user has scrolled back.
+func (m *model) scrollAIChat(delta int) {
+	_, textW, bodyRows := m.aiChatSize()
+	m.aiBack = min(max(0, m.aiBack-delta), max(0, len(m.aiChatLines(textW))-bodyRows))
+}
+
+// aiChatLines is the conversation wrapped to textW cells.
+func (m model) aiChatLines(textW int) []string {
 	var lines []string
 	name := "AI"
 	if m.ai != nil {
@@ -164,24 +185,38 @@ func (m model) renderAIChatModal() string {
 		}
 		lines = append(lines, style.Bold(true).Render(who))
 		for _, para := range strings.Split(text, "\n") {
-			lines = append(lines, strings.Split(ansi.Wordwrap(safeLine(para), textW, ""), "\n")...)
+			// Wrap, not Wordwrap: a long path or link must not widen the window.
+			lines = append(lines, strings.Split(ansi.Wrap(safeLine(para), textW, ""), "\n")...)
 		}
 		lines = append(lines, "")
 	}
+	return lines
+}
+
+func (m model) renderAIChatModal() string {
+	modalW, textW, bodyRows := m.aiChatSize()
+	lines := m.aiChatLines(textW)
 	if len(lines) == 0 {
 		lines = []string{lipgloss.NewStyle().Foreground(colMuted).Render(uiText("m_ai_empty", nil, "Ask anything. Enter sends, Esc closes."))}
 	}
-	if len(lines) > bodyRows {
-		lines = lines[len(lines)-bodyRows:]
+	below := 0
+	if over := len(lines) - bodyRows; over > 0 {
+		below = min(m.aiBack, over)
+		lines = lines[over-below : len(lines)-below]
 	}
 	for len(lines) < min(bodyRows, 8) {
 		lines = append(lines, "") // the window does not jump while the chat is short
 	}
-	input := "> " + m.promptInputWithCaret()
+	input := m.promptField(textW).View()
 	if m.aiBusy {
 		input = lipgloss.NewStyle().Foreground(colMuted).Render(uiText("m_ai_busy", nil, "Replying… (Esc cancels)"))
 	}
-	body := strings.Join(lines, "\n") + "\n" + lipgloss.NewStyle().Foreground(colBorderUnfocused).Render(strings.Repeat("─", textW)) + "\n" + input
+	rule := strings.Repeat("─", textW)
+	if below > 0 {
+		more := " ↓ " + strconv.Itoa(below) + " "
+		rule = strings.Repeat("─", max(0, textW-cellWidth(more)-2)) + more + "──"
+	}
+	body := strings.Join(lines, "\n") + "\n" + lipgloss.NewStyle().Foreground(colBorderUnfocused).Render(rule) + "\n" + input
 	// Say exactly what leaves the machine with each message.
 	shared := uiText("m_ai_shares_messages", nil, "Sends: your messages only · Ctrl+F also sends the folder path")
 	if m.aiShareFolder {

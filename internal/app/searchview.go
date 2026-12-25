@@ -18,6 +18,7 @@ type searchLayout struct {
 	view          string
 	find, replace int // rows of the input fields
 	inCol         int // first column of the input text
+	fields        [2]inputField
 	hits          []optionHit
 }
 
@@ -45,25 +46,21 @@ func (m model) layoutSearch() searchLayout {
 
 	labels := [2]string{uiText("search_label_find", nil, "Find"), uiText("search_label_replace", nil, "Replace")}
 	labelW := max(cellWidth(labels[0]), cellWidth(labels[1])) + 2
-	field := func(i int, value string) {
+	field := func(i int, value string, cur, sel int) {
 		st := &sgrMuted
+		f := inputField{Value: value, Anchor: -1, Width: inner - labelW}
 		if m.searchFocus == i {
 			st = &sgrSorted
+			f = m.field(value, cur, sel, inner-labelW)
 		}
-		lines = append(lines, st.wrap(fitLine(labels[i], labelW))+inputField(value, inner-labelW))
-	}
-	query, replace := m.searchQuery, m.searchReplace
-	if m.searchFocus == 0 {
-		query = m.renderInputWithSelection(m.searchQuery, m.searchQueryCur, m.searchQuerySel)
-	}
-	if m.searchFocus == 1 {
-		replace = m.renderInputWithSelection(m.searchReplace, m.searchReplaceCur, m.searchReplaceSel)
+		lay.fields[i] = f
+		lines = append(lines, st.wrap(fitLine(labels[i], labelW))+f.View())
 	}
 	top := 1 + m.dialogPad()
 	lay.find, lay.inCol = top+len(lines), dialogLeft+labelW+1
-	field(0, query)
+	field(0, m.searchQuery, m.searchQueryCur, m.searchQuerySel)
 	lay.replace = top + len(lines)
-	field(1, replace)
+	field(1, m.searchReplace, m.searchReplaceCur, m.searchReplaceSel)
 
 	if m.height >= 30 {
 		lines = append(lines, "")
@@ -181,8 +178,8 @@ func (m *model) handleSearchMouse(x, y, clickCount int) tea.Cmd {
 	lay := m.layoutSearch()
 	ox, oy := m.dialogOrigin(lay.view)
 	x, y = x-ox, y-oy
-	place := func(text string, cur, sel *int) {
-		*cur = min(max(0, x-lay.inCol), len([]rune(text)))
+	place := func(i int, text string, cur, sel *int) {
+		*cur = lay.fields[i].At(x - lay.inCol)
 		*sel = -1
 		switch clickCount {
 		case 1:
@@ -195,11 +192,11 @@ func (m *model) handleSearchMouse(x, y, clickCount int) tea.Cmd {
 	switch y {
 	case lay.find:
 		m.searchFocus, m.searchReplaceSel = 0, -1
-		place(m.searchQuery, &m.searchQueryCur, &m.searchQuerySel)
+		place(0, m.searchQuery, &m.searchQueryCur, &m.searchQuerySel)
 		return nil
 	case lay.replace:
 		m.searchFocus, m.searchQuerySel = 1, -1
-		place(m.searchReplace, &m.searchReplaceCur, &m.searchReplaceSel)
+		place(1, m.searchReplace, &m.searchReplaceCur, &m.searchReplaceSel)
 		return nil
 	}
 	for _, h := range lay.hits {

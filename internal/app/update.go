@@ -43,6 +43,13 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case kindEsc:
 			m.closeAIChat()
 			return m, nil
+		case kindPgUp, kindPgDown:
+			_, _, page := m.aiChatSize()
+			if kindOf(km) == kindPgUp {
+				page = -page
+			}
+			m.scrollAIChat(page)
+			return m, nil
 		}
 		if km.String() == "ctrl+f" {
 			m.aiShareFolder = !m.aiShareFolder
@@ -679,6 +686,8 @@ func (m *model) handleWheel(ev mouseEvent) {
 		m.previewScroll = min(max(0, m.previewScroll+ev.Wheel*step), max(0, len(m.previewLines)-m.previewBodyRows()))
 	case m.prompts.Kind == prompt.KindJobs:
 		m.jobCenterSel = min(max(0, m.jobCenterSel+ev.Wheel), max(0, len(m.jobCenterRows())-1))
+	case m.prompts.Kind == prompt.KindAIChat:
+		m.scrollAIChat(ev.Wheel * step)
 	case m.prompts.Kind == prompt.KindSearch:
 		m.searchMoveSelection(ev.Wheel)
 	case m.prompts.ConfirmMode && len(m.prompts.Options) > 0:
@@ -795,8 +804,7 @@ func (m *model) handlePromptMouse(x, y, clickCount int) {
 	if lay.input < 0 || ry != lay.input {
 		return
 	}
-	pos := max(0, rx-lay.inCol)
-	m.prompts.Cursor = min(pos, len([]rune(m.prompts.Input)))
+	m.prompts.Cursor = lay.field.At(rx - lay.inCol)
 	switch clickCount {
 	case 2:
 		start, end := wordRangeAt(m.prompts.Input, m.prompts.Cursor)

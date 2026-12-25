@@ -147,6 +147,7 @@ type model struct {
 	ai                aichat.Provider
 	aiEvents          chan tea.Msg
 	aiLog             []aiLine
+	aiBack            int // lines the conversation is scrolled back from its end
 	aiBusy            bool
 	// aiShareFolder: send the active folder path with AI messages (shown in the chat header).
 	aiShareFolder      bool

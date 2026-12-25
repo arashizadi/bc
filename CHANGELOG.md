@@ -84,6 +84,12 @@ Fixes and features from the [2026-11 audit](docs/AUDIT-2026-11.md).
   the same goes for ssh and scp with a shared connection.
 - Details of long videos are shown with only ffmpeg installed.
 - `/` and home folders on servers need the typed confirmation before they are deleted.
+- Text fields follow the caret, so the end of a long name or path is visible while editing,
+  and clicks hit the right character.
+- The AI chat can be scrolled back (PgUp/PgDn, mouse wheel); an answer longer than the
+  window could not be read.
+- With many tabs the active one is always shown.
+- The monitor's network cards fit narrow terminals.
 
 ### New features
 

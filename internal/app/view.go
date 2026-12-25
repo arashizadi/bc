@@ -505,8 +505,12 @@ func (m model) renderNetworkInterfaceGraphs(width int) string {
 	if len(cards) == 0 {
 		return "Network Interfaces\n(no samples yet)"
 	}
-	for i := 0; i < len(cards); i += 2 {
-		if i+1 < len(cards) {
+	perRow := 1
+	if 2*tileW+2 <= width {
+		perRow = 2
+	}
+	for i := 0; i < len(cards); i += perRow {
+		if perRow == 2 && i+1 < len(cards) {
 			lines = append(lines, joinH(cards[i], "  ", cards[i+1]))
 		} else {
 			lines = append(lines, cards[i])
@@ -584,11 +588,7 @@ func (m model) renderDiskUsageGraph(width int) string {
 		col := colPalette[i%len(colPalette)]
 		used := lipgloss.NewStyle().Foreground(col).Render(strings.Repeat("█", usedN))
 		free := lipgloss.NewStyle().Foreground(colMuted).Render(strings.Repeat("░", freeN))
-		label := d.Mount
-		if len(label) > 10 {
-			label = label[:10]
-		}
-		lines = append(lines, fmt.Sprintf("%-10s %s%s  %.1f%% used  %dMB free", label, used, free, d.UsedPct, d.FreeMB))
+		lines = append(lines, fmt.Sprintf("%s %s%s  %.1f%% used  %dMB free", fitLine(safeName(d.Mount), 10), used, free, d.UsedPct, d.FreeMB))
 	}
 	return strings.Join(lines, "\n")
 }
@@ -604,37 +604,6 @@ func (m model) caretGlyph() string {
 	default:
 		return "|"
 	}
-}
-
-func (m model) promptInputWithCaret() string {
-	if m.promptSecret {
-		// Secret input is masked and never shows the selection or content.
-		return strings.Repeat("•", len([]rune(m.prompts.Input))) + m.caretGlyph()
-	}
-	return m.renderInputWithSelection(m.prompts.Input, m.prompts.Cursor, m.promptSelAnchor)
-}
-
-func (m model) renderInputWithSelection(value string, cursor, anchor int) string {
-	g := m.caretGlyph()
-	r := []rune(value)
-	c := min(max(cursor, 0), len(r))
-	selStart, selEnd, hasSel := selectionRange(value, c, anchor)
-	highlight := lipgloss.NewStyle().Reverse(true)
-	var b strings.Builder
-	for i := 0; i <= len(r); i++ {
-		if g != "" && i == c {
-			b.WriteString(g)
-		}
-		if i == len(r) {
-			break
-		}
-		ch := string(r[i])
-		if hasSel && i >= selStart && i < selEnd {
-			ch = highlight.Render(ch)
-		}
-		b.WriteString(ch)
-	}
-	return b.String()
 }
 
 // renderGPUSection shows per-GPU utilization, memory, temperature, and power (RFC K3).

@@ -125,8 +125,8 @@ func TestSearch_MouseHitsFieldsAndResults(t *testing.T) {
 	m.searchQuery = "hello"
 	lay := m.layoutSearch()
 	ox, oy := m.dialogOrigin(lay.view)
-	m = clickAt(t, m, ox+lay.inCol+2, oy+lay.find)
-	if m.searchFocus != 0 || m.searchQueryCur != 2 {
+	m = clickAt(t, m, ox+lay.inCol+2, oy+lay.find) // on the "e": the caret takes the first cell
+	if m.searchFocus != 0 || m.searchQueryCur != 1 {
 		t.Fatalf("focus %d, caret %d", m.searchFocus, m.searchQueryCur)
 	}
 	m = clickAt(t, m, ox+lay.inCol, oy+lay.replace)
