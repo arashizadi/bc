@@ -28,7 +28,15 @@ type Entry struct {
 	Size    int64
 	ModTime time.Time
 	Mode    os.FileMode
+	// Content is the entry that holds the data: the file itself, or for a hard link (tar)
+	// the file it points to.
+	Content string
+	seq     int  // position in the archive
+	skip    bool // a symbolic link or device: not listed and not extracted
 }
+
+// ErrEncrypted means an item is password-protected, which bc cannot read.
+var ErrEncrypted = errors.New("password-protected (bc cannot open encrypted archives)")
 
 // Supported reports whether bc can open name as an archive.
 func Supported(name string) bool {
@@ -65,13 +73,17 @@ func cleanName(name string) (string, error) {
 			return "", fmt.Errorf("unsafe name in archive: %q", name)
 		}
 	}
-	return path.Clean(n), nil
+	if n = path.Clean(n); n == "." {
+		return "", nil // "./", as in archives made with "tar -c ."
+	}
+	return n, nil
 }
 
 type cached struct {
 	mod     time.Time
 	size    int64
 	entries []Entry
+	skipped []string
 }
 
 var (
@@ -80,31 +92,71 @@ var (
 )
 
 // Index lists every entry of the archive (cached until the archive changes). Folders that
-// exist only as prefixes of file names are added.
+// exist only as prefixes of file names are added. When a name occurs more than once (tar
+// archives that were appended to) the last one counts, as it does for tar itself.
 func Index(archivePath string) ([]Entry, error) {
+	entries, _, err := index(archivePath)
+	return entries, err
+}
+
+// index also returns the names of links and devices, which bc does not extract.
+func index(archivePath string) ([]Entry, []string, error) {
 	fi, err := os.Stat(archivePath)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	cacheMu.Lock()
 	if c, ok := cache[archivePath]; ok && c.mod.Equal(fi.ModTime()) && c.size == fi.Size() {
 		cacheMu.Unlock()
-		return c.entries, nil
+		return c.entries, c.skipped, nil
 	}
 	cacheMu.Unlock()
-	var entries []Entry
-	err = walk(archivePath, func(e Entry, _ io.Reader) error {
-		entries = append(entries, e)
+	at := map[string]int{}
+	var all []Entry
+	err = walk(archivePath, func(e Entry, _ opener) error {
+		if i, dup := at[e.Name]; dup {
+			all[i] = e
+			return nil
+		}
+		at[e.Name] = len(all)
+		all = append(all, e)
 		return nil
-	}, false)
+	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	entries := make([]Entry, 0, len(all))
+	var skipped []string
+	for _, e := range all {
+		// A hard link may point at another one; the limit stops a crafted loop.
+		link := e.Content != e.Name
+		for hops := 0; e.Content != e.Name && hops < 32; hops++ {
+			i, ok := at[e.Content]
+			if !ok || all[i].skip || all[i].IsDir {
+				e.skip = true // points at nothing bc can read
+				break
+			}
+			e.Size = all[i].Size
+			if all[i].Content == all[i].Name {
+				break
+			}
+			e.Content = all[i].Content
+		}
+		if link && !e.skip {
+			i := at[e.Content]
+			e.skip = all[i].Content != all[i].Name // still a link: a loop
+		}
+		if e.skip {
+			skipped = append(skipped, e.Name)
+			continue
+		}
+		entries = append(entries, e)
 	}
 	entries = addParents(entries)
 	cacheMu.Lock()
-	cache[archivePath] = cached{mod: fi.ModTime(), size: fi.Size(), entries: entries}
+	cache[archivePath] = cached{mod: fi.ModTime(), size: fi.Size(), entries: entries, skipped: skipped}
 	cacheMu.Unlock()
-	return entries, nil
+	return entries, skipped, nil
 }
 
 func addParents(entries []Entry) []Entry {
@@ -115,7 +167,7 @@ func addParents(entries []Entry) []Entry {
 	for _, e := range entries {
 		for d := path.Dir(e.Name); d != "." && d != "/" && !seen[d]; d = path.Dir(d) {
 			seen[d] = true
-			entries = append(entries, Entry{Name: d, IsDir: true})
+			entries = append(entries, Entry{Name: d, IsDir: true, Content: d, seq: -1})
 		}
 	}
 	slices.SortFunc(entries, func(a, b Entry) int { return strings.Compare(a.Name, b.Name) })
@@ -142,9 +194,12 @@ func List(archivePath, dir string) ([]Entry, error) {
 	return out, nil
 }
 
-// walk visits the archive's entries in order. With content, files come with a reader for
-// their data (valid only during the call).
-func walk(archivePath string, visit func(Entry, io.Reader) error, content bool) error {
+// opener returns the data of the entry being visited, valid only during the visit. It is
+// a function so that one unreadable item does not get in the way of the others.
+type opener func() (io.Reader, error)
+
+// walk visits the archive's entries in order.
+func walk(archivePath string, visit func(Entry, opener) error) error {
 	switch kindOf(archivePath) {
 	case "zip":
 		zr, err := zip.OpenReader(archivePath)
@@ -152,7 +207,7 @@ func walk(archivePath string, visit func(Entry, io.Reader) error, content bool) 
 			return err
 		}
 		defer zr.Close()
-		for _, f := range zr.File {
+		for seq, f := range zr.File {
 			name, err := cleanName(f.Name)
 			if err != nil {
 				return err
@@ -160,16 +215,18 @@ func walk(archivePath string, visit func(Entry, io.Reader) error, content bool) 
 			if name == "" {
 				continue
 			}
-			e := Entry{Name: name, IsDir: f.FileInfo().IsDir(), Size: int64(f.UncompressedSize64), ModTime: f.Modified, Mode: f.Mode()}
-			var r io.Reader
 			var rc io.ReadCloser
-			if content && !e.IsDir {
-				if rc, err = f.Open(); err != nil {
-					return err
+			open := func() (io.Reader, error) {
+				if f.Flags&1 != 0 {
+					return nil, ErrEncrypted
 				}
-				r = rc
+				var err error
+				rc, err = f.Open()
+				return rc, err
 			}
-			err = visit(e, r)
+			mode := f.Mode()
+			err = visit(Entry{Name: name, IsDir: mode.IsDir(), Size: int64(f.UncompressedSize64), ModTime: f.Modified,
+				Mode: mode, Content: name, seq: seq, skip: mode.Type()&^os.ModeDir != 0}, open)
 			if rc != nil {
 				rc.Close()
 			}
@@ -197,7 +254,7 @@ func walk(archivePath string, visit func(Entry, io.Reader) error, content bool) 
 			r = bzip2.NewReader(f)
 		}
 		tr := tar.NewReader(r)
-		for {
+		for seq := 0; ; seq++ {
 			h, err := tr.Next()
 			if errors.Is(err, io.EOF) {
 				return nil
@@ -205,8 +262,8 @@ func walk(archivePath string, visit func(Entry, io.Reader) error, content bool) 
 			if err != nil {
 				return err
 			}
-			if h.Typeflag != tar.TypeReg && h.Typeflag != tar.TypeDir {
-				continue // links, devices: not extracted
+			if h.Typeflag == tar.TypeXGlobalHeader {
+				continue // metadata (git archive writes one)
 			}
 			name, err := cleanName(h.Name)
 			if err != nil {
@@ -215,12 +272,18 @@ func walk(archivePath string, visit func(Entry, io.Reader) error, content bool) 
 			if name == "" {
 				continue
 			}
-			e := Entry{Name: name, IsDir: h.Typeflag == tar.TypeDir, Size: h.Size, ModTime: h.ModTime, Mode: os.FileMode(h.Mode).Perm()}
-			var content io.Reader
-			if !e.IsDir {
-				content = tr
+			e := Entry{Name: name, IsDir: h.Typeflag == tar.TypeDir, Size: h.Size, ModTime: h.ModTime,
+				Mode: os.FileMode(h.Mode).Perm(), Content: name, seq: seq}
+			switch h.Typeflag {
+			case tar.TypeReg, tar.TypeDir, tar.TypeGNUSparse:
+			case tar.TypeLink:
+				if e.Content, err = cleanName(h.Linkname); err != nil || e.Content == name {
+					e.Content, e.skip = name, true
+				}
+			default:
+				e.skip = true
 			}
-			if err := visit(e, content); err != nil {
+			if err := visit(e, func() (io.Reader, error) { return tr, nil }); err != nil {
 				return err
 			}
 		}
@@ -231,26 +294,35 @@ func walk(archivePath string, visit func(Entry, io.Reader) error, content bool) 
 // ReadFile returns up to max bytes of the inner file name.
 func ReadFile(archivePath, name string, max int64) ([]byte, error) {
 	name = strings.Trim(name, "/")
-	var out []byte
-	found := false
-	errStop := errors.New("stop")
-	err := walk(archivePath, func(e Entry, r io.Reader) error {
-		if e.Name != name || e.IsDir {
-			return nil
-		}
-		found = true
-		b, err := io.ReadAll(io.LimitReader(r, max))
-		out = b
-		if err != nil {
-			return err
-		}
-		return errStop
-	}, true)
-	if err != nil && !errors.Is(err, errStop) {
+	entries, err := Index(archivePath)
+	if err != nil {
 		return nil, err
 	}
-	if !found {
+	i := slices.IndexFunc(entries, func(e Entry) bool { return e.Name == name && !e.IsDir })
+	if i < 0 {
 		return nil, fmt.Errorf("%s: not in the archive", name)
+	}
+	want := entries[i]
+	if j := slices.IndexFunc(entries, func(e Entry) bool { return e.Name == want.Content }); j >= 0 {
+		want = entries[j]
+	}
+	var out []byte
+	errStop := errors.New("stop")
+	err = walk(archivePath, func(e Entry, open opener) error {
+		if e.seq != want.seq {
+			return nil
+		}
+		r, err := open()
+		if err == nil {
+			out, err = io.ReadAll(io.LimitReader(r, max))
+		}
+		if err != nil {
+			return fmt.Errorf("%s: %w", name, err)
+		}
+		return errStop
+	})
+	if err != nil && !errors.Is(err, errStop) {
+		return nil, err
 	}
 	return out, nil
 }

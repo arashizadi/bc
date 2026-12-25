@@ -149,6 +149,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case remoteDoneMsg:
 		m.handleRemoteDone(msg)
 		return m, nil
+	case archivePreviewMsg:
+		cmd := m.showArchivePreview(msg)
+		return m, cmd
 	case remotePreviewMsg:
 		return m, m.showRemotePreview(msg)
 	case remoteDownloadedMsg:

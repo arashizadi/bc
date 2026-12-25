@@ -66,6 +66,8 @@ type opDoneMsg struct {
 	// did not finish; a retry runs only those.
 	Failed    string
 	Remaining []string
+	// Notes are remarks for the user, such as items that were skipped.
+	Notes []string
 }
 
 type pendingJob struct {
@@ -186,6 +188,7 @@ func (w *model) runJob(ctx context.Context, job *opJob) {
 	var failed string
 	var remaining, all []string
 	var placed [][3]string
+	var notes []string
 	for i, t := range job.tasks {
 		idx := i
 		var finished []string
@@ -193,6 +196,7 @@ func (w *model) runJob(ctx context.Context, job *opJob) {
 		ctl := ops.Control{
 			Verify: w.cfg.VerifyCopies,
 			Placed: func(src, dst string) { placed = append(placed, [3]string{kind, src, dst}) },
+			Note:   func(text string) { notes = append(notes, text) },
 			Done: func(src string) {
 				finished = append(finished, src)
 				all = append(all, src)
@@ -225,7 +229,7 @@ func (w *model) runJob(ctx context.Context, job *opJob) {
 		}
 		completed = append(completed, t.ID)
 	}
-	job.events <- opDoneMsg{ID: job.id, Completed: completed, Err: runErr, Failed: failed, Remaining: remaining, Finished: all, Placed: placed}
+	job.events <- opDoneMsg{ID: job.id, Completed: completed, Err: runErr, Failed: failed, Remaining: remaining, Finished: all, Placed: placed, Notes: notes}
 }
 
 // handleJobMsg processes worker events; ok is false when msg is not a job message.
@@ -460,6 +464,12 @@ func (m *model) finishJob(job *opJob, msg opDoneMsg) {
 			m.opHistory = append(m.opHistory, "ok "+string(t.Type)+" -> "+t.Target+" ["+string(t.ConflictPolicy)+"]")
 		}
 		m.status = uiText("m_status_job_done", map[string]any{"Total": len(job.tasks), "Elapsed": elapsed.String()}, "Operation completed")
+	}
+	if len(msg.Notes) > 0 {
+		for _, n := range msg.Notes {
+			m.opHistory = append(m.opHistory, "note "+job.source+": "+n)
+		}
+		m.status += " · " + strings.Join(msg.Notes, " · ")
 	}
 	if c := m.notifyDone(elapsed, m.status); c != nil {
 		m.pendingCmds = append(m.pendingCmds, c)

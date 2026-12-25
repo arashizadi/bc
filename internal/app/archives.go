@@ -120,21 +120,61 @@ func (m *model) applyArchiveListing(p *pane, l listing) {
 	selectPending(p)
 }
 
+// archivePreviewMsg carries the head of a file inside an archive, read in the background
+// (a file late in a large .tar.gz takes a while to get to).
+type archivePreviewMsg struct {
+	Seq  int
+	Path string
+	Data []byte
+	Err  error
+}
+
 // openArchivePreview shows a file inside an archive.
 func (m *model) openArchivePreview(p string) tea.Cmd {
 	a, inner, ok := parseArcPath(p)
 	if !ok {
 		return nil
 	}
-	b, err := archive.ReadFile(a, inner, 256<<10)
-	if err != nil {
+	m.previewReqSeq++
+	seq := m.previewReqSeq
+	limit := int64(previewMaxBytes)
+	if isImageExt(strings.ToLower(path.Ext(inner))) && m.previewMediaOn && m.previewImageOn {
+		limit = 16 << 20 // an image is only decodable when it is read whole
+	}
+	ch := make(chan archivePreviewMsg, 1)
+	go func() {
+		b, err := archive.ReadFile(a, inner, limit)
+		ch <- archivePreviewMsg{Seq: seq, Path: p, Data: b, Err: err}
+	}()
+	timer := time.NewTimer(localListBudget)
+	defer timer.Stop()
+	select {
+	case msg := <-ch:
+		return m.showArchivePreview(msg)
+	case <-timer.C:
+		m.status = uiText("st_preview_loading", nil, "Loading preview...")
+		return func() tea.Msg { return <-ch }
+	}
+}
+
+func (m *model) showArchivePreview(msg archivePreviewMsg) tea.Cmd {
+	if msg.Seq != m.previewReqSeq || m.prompts.Active() {
+		return nil // superseded, or the user is doing something else by now
+	}
+	if err := msg.Err; err != nil {
 		m.status = uiText("st_preview_failed", map[string]any{"Value": err.Error()}, "Preview failed: "+err.Error())
 		return nil
 	}
+	p, b := msg.Path, msg.Data
+	a, inner, _ := parseArcPath(p)
 	content := uiText("preview_binary_hint", nil, "(binary file preview not available)")
-	text := isLikelyText(b)
+	head := b
+	if len(head) >= previewMaxBytes {
+		head = trimPartialRune(head[:previewMaxBytes])
+	}
+	text := isLikelyText(head)
 	if text {
-		content = string(bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n")))
+		content = string(bytes.ReplaceAll(head, []byte("\r\n"), []byte("\n")))
 	}
 	m.openPreviewText(p, path.Base(inner), safeLines(content),
 		[]string{uiText("preview_meta_path", map[string]any{"Value": safeName(a + " › " + inner)}, "Path: "+inner)})
@@ -175,11 +215,8 @@ func (w *model) executeArchiveTask(t ops.Task, ctl ops.Control) error {
 		if err != nil {
 			return err
 		}
-		err = archive.Extract(ctl.Ctx, a, byArchive[a], stage, func(done, total int64) {
-			if ctl.Progress != nil {
-				ctl.Progress(ops.Progress{Current: a, DoneBytes: done, TotalBytes: total})
-			}
-		})
+		skipped, err := archive.Extract(ctl.Ctx, a, byArchive[a], stage, archiveProgress(ctl, a))
+		noteSkippedLinks(ctl, skipped)
 		if err == nil {
 			var staged []string
 			entries, _ := os.ReadDir(stage)
@@ -233,33 +270,75 @@ func (m *model) compressSelection() {
 	}
 	name := "Archive"
 	if len(sources) == 1 {
-		name = strings.TrimSuffix(filepath.Base(sources[0]), filepath.Ext(sources[0]))
+		name = filepath.Base(sources[0])
+		if e, ok := m.entryByPath(sources[0]); !ok || !e.IsDir { // folders have no extension
+			if stem := strings.TrimSuffix(name, filepath.Ext(name)); stem != "" {
+				name = stem
+			}
+		}
 	}
 	dst := freeFile(filepath.Join(p.Path, name+".zip"))
 	m.startJob("direct", []ops.Task{{ID: newTaskID(), Type: ops.TaskZip, Sources: sources, Target: dst}})
 }
 
-// executeArchiveJob runs extract and zip tasks on the worker.
+// archiveProgress reports an archive's bytes to the job, and pauses the work with it.
+func archiveProgress(ctl ops.Control, current string) archive.Progress {
+	return func(done, total int64) {
+		if ctl.Pause != nil {
+			ctx := ctl.Ctx
+			if ctx == nil {
+				ctx = context.Background()
+			}
+			_ = ctl.Pause.Wait(ctx) // a cancel is noticed by the reader
+		}
+		if ctl.Progress != nil {
+			ctl.Progress(ops.Progress{Current: current, DoneBytes: done, TotalBytes: total})
+		}
+	}
+}
+
+func noteSkippedLinks(ctl ops.Control, n int) {
+	if n > 0 && ctl.Note != nil {
+		ctl.Note(uiText("m_note_links_skipped", map[string]any{"Count": n}, fmt.Sprintf("%d link(s) skipped", n)))
+	}
+}
+
+// makeFreeFolder creates the folder p, or "p (1)" and so on when that name is taken.
+func makeFreeFolder(p string) (string, error) {
+	for range 1000 {
+		dst := freeFolder(p)
+		err := os.Mkdir(dst, 0o755)
+		if err == nil || !errors.Is(err, os.ErrExist) {
+			return dst, err
+		}
+	}
+	return "", fmt.Errorf("no free folder name for %s", p)
+}
+
+// executeArchiveJob runs extract and zip tasks on the worker. The destination name is
+// settled here: since the job was queued, another one may have taken it.
 func executeArchiveJob(t ops.Task, ctl ops.Control) error {
 	ctx := ctl.Ctx
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	progress := func(done, total int64) {
-		if ctl.Progress != nil {
-			ctl.Progress(ops.Progress{Current: t.Target, DoneBytes: done, TotalBytes: total})
-		}
-	}
 	var err error
+	var skipped int
 	switch t.Type {
 	case ops.TaskExtract:
-		err = archive.Extract(ctx, t.Sources[0], nil, t.Target, progress)
+		var dst string
+		if dst, err = makeFreeFolder(t.Target); err != nil {
+			return err
+		}
+		skipped, err = archive.Extract(ctx, t.Sources[0], nil, dst, archiveProgress(ctl, dst))
 		if err != nil {
-			_ = os.RemoveAll(t.Target) // a fresh folder: nothing of the user's is in it
+			_ = os.RemoveAll(dst) // created just above: nothing of the user's is in it
 		}
 	case ops.TaskZip:
-		err = archive.Zip(ctx, t.Sources, t.Target, progress)
+		dst := freeFile(t.Target)
+		skipped, err = archive.Zip(ctx, t.Sources, dst, archiveProgress(ctl, dst))
 	}
+	noteSkippedLinks(ctl, skipped)
 	if err != nil {
 		if ctx.Err() != nil {
 			return ops.ErrCanceled

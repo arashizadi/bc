@@ -224,7 +224,7 @@ func copyFromArchiveCmd(p string) tea.Cmd {
 		defer cancel()
 		name := path.Base(inner)
 		msg.Local = filepath.Join(dir, name)
-		if msg.Err = archive.Extract(ctx, a, []string{inner}, dir, nil); msg.Err == nil && !readableText(msg.Local) {
+		if _, msg.Err = archive.Extract(ctx, a, []string{inner}, dir, nil); msg.Err == nil && !readableText(msg.Local) {
 			msg.Err = errors.New(uiText("m_err_archive_not_text", map[string]any{"Name": safeName(name)}, name+" is not a text file"))
 		}
 		if msg.Err != nil {

@@ -86,3 +86,38 @@ func TestArchive_ExtractHereAndZip(t *testing.T) {
 		t.Fatalf("zip should not replace the existing photos.zip: %v (%s)", err, m.status)
 	}
 }
+
+func TestArchive_TwoQueuedExtractsKeepBothResults(t *testing.T) {
+	root := t.TempDir()
+	makeZip(t, filepath.Join(root, "photos.zip"), map[string]string{"a.jpg": "A"})
+	m := newTestModel(t, root, root)
+	m.cfg.ParallelJobs = 1
+	cursorTo(t, &m, "photos.zip")
+	m.extractHere()
+	m.extractHere() // before the first one has made its folder
+	for len(m.jobs) > 0 || len(m.jobBacklog) > 0 {
+		pumpJob(t, &m, nil)
+	}
+	for _, d := range []string{"photos", "photos (1)"} {
+		if b, err := os.ReadFile(filepath.Join(root, d, "a.jpg")); err != nil || string(b) != "A" {
+			t.Fatalf("%s: %q %v (%s)", d, b, err, m.status)
+		}
+	}
+}
+
+func TestArchive_ZipKeepsAFolderNameWithDots(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "my.project", "a.txt"), "a")
+	writeFile(t, filepath.Join(root, ".env"), "x")
+	m := newTestModel(t, root, root)
+	m.cfg.ShowHidden = true
+	m.refreshAll()
+	for item, want := range map[string]string{"my.project": "my.project.zip", ".env": ".env.zip"} {
+		cursorTo(t, &m, item)
+		m.compressSelection()
+		pumpJob(t, &m, nil)
+		if _, err := os.Stat(filepath.Join(root, want)); err != nil {
+			t.Errorf("%s: %v (%s)", item, err, m.status)
+		}
+	}
+}

@@ -161,8 +161,8 @@ func (m *model) openRemoteFilePreview(path string) tea.Cmd {
 
 // showRemotePreview opens the preview for a finished remote read.
 func (m *model) showRemotePreview(msg remotePreviewMsg) tea.Cmd {
-	if msg.Seq != m.previewReqSeq {
-		return nil // superseded
+	if msg.Seq != m.previewReqSeq || m.prompts.Active() {
+		return nil // superseded, or the user is doing something else by now
 	}
 	if msg.Err != nil {
 		m.status = uiText("st_preview_failed", map[string]any{"Value": msg.Err.Error()}, "Preview failed: "+msg.Err.Error())
@@ -176,7 +176,7 @@ func (m *model) showRemotePreview(msg remotePreviewMsg) tea.Cmd {
 	out := msg.Data // the whole file for images; text shows the first previewMaxBytes
 	content := uiText("preview_binary_hint", nil, "(binary file preview not available)")
 	head := out
-	if len(head) > previewMaxBytes {
+	if len(head) >= previewMaxBytes { // cut there by the read, or cut here
 		head = trimPartialRune(head[:previewMaxBytes])
 	}
 	text := isLikelyText(head)

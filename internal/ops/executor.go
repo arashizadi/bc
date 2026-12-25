@@ -43,6 +43,8 @@ type Control struct {
 	// Placed reports a task's own item that landed at a path that did not exist before (no
 	// merge, no overwrite), which makes it undoable.
 	Placed func(src, dst string)
+	// Note reports something the user should know although the task goes on (or is done).
+	Note func(text string)
 }
 
 type runner struct {

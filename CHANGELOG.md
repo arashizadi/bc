@@ -11,6 +11,9 @@ Fixes and features from the [2026-11 audit](docs/AUDIT-2026-11.md).
 - "Delete files only" on a remote folder deleted the whole folder; it is refused now.
 - A refused move to the trash is no longer reported as done, and Esc on a delete dialog no
   longer leaves a pending operation behind.
+- Extracting the same archive twice in a row could delete the first result.
+- Archives: hard links, repeated names, `tar -c .` archives and zips with some encrypted
+  items now work; links that are skipped are reported; pause works on extract and zip.
 
 ### New features
 

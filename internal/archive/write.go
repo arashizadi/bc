@@ -11,30 +11,32 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
-// Progress reports bytes processed.
+// Progress reports bytes processed. It is called often, and may block to pause the work.
 type Progress func(done, total int64)
 
 // Extract writes the inner items names (files or folders; empty means everything) of the
 // archive into dst. Folders keep their inner structure below the item's own name, so
 // extracting "docs" creates dst/docs/... . Writes are confined to dst with os.Root, so a
 // crafted archive cannot place files anywhere else. Existing files are not replaced (the
-// caller merges a staging folder with its usual conflict rules).
-func Extract(ctx context.Context, archivePath string, names []string, dst string, progress Progress) error {
+// caller merges a staging folder with its usual conflict rules). skipped counts symbolic
+// links and devices, which are not extracted; hard links become ordinary files.
+func Extract(ctx context.Context, archivePath string, names []string, dst string, progress Progress) (skipped int, err error) {
 	if err := os.MkdirAll(dst, 0o755); err != nil {
-		return err
+		return 0, err
 	}
 	root, err := os.OpenRoot(dst)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer root.Close()
 	want := make([]string, 0, len(names))
 	for _, n := range names {
 		c, err := cleanName(n)
 		if err != nil {
-			return err
+			return 0, err
 		}
 		want = append(want, c)
 	}
@@ -55,76 +57,133 @@ func Extract(ctx context.Context, archivePath string, names []string, dst string
 		}
 		return "", false
 	}
-	var total int64
-	if entries, err := Index(archivePath); err == nil {
-		for _, e := range entries {
-			if _, ok := strip(e.Name); ok && !e.IsDir {
-				total += e.Size
-			}
+	entries, links, err := index(archivePath)
+	if err != nil {
+		return 0, err
+	}
+	for _, l := range links {
+		if _, ok := strip(l); ok {
+			skipped++
 		}
 	}
+	// What to write for each stored file: itself and any selected hard links to it.
+	bySeq := map[int][]Entry{}
+	seqOf := map[string]int{}
+	for _, e := range entries {
+		seqOf[e.Name] = e.seq
+	}
+	var total int64
+	for _, e := range entries {
+		if _, ok := strip(e.Name); !ok {
+			continue
+		}
+		if !e.IsDir {
+			total += e.Size
+		}
+		at := seqOf[e.Content]
+		bySeq[at] = append(bySeq[at], e)
+	}
 	var done int64
-	return walk(archivePath, func(e Entry, r io.Reader) error {
-		if ctx != nil && ctx.Err() != nil {
-			return ctx.Err()
-		}
-		rel, ok := strip(e.Name)
-		if !ok {
-			return nil
-		}
-		rel = filepath.FromSlash(rel)
-		if e.IsDir {
-			return root.MkdirAll(rel, 0o755)
-		}
-		if dir := filepath.Dir(rel); dir != "." {
-			if err := root.MkdirAll(dir, 0o755); err != nil {
-				return err
-			}
-		}
-		perm := e.Mode.Perm()
-		if perm == 0 {
-			perm = 0o644
-		}
-		f, err := root.OpenFile(rel, os.O_CREATE|os.O_EXCL|os.O_WRONLY, perm|0o200)
-		if err != nil {
-			return fmt.Errorf("extract %s: %w", e.Name, err)
-		}
-		n, err := io.Copy(f, &ctxReader{ctx: ctx, r: r})
-		if cerr := f.Close(); err == nil {
-			err = cerr
-		}
-		if err != nil {
-			_ = root.Remove(rel)
-			return fmt.Errorf("extract %s: %w", e.Name, err)
-		}
-		if !e.ModTime.IsZero() {
-			_ = os.Chtimes(filepath.Join(dst, rel), e.ModTime, e.ModTime)
-		}
-		done += n
+	report := func(n int) {
+		done += int64(n)
 		if progress != nil {
 			progress(done, total)
 		}
+	}
+	err = walk(archivePath, func(stored Entry, open opener) error {
+		if ctx != nil && ctx.Err() != nil {
+			return ctx.Err()
+		}
+		first := ""
+		for _, e := range bySeq[stored.seq] {
+			rel, _ := strip(e.Name)
+			rel = filepath.FromSlash(rel)
+			if e.IsDir {
+				if err := root.MkdirAll(rel, 0o755); err != nil {
+					return err
+				}
+				continue
+			}
+			write := func() (err error) {
+				var r io.Reader
+				if first == "" {
+					r, err = open()
+				} else { // a tar can be read only once: copy what was written
+					var f *os.File
+					if f, err = root.Open(first); err == nil {
+						defer f.Close()
+						r = f
+					}
+				}
+				if err != nil {
+					return err
+				}
+				return extractFile(root, rel, e, &ctxReader{ctx: ctx, r: r, onRead: report})
+			}
+			if err := write(); err != nil {
+				return fmt.Errorf("extract %s: %w", e.Name, err)
+			}
+			if first == "" {
+				first = rel
+			}
+		}
 		return nil
-	}, true)
+	})
+	return skipped, err
 }
 
+// extractFile writes one new file below root.
+func extractFile(root *os.Root, rel string, e Entry, r io.Reader) error {
+	if dir := filepath.Dir(rel); dir != "." {
+		if err := root.MkdirAll(dir, 0o755); err != nil {
+			return err
+		}
+	}
+	perm := e.Mode.Perm()
+	if perm == 0 {
+		perm = 0o644
+	}
+	f, err := root.OpenFile(rel, os.O_CREATE|os.O_EXCL|os.O_WRONLY, perm|0o200)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(f, r)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		_ = root.Remove(rel)
+		return err
+	}
+	if !e.ModTime.IsZero() {
+		_ = root.Chtimes(rel, e.ModTime, e.ModTime)
+	}
+	return nil
+}
+
+// ctxReader stops at a canceled context and reports what it read.
 type ctxReader struct {
-	ctx context.Context
-	r   io.Reader
+	ctx    context.Context
+	r      io.Reader
+	onRead func(n int)
 }
 
 func (c *ctxReader) Read(p []byte) (int, error) {
 	if c.ctx != nil && c.ctx.Err() != nil {
 		return 0, c.ctx.Err()
 	}
-	return c.r.Read(p)
+	n, err := c.r.Read(p)
+	if n > 0 && c.onRead != nil {
+		c.onRead(n)
+	}
+	return n, err
 }
 
 // Zip writes the given files and folders into a new zip archive dst (written to a temp
-// file and renamed into place when complete). Links are not followed.
-func Zip(ctx context.Context, sources []string, dst string, progress Progress) (err error) {
+// file and renamed into place when complete). Links are not followed: skipped counts them.
+func Zip(ctx context.Context, sources []string, dst string, progress Progress) (skipped int, err error) {
 	if _, err := os.Lstat(dst); err == nil {
-		return fmt.Errorf("%s already exists", dst)
+		return 0, fmt.Errorf("%s already exists", dst)
 	}
 	var total int64
 	for _, s := range sources {
@@ -137,9 +196,17 @@ func Zip(ctx context.Context, sources []string, dst string, progress Progress) (
 			return nil
 		})
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(dst), "."+filepath.Base(dst)+".tmp-*")
+	// Not os.CreateTemp: its files are private to the user, and the zip would stay so.
+	tmp, err := os.OpenFile(filepath.Join(filepath.Dir(dst), fmt.Sprintf(".%s.tmp-%d", filepath.Base(dst), time.Now().UnixNano())),
+		os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o666)
 	if err != nil {
-		return err
+		return 0, err
+	}
+	tmpInfo, err := tmp.Stat()
+	if err != nil {
+		tmp.Close()
+		_ = os.Remove(tmp.Name())
+		return 0, err
 	}
 	defer func() {
 		if err != nil {
@@ -149,8 +216,15 @@ func Zip(ctx context.Context, sources []string, dst string, progress Progress) (
 	}()
 	zw := zip.NewWriter(tmp)
 	var done int64
+	top := map[string]bool{}
 	for _, src := range sources {
 		base := filepath.Dir(src)
+		if name := filepath.Base(src); top[name] {
+			err = fmt.Errorf("two items named %q: zip them separately", name)
+			return skipped, err
+		} else {
+			top[name] = true
+		}
 		err = filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err
@@ -167,6 +241,9 @@ func Zip(ctx context.Context, sources []string, dst string, progress Progress) (
 			if err != nil {
 				return err
 			}
+			if os.SameFile(info, tmpInfo) {
+				return nil // the zip itself, when it is made inside a folder being zipped
+			}
 			if d.IsDir() {
 				h, err := zip.FileInfoHeader(info)
 				if err != nil {
@@ -176,8 +253,9 @@ func Zip(ctx context.Context, sources []string, dst string, progress Progress) (
 				_, err = zw.CreateHeader(h)
 				return err
 			}
-			if !d.Type().IsRegular() {
-				return nil // links and devices are skipped
+			if !info.Mode().IsRegular() {
+				skipped++ // links and devices
+				return nil
 			}
 			h, err := zip.FileInfoHeader(info)
 			if err != nil {
@@ -192,32 +270,32 @@ func Zip(ctx context.Context, sources []string, dst string, progress Progress) (
 			if err != nil {
 				return err
 			}
-			n, err := io.Copy(w, &ctxReader{ctx: ctx, r: f})
+			_, err = io.Copy(w, &ctxReader{ctx: ctx, r: f, onRead: func(n int) {
+				done += int64(n)
+				if progress != nil {
+					progress(done, total)
+				}
+			}})
 			f.Close()
-			if err != nil {
-				return err
-			}
-			done += n
-			if progress != nil {
-				progress(done, total)
-			}
-			return nil
+			return err
 		})
 		if err != nil {
-			return err
+			return skipped, err
 		}
 	}
 	if err = zw.Close(); err != nil {
-		return err
+		return skipped, err
 	}
 	if err = tmp.Sync(); err != nil {
-		return err
+		return skipped, err
 	}
 	if err = tmp.Close(); err != nil {
-		return err
+		return skipped, err
 	}
 	if _, statErr := os.Lstat(dst); statErr == nil {
-		return errors.New(dst + " appeared while zipping; not replacing it")
+		err = errors.New(dst + " appeared while zipping; not replacing it")
+		return skipped, err
 	}
-	return os.Rename(tmp.Name(), dst)
+	err = os.Rename(tmp.Name(), dst)
+	return skipped, err
 }
