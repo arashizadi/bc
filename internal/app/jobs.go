@@ -99,8 +99,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		nm.answerConflict(ops.ConflictSkip, false)
 	}
 	// Likewise a dismissed authentication prompt declines the question.
-	if len(nm.authQueue) > 0 && nm.prompts.Kind != prompt.KindAuth {
+	if nm.authShown && nm.prompts.Kind != prompt.KindAuth {
 		nm.answerAuth("", remote.ErrCanceled)
+	}
+	if len(nm.authQueue) > 0 || len(nm.pendingAsks) > 0 {
+		nm.showQuestions() // those that waited for a window to close
 	}
 	nm.syncWatches()
 	nm.syncInfoPane()
@@ -123,6 +126,24 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	cmds := append(nm.pendingCmds, cmd)
 	nm.pendingCmds = nil
 	return nm, tea.Batch(cmds...)
+}
+
+// waitingTasks returns the queued tasks that no running or waiting job already has. Queued
+// tasks stay in the queue until they are done, so starting the queue twice would run them
+// twice.
+func (m *model) waitingTasks(tasks []ops.Task) []ops.Task {
+	taken := map[string]struct{}{}
+	for _, j := range m.jobs {
+		for _, t := range j.tasks {
+			taken[t.ID] = struct{}{}
+		}
+	}
+	for _, pj := range m.jobBacklog {
+		for _, t := range pj.tasks {
+			taken[t.ID] = struct{}{}
+		}
+	}
+	return removeTasks(tasks, taken)
 }
 
 // startJob runs tasks in the background, or queues them while too many operations run
@@ -255,6 +276,9 @@ func (m *model) handleJobMsg(msg tea.Msg) (tea.Cmd, bool) {
 		j.asking = true
 		m.pendingAsks = append(m.pendingAsks, msg)
 		m.showNextAsk()
+		if m.askingJob == 0 {
+			m.status = uiText("m_status_question_waiting", nil, "An operation has a question; it opens when this window closes")
+		}
 		return waitOpEvent(j.events), true
 	case opDoneMsg:
 		j := m.jobByID(msg.ID)
@@ -269,7 +293,7 @@ func (m *model) handleJobMsg(msg tea.Msg) (tea.Cmd, bool) {
 
 // showNextAsk puts the next waiting conflict question on screen (one at a time).
 func (m *model) showNextAsk() {
-	for m.askingJob == 0 && len(m.pendingAsks) > 0 {
+	for m.askingJob == 0 && len(m.pendingAsks) > 0 && m.canInterrupt() {
 		a := m.pendingAsks[0]
 		m.pendingAsks = m.pendingAsks[1:]
 		j := m.jobByID(a.ID)
@@ -375,13 +399,7 @@ func (m *model) answerConflict(p ops.ConflictPolicy, all bool) {
 		case <-time.After(2 * time.Second):
 		}
 	}
-	m.showNextAsk()
-	if m.askingJob == 0 && m.reopenJobCenter {
-		m.reopenJobCenter = false
-		if !m.prompts.Active() {
-			m.openJobCenter()
-		}
-	}
+	m.showQuestions()
 }
 
 // dropAsks forgets the questions of a job that ended.

@@ -65,8 +65,8 @@ func (m *model) submitPrompt() {
 			m.refreshAll()
 		}
 	case prompt.KindRename:
-		e, ok := m.currentEntry()
-		if !ok || input == "" || !m.isOperableEntry(p, e) {
+		e := m.renaming
+		if input == "" || !m.isOperableEntry(p, e) {
 			m.status = uiText("st_rename_canceled", nil, "Rename canceled")
 			break
 		}
@@ -85,7 +85,6 @@ func (m *model) submitPrompt() {
 		if input == "" {
 			input = m.otherPane().Path
 		}
-		m.pendingSources = m.operablePaths()
 		m.pendingTarget = m.resolveOpTarget(input)
 		if m.prompts.Kind == prompt.KindMove && m.refuseProtectedMove(m.pendingSources) {
 			m.pendingSources = nil
@@ -115,6 +114,7 @@ func (m *model) submitPrompt() {
 			break
 		}
 		m.startJob("direct", []ops.Task{{
+			ID:             newTaskID(),
 			Type:           m.pendingOpType,
 			Sources:        append([]string(nil), m.pendingSources...),
 			Target:         m.pendingTarget,

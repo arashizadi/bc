@@ -136,6 +136,7 @@ type model struct {
 	lastKeys          []string
 	pendingOpType     ops.TaskType
 	pendingSources    []string
+	renaming          fs.Entry // the item the rename prompt was opened for
 	pendingTarget     string
 	pendingQueueOnly  bool
 	quitRequested     bool
@@ -166,6 +167,7 @@ type model struct {
 	remotePool         *remote.Pool
 	authEvents         chan tea.Msg
 	authQueue          []authAskMsg
+	authShown          bool // the first question of authQueue is on screen
 	promptSecret       bool
 	layout             string
 	journal            *journal.Journal
@@ -332,8 +334,7 @@ type model struct {
 	previewRendered    []string    // rendered Markdown, or nil
 	termBg             string      // "dark"/"light" once the terminal reported its background
 	lastMouseAt        time.Time
-	lastMouseX         int
-	lastMouseY         int
+	lastMouseKey       string // what the last press was on
 	lastMouseCount     int
 }
 

@@ -10,7 +10,6 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 
@@ -109,6 +108,17 @@ func (m *model) isOperablePath(path string) bool {
 	}
 }
 
+// selectedPaths lists the selected items p shows, in the order it shows them.
+func selectedPaths(p *pane) []string {
+	out := make([]string, 0, len(p.LocalSelection))
+	for _, e := range p.Entries {
+		if _, ok := p.LocalSelection[e.Path]; ok {
+			out = append(out, e.Path)
+		}
+	}
+	return out
+}
+
 // operablePaths returns selected (or cursor) paths that are safe file-operation sources.
 func (m *model) operablePaths() []string {
 	p := m.active()
@@ -116,13 +126,12 @@ func (m *model) operablePaths() []string {
 		return nil
 	}
 	out := make([]string, 0, len(p.LocalSelection))
-	for k := range p.LocalSelection {
+	for _, k := range selectedPaths(p) {
 		if m.isOperablePath(k) {
 			out = append(out, k)
 		}
 	}
 	if len(out) > 0 {
-		sort.Strings(out)
 		return out
 	}
 	if e, ok := m.currentEntry(); ok && m.isOperableEntry(p, e) {
@@ -149,6 +158,7 @@ func (m *model) beginRename() {
 		m.status = errArchiveReadOnly.Error()
 		return
 	}
+	m.renaming = e // a refresh may move the cursor while the user types
 	m.openPrompt("rename", "Rename", e.Name)
 	m.applyRenameSelectionPreset(e.Name)
 }
@@ -174,12 +184,7 @@ func (m *model) renameEntry(e fs.Entry, newName string) (tea.Cmd, error) {
 }
 
 func (m *model) selectedOrCursorPaths() []string {
-	p := m.active()
-	out := make([]string, 0, len(p.LocalSelection))
-	for k := range p.LocalSelection {
-		out = append(out, k)
-	}
-	if len(out) > 0 {
+	if out := selectedPaths(m.active()); len(out) > 0 {
 		return out
 	}
 	if e, ok := m.currentEntry(); ok {
@@ -211,7 +216,16 @@ func (m *model) executeQueue() {
 		m.status = uiText("m_status_queue_empty", nil, "Queue empty")
 		return
 	}
-	m.startJob("queue", m.queue.Tasks)
+	m.startQueued("queue", m.queue.Tasks)
+}
+
+func (m *model) startQueued(source string, tasks []ops.Task) {
+	waiting := m.waitingTasks(tasks)
+	if len(waiting) == 0 {
+		m.status = uiText("m_status_queue_running", nil, "These operations are already running (Alt+O shows them)")
+		return
+	}
+	m.startJob(source, waiting)
 }
 
 func (m *model) executeShiftQueue() {
@@ -219,7 +233,7 @@ func (m *model) executeShiftQueue() {
 		m.status = uiText("m_status_shift_queue_empty", nil, "Shift queue empty")
 		return
 	}
-	m.startJob("shift", m.shiftQueue.Tasks)
+	m.startQueued("shift", m.shiftQueue.Tasks)
 }
 
 func (m *model) executeTaskWithControl(t ops.Task, ctl ops.Control) error {
@@ -631,6 +645,7 @@ func (m *model) cancelDelete() {
 
 func (m *model) beginMoveCopyPrompt(t ops.TaskType) {
 	target := m.otherPane().Path
+	m.pendingSources = m.operablePaths() // what the user sees now, not at Enter
 	m.pendingQueueOnly = false
 	if t == ops.TaskMove {
 		m.openPrompt(prompt.KindMove, "Move Destination", target)
@@ -641,6 +656,7 @@ func (m *model) beginMoveCopyPrompt(t ops.TaskType) {
 
 func (m *model) beginMoveCopyQueuePrompt(t ops.TaskType) {
 	target := m.otherPane().Path
+	m.pendingSources = m.operablePaths()
 	m.pendingQueueOnly = true
 	if t == ops.TaskMove {
 		m.openPrompt(prompt.KindMove, "Move Destination (Shift queue)", target)
@@ -745,6 +761,10 @@ func (m *model) createInPane(name string, dir bool) (tea.Cmd, error) {
 			return fsys.create(ctx, path.Join(fsys.resolve(rp), filepath.ToSlash(name)), dir)
 		})
 		return func() tea.Msg { return remoteDoneMsg{Op: "create", Name: name, Err: run()} }, nil
+	}
+	if exists(filepath.Join(p.Path, name)) {
+		// An existing folder would count as created, and undo would remove it.
+		return nil, fmt.Errorf("%w: %s", ops.ErrExists, name)
 	}
 	return nil, ops.CreateIn(p.Path, name, dir)
 }

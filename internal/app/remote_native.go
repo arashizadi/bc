@@ -284,16 +284,28 @@ func (m model) prompter() remote.Prompter {
 // handleAuthAsk shows the next authentication question (one at a time).
 func (m *model) handleAuthAsk(msg authAskMsg) tea.Cmd {
 	m.authQueue = append(m.authQueue, msg)
-	if len(m.authQueue) == 1 {
-		m.showAuthQuestion()
+	m.showAuthQuestion()
+	if !m.authShown {
+		m.status = uiText("m_status_question_waiting", nil, "A connection has a question; it opens when this window closes")
 	}
 	return waitAuthEvent(m.authEvents)
 }
 
+// canInterrupt reports whether a question from a background job or connection may open
+// now. It must not replace a window the user is working in: what they type would be lost,
+// and their next Enter would answer something they have not read.
+func (m *model) canInterrupt() bool {
+	return !m.helpVisible && (!m.prompts.Active() || m.prompts.Kind == prompt.KindJobs)
+}
+
 func (m *model) showAuthQuestion() {
-	if len(m.authQueue) == 0 {
+	if len(m.authQueue) == 0 || m.authShown || !m.canInterrupt() {
 		return
 	}
+	if m.prompts.Kind == prompt.KindJobs {
+		m.reopenJobCenter = true
+	}
+	m.authShown = true
 	q := m.authQueue[0].Q
 	if q.Kind == remote.AskHostKey {
 		m.openConfirm(prompt.KindAuth, q.Text, []string{uiText("m_opt_no", nil, "No"), uiText("m_opt_yes", nil, "Yes")}, 0)
@@ -311,9 +323,22 @@ func (m *model) answerAuth(answer string, err error) {
 	head := m.authQueue[0]
 	m.authQueue = m.authQueue[1:]
 	head.Reply <- authReply{Answer: answer, Err: err}
-	m.promptSecret = false
-	m.prompts.Close()
+	m.promptSecret, m.authShown = false, false
+	if m.prompts.Kind == prompt.KindAuth {
+		m.prompts.Close()
+	}
+	m.showQuestions()
+}
+
+// showQuestions opens the next waiting question, if any may open now, and brings the job
+// center back after the last one.
+func (m *model) showQuestions() {
 	m.showAuthQuestion()
+	m.showNextAsk()
+	if m.reopenJobCenter && !m.authShown && m.askingJob == 0 && !m.prompts.Active() {
+		m.reopenJobCenter = false
+		m.openJobCenter()
+	}
 }
 
 // ---- Async remote listing ---------------------------------------------------------------
@@ -357,6 +382,7 @@ func (m *model) applyRemoteListing(msg remoteListedMsg) {
 			p.Error = msg.Err.Error()
 			p.Entries = nil
 			p.Cursor = 0
+			m.pruneSelections(p)
 			if errors.Is(msg.Err, remote.ErrHostKeyChanged) {
 				m.status = msg.Err.Error()
 			}
@@ -397,6 +423,7 @@ func (m *model) applyRemoteListing(msg remoteListedMsg) {
 				break
 			}
 		}
+		m.pruneSelections(p)
 		selectPending(p)
 	}
 }

@@ -99,6 +99,7 @@ func (m *model) applyArchiveListing(p *pane, l listing) {
 	a, inner, _ := parseArcPath(p.Path)
 	if l.err != nil {
 		p.Error, p.Entries = l.err.Error(), nil
+		m.pruneSelections(p)
 		return
 	}
 	p.Error = ""
@@ -117,6 +118,7 @@ func (m *model) applyArchiveListing(p *pane, l listing) {
 	}
 	p.Entries = entries
 	p.Cursor = min(p.Cursor, len(p.Entries)-1)
+	m.pruneSelections(p)
 	selectPending(p)
 }
 

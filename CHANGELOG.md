@@ -29,6 +29,12 @@ Fixes and features from the [2026-11 audit](docs/AUDIT-2026-11.md).
   past an item it cannot restore, and never overwrites files edited after a search &
   replace.
 - Saving a linked config file (dotfiles) keeps the link.
+- Questions from background jobs and connections wait until you close the window you are in,
+  instead of replacing it.
+- A selection no longer carries over unseen to another folder; starting a queue twice no
+  longer runs it twice; rename, copy and move act on what was shown when their prompt
+  opened.
+- Recovery after a crash also finds half-finished files inside merged folders.
 
 ### New features
 

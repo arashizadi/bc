@@ -48,7 +48,7 @@ func TestAI_AttachmentsAreExplicitAndShown(t *testing.T) {
 		t.Fatalf("Alt+A attaches the selection: %v (%s)", m.aiAttach, m.status)
 	}
 	m.openAIChat()
-	if v := ansi.Strip(m.renderAIChatModal()); !strings.Contains(v, "blob.bin, notes.md, src/") {
+	if v := ansi.Strip(m.renderAIChatModal()); !strings.Contains(v, "src/, blob.bin, notes.md") {
 		t.Fatalf("the header lists what will be sent:\n%s", v)
 	}
 	sendChat(t, &m, "summarize")

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/arash/bc/internal/archive"
@@ -73,6 +74,11 @@ type localListedMsg struct {
 // readLocalDir lists dir, waiting at most localListBudget. When the listing is slower,
 // done is false and a command delivering localListedMsg is queued instead.
 func (m *model) readLocalDir(dir string) (l listing, done bool) {
+	if _, pending := m.pendingLocal[dir]; pending {
+		// The listing under way may miss what changed since: read once more after it.
+		m.pendingLocal[dir] = true
+		return listing{}, false
+	}
 	showHidden, mode, asc := m.cfg.ShowHidden, m.sortModes[m.sortIndex], m.cfg.SortAsc
 	ch := make(chan listing, 1)
 	go func() {
@@ -90,19 +96,32 @@ func (m *model) readLocalDir(dir string) (l listing, done bool) {
 	if m.pendingLocal == nil {
 		m.pendingLocal = map[string]bool{}
 	}
-	if !m.pendingLocal[dir] {
-		m.pendingLocal[dir] = true
-		m.pendingCmds = append(m.pendingCmds, func() tea.Msg { return localListedMsg{Path: dir, L: <-ch} })
-	}
+	m.pendingLocal[dir] = false
+	m.pendingCmds = append(m.pendingCmds, func() tea.Msg { return localListedMsg{Path: dir, L: <-ch} })
 	return listing{}, false
 }
 
 // applyLocalListed installs a slow listing into every pane that still shows its folder.
 func (m *model) applyLocalListed(msg localListedMsg) {
+	again := m.pendingLocal[msg.Path]
 	delete(m.pendingLocal, msg.Path)
+	shown := false
 	for i := range m.panes {
 		if p := &m.panes[i]; p.Path == msg.Path && p.Mode != paneModeInfo {
 			m.applyLocalListing(p, msg.L)
+			shown = true
+		}
+	}
+	if !again || !shown {
+		return
+	}
+	if l, done := m.readLocalDir(msg.Path); done {
+		m.applyLocalListed(localListedMsg{Path: msg.Path, L: l})
+		return
+	}
+	for i := range m.panes {
+		if p := &m.panes[i]; p.Path == msg.Path && p.Mode != paneModeInfo {
+			p.Loading = true
 		}
 	}
 }
@@ -115,6 +134,7 @@ func (m *model) applyLocalListing(p *pane, l listing) {
 		p.Error = err.Error()
 		p.Entries = nil
 		p.Cursor = 0
+		m.pruneSelections(p)
 		return
 	}
 	p.Error = ""
@@ -203,8 +223,8 @@ func matchFilterExpr(name, expr string) bool {
 			re, _ = regexp.Compile("(?i)" + expr)
 			filterRegexCache[expr] = re
 		}
-		if re != nil {
-			return re.MatchString(name)
+		if re != nil && re.MatchString(name) {
+			return true
 		}
 	}
 	return strings.Contains(lname, strings.ToLower(expr))
@@ -354,7 +374,8 @@ func (m *model) backspaceTypedJump() bool {
 		m.jumpBuffer = ""
 		return false
 	}
-	m.jumpBuffer = m.jumpBuffer[:len(m.jumpBuffer)-1]
+	_, last := utf8.DecodeLastRuneInString(m.jumpBuffer)
+	m.jumpBuffer = m.jumpBuffer[:len(m.jumpBuffer)-last]
 	if m.jumpBuffer == "" {
 		m.status = uiText("st_jump_cleared", nil, "Jump cleared")
 		return true
@@ -412,16 +433,28 @@ func (m *model) navigateTo(p *pane, path string, addHistory bool) {
 		p.HistoryBack = append(p.HistoryBack, p.Path)
 		p.HistoryForward = nil
 	}
-	p.Path = next
-	p.Cursor = 0
+	m.showFolder(p, next)
+}
+
+// showFolder points p at another folder and loads it.
+func (m *model) showFolder(p *pane, next string) {
+	m.leaveFolder(p, next)
 	m.recordVisit(next)
 	m.gitStale = true
-	// The old folder's entries must not show under the new path while a slow (remote or
-	// background local) listing is still loading.
-	p.Entries = nil
-	p.Error = ""
 	m.clearLocalTransientFilters()
 	m.loadPane(p)
+}
+
+// leaveFolder sets p's path without loading it. The old folder's entries must not show
+// under the new path while a slow (remote or background local) listing is still loading,
+// and its selection must not be left for the next operation to act on unseen.
+func (m *model) leaveFolder(p *pane, next string) {
+	p.Path = next
+	p.Cursor = 0
+	p.Entries = nil
+	p.Error = ""
+	p.SelectPath = ""
+	p.LocalSelection = map[string]struct{}{}
 }
 
 func (m *model) enter(forcePreview bool) tea.Cmd {
@@ -625,10 +658,7 @@ func (m *model) historyBack() {
 	last := p.HistoryBack[len(p.HistoryBack)-1]
 	p.HistoryBack = p.HistoryBack[:len(p.HistoryBack)-1]
 	p.HistoryForward = append(p.HistoryForward, p.Path)
-	p.Path = last
-	p.Cursor = 0
-	m.clearLocalTransientFilters()
-	m.loadPane(p)
+	m.showFolder(p, last)
 	m.status = uiText("m_status_history_back", map[string]any{"Path": p.Path}, "History back: "+p.Path)
 }
 
@@ -641,10 +671,7 @@ func (m *model) historyForward() {
 	next := p.HistoryForward[len(p.HistoryForward)-1]
 	p.HistoryForward = p.HistoryForward[:len(p.HistoryForward)-1]
 	p.HistoryBack = append(p.HistoryBack, p.Path)
-	p.Path = next
-	p.Cursor = 0
-	m.clearLocalTransientFilters()
-	m.loadPane(p)
+	m.showFolder(p, next)
 	m.status = uiText("m_status_history_forward", map[string]any{"Path": p.Path}, "History forward: "+p.Path)
 }
 
@@ -809,7 +836,9 @@ func (m *model) switchToTab(index int) {
 	}
 	paths := cur.AllPaths()
 	for i := range m.panes {
-		m.panes[i].Path = paths[min(i, len(paths)-1)]
+		if to := paths[min(i, len(paths)-1)]; to != m.panes[i].Path {
+			m.leaveFolder(&m.panes[i], to)
+		}
 	}
 	m.refreshAll()
 	m.status = uiText("st_tab", map[string]any{"Value": cur.Name}, "Tab: "+cur.Name)

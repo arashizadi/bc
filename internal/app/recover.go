@@ -2,11 +2,14 @@ package app
 
 import (
 	"fmt"
+	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/arash/bc/internal/journal"
@@ -42,6 +45,7 @@ func (m *model) recoverCmd() tea.Cmd {
 			return recoveredMsg{}
 		}
 		dirs := map[string]bool{}
+		until := time.Now().Add(30 * time.Second)
 		for _, e := range jobs {
 			for _, t := range e.Tasks {
 				if t.Target != "" && !strings.HasPrefix(t.Target, "ssh://") {
@@ -50,6 +54,10 @@ func (m *model) recoverCmd() tea.Cmd {
 				for _, s := range t.Sources {
 					if !strings.HasPrefix(s, "ssh://") {
 						dirs[filepath.Dir(s)] = true
+					}
+					// Merging a folder stages files next to their places inside it.
+					if t.Target != "" && !strings.HasPrefix(t.Target, "ssh://") && !t.Type.IsDelete() {
+						stagingDirs(filepath.Join(t.Target, path.Base(filepath.ToSlash(s))), dirs, until)
 					}
 				}
 			}
@@ -65,6 +73,22 @@ func (m *model) recoverCmd() tea.Cmd {
 		}
 		return recoveredMsg{Jobs: len(jobs), Items: items}
 	}
+}
+
+// stagingDirs adds the folders below root that hold staging items to dirs.
+func stagingDirs(root string, dirs map[string]bool, until time.Time) {
+	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if time.Now().After(until) {
+			return filepath.SkipAll
+		}
+		if err == nil && stagingName.MatchString(d.Name()) {
+			dirs[filepath.Dir(p)] = true
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+		}
+		return nil
+	})
 }
 
 func (m *model) handleRecovered(msg recoveredMsg) {

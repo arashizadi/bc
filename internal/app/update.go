@@ -663,23 +663,23 @@ func (m *model) handleMouse(ev mouseEvent) tea.Cmd {
 	clickKey := ""
 	if ev.Press {
 		clickKey = m.mouseClickKey(ev.X, ev.Y)
-		if cmd, ok := m.handleFooterClick(ev.X, ev.Y); ok {
-			return cmd
-		}
-		if cmd, ok := m.handleMonitorBarClick(ev.X, ev.Y); ok {
-			return cmd
+		if !m.prompts.Active() && !m.helpVisible { // a window on top keeps the mouse
+			if cmd, ok := m.handleFooterClick(ev.X, ev.Y); ok {
+				return cmd
+			}
+			if cmd, ok := m.handleMonitorBarClick(ev.X, ev.Y); ok {
+				return cmd
+			}
 		}
 	}
 	clickCount := 1
 	if ev.Press {
 		now := time.Now()
-		lastKey := m.mouseClickKey(m.lastMouseX, m.lastMouseY)
-		if clickKey != "" && clickKey == lastKey && now.Sub(m.lastMouseAt) <= 450*time.Millisecond {
+		if clickKey != "" && clickKey == m.lastMouseKey && now.Sub(m.lastMouseAt) <= 450*time.Millisecond {
 			clickCount = m.lastMouseCount + 1
 		}
 		m.lastMouseAt = now
-		m.lastMouseX = ev.X
-		m.lastMouseY = ev.Y
+		m.lastMouseKey = clickKey
 		m.lastMouseCount = clickCount
 	}
 	if m.helpVisible {
@@ -726,7 +726,16 @@ func (m *model) handleWheel(ev mouseEvent) {
 	}
 }
 
+// mouseClickKey names what is under the pointer; two quick clicks on the same thing are a
+// double click.
 func (m *model) mouseClickKey(x, y int) string {
+	if m.helpVisible {
+		return "help:" + strconv.Itoa(y)
+	}
+	if m.prompts.Active() {
+		// The title is part of it: the last click of one window never counts in the next.
+		return "dialog:" + string(m.prompts.Kind) + ":" + m.prompts.Title + ":" + strconv.Itoa(y)
+	}
 	if n, ok := m.footerKeyAt(x, y); ok {
 		return "footer:" + strconv.Itoa(n)
 	}

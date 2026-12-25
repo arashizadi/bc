@@ -3,7 +3,6 @@
 package journal
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/json/v2"
 	"os"
@@ -147,24 +146,22 @@ func (j *Journal) Unfinished(alive func(pid int) bool) ([]Entry, error) {
 func (j *Journal) readAll() ([]Entry, error) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	f, err := os.Open(j.path)
+	b, err := os.ReadFile(j.path)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil, nil
 		}
 		return nil, err
 	}
-	defer f.Close()
 	var all []Entry
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 64<<10), 4<<20)
-	for sc.Scan() {
+	// One entry can be long: it lists every item of its job.
+	for line := range bytes.Lines(b) {
 		var e Entry
-		if json.Unmarshal(sc.Bytes(), &e) == nil {
+		if json.Unmarshal(line, &e) == nil {
 			all = append(all, e)
 		}
 	}
-	return all, sc.Err()
+	return all, nil
 }
 
 // collapseStarted drops "started" entries whose job finished and reports the others as
