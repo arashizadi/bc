@@ -38,7 +38,8 @@ func TestProtectedReason(t *testing.T) {
 			t.Errorf("protectedReason(%q) = %v, want %v", p, got, want)
 		}
 	}
-	for rp, want := range map[string]bool{"/etc/passwd": true, "/var/log": true, "~/.ssh/id_ed25519": true, "/home/me/project": false, "/srv/www/index.html": true, "/data/x": false} {
+	for rp, want := range map[string]bool{"/etc/passwd": true, "/var/log": true, "~/.ssh/id_ed25519": true, "/home/me/project": false, "/srv/www/index.html": true, "/data/x": false,
+		"/": true, "/home/me": true, "/Users/me": true, "/home/me/x": false} {
 		if got := remoteProtectedReason(rp) != ""; got != want {
 			t.Errorf("remoteProtectedReason(%q) = %v, want %v", rp, got, want)
 		}

@@ -80,6 +80,10 @@ Fixes and features from the [2026-11 audit](docs/AUDIT-2026-11.md).
 - Previewing a file on a slow drive, a cloud-only file or a pipe no longer freezes bc.
 - A damaged image or document can no longer crash bc from the preview or info pane.
 - UTF-16 text files, common on Windows, are previewed as text.
+- A Kubernetes pane could stay on "Loading" for ever when a login helper outlived kubectl;
+  the same goes for ssh and scp with a shared connection.
+- Details of long videos are shown with only ffmpeg installed.
+- `/` and home folders on servers need the typed confirmation before they are deleted.
 
 ### New features
 

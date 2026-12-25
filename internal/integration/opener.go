@@ -109,7 +109,8 @@ func IsTerminalEditor(bin string) bool {
 }
 
 func editorName(bin string) string {
-	name := strings.ToLower(filepath.Base(bin))
+	// Both separators everywhere: under WSL, EDITOR may name a Windows program.
+	name := strings.ToLower(bin[strings.LastIndexAny(bin, `/\`)+1:])
 	switch ext := filepath.Ext(name); ext {
 	case ".exe", ".cmd", ".bat":
 		return strings.TrimSuffix(name, ext)

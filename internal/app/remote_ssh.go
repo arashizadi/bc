@@ -68,7 +68,8 @@ func runSSH(ctx context.Context, c remote.Profile, remoteCmd string) ([]byte, er
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	// ErrWaitDelay: the command succeeded, but ssh's shared connection still runs.
+	if err := cmd.Run(); err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		if ctx.Err() != nil {
 			return nil, ops.ErrCanceled
 		}
@@ -908,7 +909,7 @@ func scpTransfer(ctx context.Context, src, dst endpoint) error {
 	cmd := safeexec.CommandContext(ctx, "scp", args...)
 	cmd.Dir = dir
 	out, err := cmd.CombinedOutput()
-	if err != nil {
+	if err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		if ctx.Err() != nil {
 			return ops.ErrCanceled
 		}

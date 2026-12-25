@@ -175,7 +175,7 @@ func Dial(ctx context.Context, p Profile, ask Prompter) (*Client, error) {
 		home = "/"
 	}
 	c := &Client{ssh: sshc, sftp: sf, home: home, done: make(chan struct{})}
-	go c.keepAlive()
+	go c.keepAlive(keepAliveEvery, keepAliveWait)
 	return c, nil
 }
 
@@ -196,8 +196,8 @@ var (
 	keepAliveWait  = 15 * time.Second
 )
 
-func (c *Client) keepAlive() {
-	t := time.NewTicker(keepAliveEvery)
+func (c *Client) keepAlive(every, wait time.Duration) {
+	t := time.NewTicker(every)
 	defer t.Stop()
 	for {
 		select {
@@ -215,7 +215,7 @@ func (c *Client) keepAlive() {
 					c.Close()
 					return
 				}
-			case <-time.After(keepAliveWait):
+			case <-time.After(wait):
 				c.Close()
 				return
 			case <-c.done:
@@ -378,7 +378,10 @@ func (c *Client) Exists(ctx context.Context, p string) (bool, error) {
 		}
 		return nil
 	})
-	return ok, err
+	if err != nil {
+		return false, err // an abandoned call may still write ok
+	}
+	return ok, nil
 }
 
 // IsDir reports whether p is a folder (following symlinks).
@@ -399,7 +402,10 @@ func (c *Client) ReadHead(ctx context.Context, p string, n int64) ([]byte, error
 		out, err = io.ReadAll(io.LimitReader(f, n))
 		return err
 	})
-	return out, err
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // RemoveAll deletes a file or folder tree.
@@ -459,7 +465,9 @@ func (c *Client) RemoveDir(ctx context.Context, p string) error {
 func (c *Client) RealPath(ctx context.Context, p string) string {
 	p = c.Resolve(p)
 	real := p
-	_ = c.do(ctx, func() error { real = c.realPath(p); return nil })
+	if c.do(ctx, func() error { real = c.realPath(p); return nil }) != nil {
+		return p
+	}
 	return real
 }
 
@@ -480,8 +488,10 @@ const (
 )
 
 // Stat returns the size and modification time of p (without following a final symlink).
-func (c *Client) Stat(ctx context.Context, p string) (size int64, mod time.Time, err error) {
-	err = c.do(ctx, func() error {
+func (c *Client) Stat(ctx context.Context, p string) (int64, time.Time, error) {
+	var size int64
+	var mod time.Time
+	err := c.do(ctx, func() error {
 		fi, err := c.sftp.Lstat(c.Resolve(p))
 		if err != nil {
 			return err
@@ -489,7 +499,10 @@ func (c *Client) Stat(ctx context.Context, p string) (size int64, mod time.Time,
 		size, mod = fi.Size(), fi.ModTime()
 		return nil
 	})
-	return size, mod, err
+	if err != nil {
+		return 0, time.Time{}, err
+	}
+	return size, mod, nil
 }
 
 // Kind reports whether p is missing, a file, or a folder (a final symlink counts as a file).
@@ -508,7 +521,10 @@ func (c *Client) Kind(ctx context.Context, p string) (EntryKind, error) {
 		}
 		return nil
 	})
-	return kind, err
+	if err != nil {
+		return KindNone, err
+	}
+	return kind, nil
 }
 
 // Create makes an empty file (or a folder tree when dir is true); files are never truncated.

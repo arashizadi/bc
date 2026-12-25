@@ -43,12 +43,16 @@ func localProtectedDirs() (subtree, exact []string) {
 		exact = append(exact, unixMountDirs...)
 	}
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		subtree = append(subtree, filepath.Join(home, ".ssh"), filepath.Join(home, ".gnupg"))
+		subtree = append(subtree, homeKeyDirs(home)...)
 	}
 	if dir, err := config.Dir(); err == nil {
 		subtree = append(subtree, dir)
 	}
 	return subtree, exact
+}
+
+func homeKeyDirs(home string) []string {
+	return []string{filepath.Join(home, ".ssh"), filepath.Join(home, ".gnupg")}
 }
 
 // protectedReason explains why p needs a typed confirmation before it is deleted (and
@@ -75,16 +79,23 @@ func (m *model) protectedReason(p string) string {
 			return uiText("protect_contains", map[string]any{"Path": d}, "it contains the protected "+d)
 		}
 	}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		if ops.SamePath(p, home) {
+			return uiText("protect_home", nil, "your home folder")
+		}
+		if ops.IsWithin(p, home) {
+			return uiText("protect_contains_home", nil, "it contains your home folder")
+		}
+		for _, d := range homeKeyDirs(home) {
+			if ops.IsWithin(d, p) {
+				return uiText("protect_system", map[string]any{"Path": d}, "system folder "+d)
+			}
+		}
+	}
 	// Temporary files are fair game even where the temp folder sits inside a system folder
 	// (macOS keeps it under /private/var/folders).
 	if tmp := os.TempDir(); tmp != "" && ops.IsWithin(tmp, p) && !ops.SamePath(tmp, p) {
 		return ""
-	}
-	if home, err := os.UserHomeDir(); err == nil && home != "" && ops.IsWithin(p, home) {
-		if ops.SamePath(p, home) {
-			return uiText("protect_home", nil, "your home folder")
-		}
-		return uiText("protect_contains_home", nil, "it contains your home folder")
 	}
 	subtree, exact := localProtectedDirs()
 	for _, d := range exact {
@@ -107,8 +118,12 @@ func (m *model) protectedReason(p string) string {
 // remoteProtectedReason applies the Unix rules to a path on an SSH host.
 func remoteProtectedReason(rp string) string {
 	rp = path.Clean(rp)
-	if rp == "~" || strings.HasPrefix(rp, "~/.ssh") || strings.HasPrefix(rp, "~/.gnupg") {
+	if parent := path.Dir(rp); rp == "~" || strings.HasPrefix(rp, "~/.ssh") || strings.HasPrefix(rp, "~/.gnupg") ||
+		rp != parent && (parent == "/home" || parent == "/Users") {
 		return uiText("protect_remote_keys", nil, "home folder or keys on the server")
+	}
+	if rp == "/" {
+		return uiText("protect_system", map[string]any{"Path": rp}, "system folder "+rp)
 	}
 	for _, d := range unixSystemDirs {
 		if rp == d || strings.HasPrefix(rp, d+"/") {

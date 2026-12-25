@@ -496,8 +496,9 @@ func probeMediaViaFFmpeg(path string) ([]string, bool) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
 	defer cancel()
-	cmd := safeexec.CommandContext(ctx, ffmpegPath, "-hide_banner", "-i", path, "-f", "null", "-")
-	// ffmpeg exits non-zero here (no output file); the metadata is in what it printed.
+	// Without an output file ffmpeg prints the metadata and exits non-zero at once; with one
+	// it would decode the whole file.
+	cmd := safeexec.CommandContext(ctx, ffmpegPath, "-hide_banner", "-i", path)
 	out, _ := cmd.CombinedOutput()
 	if ctx.Err() != nil || len(out) == 0 {
 		return nil, false
