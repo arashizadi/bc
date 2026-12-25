@@ -1,7 +1,6 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -14,6 +13,9 @@ import (
 	"strings"
 	"time"
 
+	"go.yaml.in/yaml/v3"
+
+	"github.com/arash/bc/internal/atomicfile"
 	"github.com/arash/bc/internal/prompt"
 	"github.com/arash/bc/internal/remote"
 )
@@ -237,40 +239,45 @@ func discoverSSHProfiles() []remote.Profile {
 }
 
 func discoverKubeProfiles() []remote.Profile {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return nil
+	files := filepath.SplitList(os.Getenv("KUBECONFIG"))
+	if len(files) == 0 {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return nil
+		}
+		files = []string{filepath.Join(home, ".kube", "config")}
 	}
-	path := filepath.Join(home, ".kube", "config")
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return nil
-	}
-	lines := strings.Split(string(bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n"))), "\n")
-	out := make([]remote.Profile, 0, 16)
-	inContexts := false
-	for _, ln := range lines {
-		raw := strings.TrimRight(ln, " \t")
-		trim := strings.TrimSpace(raw)
-		if trim == "" || strings.HasPrefix(trim, "#") {
+	var out []remote.Profile
+	seen := map[string]bool{}
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
 			continue
 		}
-		if strings.HasPrefix(trim, "contexts:") {
-			inContexts = true
-			continue
-		}
-		if inContexts && len(raw) > 0 && (raw[0] != ' ' && raw[0] != '\t') && !strings.HasPrefix(trim, "-") {
-			inContexts = false
-		}
-		if !inContexts {
-			continue
-		}
-		if strings.HasPrefix(trim, "- name:") || strings.HasPrefix(trim, "name:") {
-			name := strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(trim, "- name:"), "name:"))
-			name = strings.Trim(name, `"'`)
-			if name != "" {
+		for _, name := range kubeContextNames(b) {
+			if !seen[name] {
+				seen[name] = true
 				out = append(out, remote.Profile{Name: name, Type: "kube", Host: name, Port: 6443})
 			}
+		}
+	}
+	return out
+}
+
+// kubeContextNames lists the contexts a kubeconfig defines.
+func kubeContextNames(b []byte) []string {
+	var cfg struct {
+		Contexts []struct {
+			Name string `yaml:"name"`
+		} `yaml:"contexts"`
+	}
+	if yaml.Unmarshal(b, &cfg) != nil {
+		return nil
+	}
+	var out []string
+	for _, c := range cfg.Contexts {
+		if c.Name != "" {
+			out = append(out, c.Name)
 		}
 	}
 	return out
@@ -315,41 +322,15 @@ func removeSSHConfigHost(alias string) error {
 	if err != nil {
 		return err
 	}
-	lines := strings.Split(string(bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n"))), "\n")
-	out := make([]string, 0, len(lines))
-	skipping := false
-	removed := false
-	for _, ln := range lines {
-		trim := strings.TrimSpace(ln)
-		if strings.HasPrefix(strings.ToLower(trim), "host ") {
-			fields := strings.Fields(trim)
-			match := false
-			for _, h := range fields[1:] {
-				if strings.EqualFold(h, alias) {
-					match = true
-					break
-				}
-			}
-			skipping = match
-			if match {
-				removed = true
-				continue
-			}
-		}
-		if skipping {
-			low := strings.ToLower(strings.TrimSpace(ln))
-			if strings.HasPrefix(low, "host ") {
-				skipping = false
-			} else {
-				continue
-			}
-		}
-		out = append(out, ln)
-	}
+	out, removed := remote.RemoveSSHHost(string(b), alias)
 	if !removed {
 		return fmt.Errorf("host alias not found in ssh config: %s", alias)
 	}
-	return os.WriteFile(path, []byte(strings.Join(out, "\n")), 0o600)
+	// The file is the user's own: keep what it was before bc changed it.
+	if err := atomicfile.WriteFile(path+".bc-backup", b, 0o600); err != nil {
+		return fmt.Errorf("back up %s: %w", path, err)
+	}
+	return atomicfile.WriteFile(path, []byte(out), 0o600)
 }
 
 func removeKubeContext(name string) error {

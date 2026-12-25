@@ -35,6 +35,13 @@ Fixes and features from the [2026-11 audit](docs/AUDIT-2026-11.md).
   longer runs it twice; rename, copy and move act on what was shown when their prompt
   opened.
 - Recovery after a crash also finds half-finished files inside merged folders.
+- SSH: keys from files work while an agent is running; passphrases are only asked for keys
+  the server accepts.
+- SSH: a server with several host keys is no longer reported as changed.
+- ssh config: tabs, `=`, several names per `Host` and defaults from patterns such as `Host
+  *` are understood; removing a host keeps everything else and leaves `config.bc-backup`.
+- Kubernetes contexts are read from `KUBECONFIG` too.
+- Linux: moving an item to the trash never replaces one whose record is missing.
 
 ### New features
 

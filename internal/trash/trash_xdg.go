@@ -56,10 +56,14 @@ func moveOne(abs string) error {
 	for i := 1; ; i++ {
 		f, err := os.OpenFile(filepath.Join(info, name+".trashinfo"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 		if err == nil {
-			infoFile = f
-			break
-		}
-		if !os.IsExist(err) {
+			if _, lerr := os.Lstat(filepath.Join(files, name)); os.IsNotExist(lerr) {
+				infoFile = f
+				break
+			}
+			// An item without its record is still someone's data: never replace it.
+			f.Close()
+			_ = os.Remove(f.Name())
+		} else if !os.IsExist(err) {
 			return err
 		}
 		ext := filepath.Ext(base)

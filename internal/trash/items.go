@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -98,9 +99,5 @@ func freeName(p string) string {
 }
 
 func sortNewest(items []Item) {
-	for i := 1; i < len(items); i++ {
-		for j := i; j > 0 && items[j].Deleted.After(items[j-1].Deleted); j-- {
-			items[j], items[j-1] = items[j-1], items[j]
-		}
-	}
+	slices.SortStableFunc(items, func(a, b Item) int { return b.Deleted.Compare(a.Deleted) })
 }

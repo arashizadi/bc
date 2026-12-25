@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -21,69 +22,192 @@ type HostEntry struct {
 	NeedsCLI bool
 }
 
-// ParseSSHConfig reads concrete host aliases (wildcard patterns are skipped).
+// sshBlock is a "Host" block (or the settings before the first one, which apply to all).
+type sshBlock struct {
+	patterns []string
+	never    bool // a Match block with conditions bc does not evaluate
+	settings [][2]string
+}
+
+// matches follows OpenSSH: one pattern must match, and no negated one may.
+func (b sshBlock) matches(alias string) bool {
+	hit := false
+	for _, p := range b.patterns {
+		neg := strings.HasPrefix(p, "!")
+		if wildcard(strings.TrimPrefix(p, "!"), alias) {
+			if neg {
+				return false
+			}
+			hit = true
+		}
+	}
+	return hit && !b.never
+}
+
+// wildcard matches s against an OpenSSH pattern, where * and ? are special.
+func wildcard(pattern, s string) bool {
+	px, sx, star, mark := 0, 0, -1, 0
+	for sx < len(s) {
+		switch {
+		case px < len(pattern) && pattern[px] == '*':
+			star, mark = px, sx
+			px++
+		case px < len(pattern) && (pattern[px] == '?' || pattern[px] == s[sx]):
+			px++
+			sx++
+		case star >= 0:
+			mark++
+			px, sx = star+1, mark
+		default:
+			return false
+		}
+	}
+	return strings.Trim(pattern[px:], "*") == ""
+}
+
+// ConfigLine splits an ssh config line into its lower-case keyword and its value. The two
+// are separated by spaces, tabs or one "=". It returns "" for blank lines and comments.
+func ConfigLine(line string) (key, val string) {
+	line = strings.TrimSpace(line)
+	if line == "" || line[0] == '#' {
+		return "", ""
+	}
+	i := strings.IndexAny(line, " \t=")
+	if i < 0 {
+		return strings.ToLower(line), ""
+	}
+	val = strings.TrimSpace(line[i:])
+	val = strings.TrimSpace(strings.TrimPrefix(val, "="))
+	return strings.ToLower(line[:i]), strings.Trim(val, `"`)
+}
+
+// ParseSSHConfig reads the concrete host aliases (patterns are not hosts themselves). As
+// in OpenSSH, every block that matches an alias applies, and the first value wins.
 func ParseSSHConfig(r io.Reader) []HostEntry {
-	var out []HostEntry
-	var cur *HostEntry
-	flush := func() {
-		if cur != nil && cur.Alias != "" && !strings.ContainsAny(cur.Alias, "*?!") {
-			if cur.HostName == "" {
-				cur.HostName = cur.Alias
-			}
-			out = append(out, *cur)
-		}
-		cur = nil
-	}
+	blocks := []sshBlock{{patterns: []string{"*"}}}
+	var aliases []string
 	sc := bufio.NewScanner(r)
+	sc.Buffer(nil, 1<<20)
 	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		key, val, ok := strings.Cut(line, " ")
-		if !ok {
-			key, val, ok = strings.Cut(line, "=")
-			if !ok {
-				continue
-			}
-		}
-		key = strings.ToLower(strings.TrimSpace(key))
-		val = strings.Trim(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(val), "=")), `"`)
+		key, val := ConfigLine(sc.Text())
 		switch key {
+		case "":
 		case "host":
-			flush()
-			fields := strings.Fields(val)
-			if len(fields) == 0 {
-				continue // "Host" without a pattern: nothing to define
+			b := sshBlock{}
+			for _, p := range strings.Fields(val) {
+				p = strings.Trim(p, `"`)
+				b.patterns = append(b.patterns, p)
+				if p != "" && !strings.ContainsAny(p, "*?!") && !slices.Contains(aliases, p) {
+					aliases = append(aliases, p)
+				}
 			}
-			cur = &HostEntry{Alias: fields[0], Port: 22}
+			blocks = append(blocks, b)
 		case "match":
-			flush()
+			blocks = append(blocks, sshBlock{patterns: []string{"*"}, never: !strings.EqualFold(val, "all")})
+		default:
+			b := &blocks[len(blocks)-1]
+			b.settings = append(b.settings, [2]string{key, val})
 		}
-		if cur == nil {
+	}
+	out := make([]HostEntry, 0, len(aliases))
+	for _, a := range aliases {
+		out = append(out, resolveHost(a, blocks))
+	}
+	return out
+}
+
+func resolveHost(alias string, blocks []sshBlock) HostEntry {
+	e := HostEntry{Alias: alias}
+	proxySet := false
+	for _, b := range blocks {
+		if !b.matches(alias) {
 			continue
 		}
-		switch key {
-		case "hostname":
-			cur.HostName = val
-		case "user":
-			cur.User = val
-		case "port":
-			if p, err := strconv.Atoi(val); err == nil && p > 0 && p <= 65535 {
-				cur.Port = p
-			}
-		case "identityfile":
-			if cur.IdentityFile == "" {
-				cur.IdentityFile = val
-			}
-		case "proxyjump", "proxycommand":
-			if !strings.EqualFold(val, "none") {
-				cur.NeedsCLI = true
+		for _, kv := range b.settings {
+			val := kv[1]
+			switch kv[0] {
+			case "hostname":
+				if e.HostName == "" {
+					e.HostName = strings.ReplaceAll(val, "%h", alias)
+				}
+			case "user":
+				if e.User == "" {
+					e.User = val
+				}
+			case "port":
+				if p, err := strconv.Atoi(val); err == nil && p > 0 && p <= 65535 && e.Port == 0 {
+					e.Port = p
+				}
+			case "identityfile":
+				if e.IdentityFile == "" {
+					e.IdentityFile = val
+				}
+			case "proxyjump", "proxycommand":
+				if !proxySet {
+					proxySet = true
+					e.NeedsCLI = !strings.EqualFold(val, "none")
+				}
 			}
 		}
 	}
-	flush()
-	return out
+	if e.HostName == "" {
+		e.HostName = alias
+	}
+	if e.Port == 0 {
+		e.Port = 22
+	}
+	return e
+}
+
+// RemoveSSHHost returns an ssh config without alias. Other names on the same Host line
+// keep the block, and every other line stays as it is (comments, line endings, Match
+// blocks). ok reports whether the alias was found.
+func RemoveSSHHost(cfg, alias string) (out string, ok bool) {
+	var b strings.Builder
+	var held []string // comments and blank lines that may belong to the next block
+	skipping := false
+	for line := range strings.Lines(cfg) {
+		key, val := ConfigLine(line)
+		if key == "host" || key == "match" {
+			skipping = false
+		}
+		if key == "host" {
+			var keep []string
+			for _, p := range strings.Fields(val) {
+				if !strings.EqualFold(strings.Trim(p, `"`), alias) {
+					keep = append(keep, p)
+				}
+			}
+			if len(keep) < len(strings.Fields(val)) {
+				ok = true
+				positive := slices.ContainsFunc(keep, func(p string) bool { return !strings.HasPrefix(p, "!") })
+				if !positive {
+					skipping, held = true, nil
+					continue
+				}
+				end := line[len(strings.TrimRight(line, "\r\n")):]
+				indent := line[:len(line)-len(strings.TrimLeft(line, " \t"))]
+				line = indent + "Host " + strings.Join(keep, " ") + end
+			}
+		}
+		if skipping {
+			if key == "" {
+				held = append(held, line)
+			} else {
+				held = nil // it was inside the removed block
+			}
+			continue
+		}
+		for _, h := range held {
+			b.WriteString(h)
+		}
+		held = nil
+		b.WriteString(line)
+	}
+	for _, h := range held {
+		b.WriteString(h)
+	}
+	return b.String(), ok
 }
 
 // LoadSSHConfig parses ~/.ssh/config, returning nil when it does not exist.

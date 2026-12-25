@@ -241,14 +241,8 @@ func (m *model) submitConnectionsInput(input string, p *pane) bool {
 			keyPath = expandHomePath(strings.TrimSpace(parts[4]))
 		}
 		existing := m.cfg.Connections[m.connEditIndex]
-		updated := remote.Profile{
-			Name:    name,
-			User:    user,
-			Host:    host,
-			Port:    port,
-			Type:    existing.Type,
-			KeyPath: keyPath,
-		}
+		updated := existing // keep what this line does not show (backend, container, ...)
+		updated.Name, updated.User, updated.Host, updated.Port, updated.KeyPath = name, user, host, port, keyPath
 		if m.connectionProfileInUse(existing) {
 			m.connEditPending = updated
 			m.connectionMode = "edit_confirm_in_use"

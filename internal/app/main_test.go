@@ -30,6 +30,7 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	os.Setenv("XDG_CONFIG_HOME", dir)
+	os.Unsetenv("KUBECONFIG")
 	// Opening the monitor must not start a real nvidia-smi in tests (GPU tests opt in).
 	startGPUStreamFunc = func(string, time.Duration) (*monitor.GPUStream, error) {
 		return nil, errors.New("GPU stream disabled in tests")

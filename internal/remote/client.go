@@ -139,10 +139,11 @@ func Dial(ctx context.Context, p Profile, ask Prompter) (*Client, error) {
 	methods, cleanup := authMethods(ctx, Profile{Host: p.Host, User: user, KeyPath: p.KeyPath}, ask)
 	defer cleanup()
 	cfg := &ssh.ClientConfig{
-		User:            user,
-		Auth:            methods,
-		HostKeyCallback: hostKeyCallback(ctx, ask),
-		Timeout:         10 * time.Second,
+		User:              user,
+		Auth:              methods,
+		HostKeyCallback:   hostKeyCallback(ctx, ask),
+		HostKeyAlgorithms: hostKeyAlgorithms(addr),
+		Timeout:           10 * time.Second,
 	}
 	d := net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
 	conn, err := d.DialContext(ctx, "tcp", addr)

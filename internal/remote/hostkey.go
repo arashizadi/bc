@@ -2,6 +2,8 @@ package remote
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"net"
@@ -64,6 +66,48 @@ func hostKeyCallback(ctx context.Context, ask Prompter) ssh.HostKeyCallback {
 	}
 }
 
+// hostKeyAlgorithms prefers the key types known_hosts has for addr, as OpenSSH does.
+// Otherwise a server with several keys may present one that was never recorded, which looks
+// like a changed key. It returns nil (the defaults) for unknown hosts.
+func hostKeyAlgorithms(addr string) []string {
+	path := KnownHostsPath()
+	if _, err := os.Stat(path); err != nil {
+		return nil
+	}
+	check, err := knownhosts.New(path)
+	if err != nil {
+		return nil
+	}
+	pub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return nil
+	}
+	probe, err := ssh.NewPublicKey(pub)
+	if err != nil {
+		return nil
+	}
+	var keyErr *knownhosts.KeyError
+	if !errors.As(check(addr, &net.TCPAddr{IP: net.IPv4zero}, probe), &keyErr) || len(keyErr.Want) == 0 {
+		return nil
+	}
+	known := map[string]bool{}
+	for _, k := range keyErr.Want {
+		known[k.Key.Type()] = true
+	}
+	if known[ssh.KeyAlgoRSA] {
+		known[ssh.KeyAlgoRSASHA512], known[ssh.KeyAlgoRSASHA256] = true, true
+	}
+	var first, rest []string
+	for _, a := range ssh.SupportedAlgorithms().HostKeys {
+		if known[a] {
+			first = append(first, a)
+		} else {
+			rest = append(rest, a)
+		}
+	}
+	return append(first, rest...)
+}
+
 func appendKnownHost(path, hostname string, remote net.Addr, key ssh.PublicKey) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
@@ -79,6 +123,10 @@ func appendKnownHost(path, hostname string, remote net.Addr, key ssh.PublicKey) 
 			addrs = append(addrs, ra)
 		}
 	}
-	_, err = fmt.Fprintln(f, knownhosts.Line(addrs, key))
+	line := knownhosts.Line(addrs, key) + "\n"
+	if b, err := os.ReadFile(path); err == nil && len(b) > 0 && b[len(b)-1] != '\n' {
+		line = "\n" + line // do not glue it to an unfinished last line
+	}
+	_, err = f.WriteString(line)
 	return err
 }

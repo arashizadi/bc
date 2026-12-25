@@ -3,6 +3,7 @@
 package sshtest
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
@@ -23,6 +24,10 @@ type Options struct {
 	// SilentGlobalRequests never answers global requests such as keepalives, like a server
 	// behind a dead link.
 	SilentGlobalRequests bool
+	// AuthorizedKey is accepted besides the password, when set.
+	AuthorizedKey ssh.PublicKey
+	// HostKeys replaces the generated host key.
+	HostKeys []ssh.Signer
 }
 
 // Start runs an in-process SSH server (password "secret") whose SFTP subsystem is an
@@ -45,7 +50,21 @@ func StartWith(t testing.TB, opt Options) (host string, port int) {
 		}
 		return nil, errors.New("denied")
 	}}
-	cfg.AddHostKey(signer)
+	if opt.AuthorizedKey != nil {
+		want := opt.AuthorizedKey.Marshal()
+		cfg.PublicKeyCallback = func(_ ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
+			if bytes.Equal(key.Marshal(), want) {
+				return nil, nil
+			}
+			return nil, errors.New("denied")
+		}
+	}
+	if len(opt.HostKeys) == 0 {
+		opt.HostKeys = []ssh.Signer{signer}
+	}
+	for _, k := range opt.HostKeys {
+		cfg.AddHostKey(k)
+	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
