@@ -50,6 +50,8 @@ Fixes and features from the [2026-11 audit](docs/AUDIT-2026-11.md).
 - bc could freeze for good when files changed at the moment you opened another folder.
 - Folders that change all the time, are replaced, or change very fast stay up to date.
 - Pasting a lot into the terminal pane while its shell is busy no longer blocks bc.
+- AI chat: the result of a plan that ends late reaches the model, and an empty reply no
+  longer breaks the chat.
 
 ### New features
 

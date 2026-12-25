@@ -130,6 +130,7 @@ func TestAnthropic_PlansAreReturnedAndOutcomesReported(t *testing.T) {
 		planReply("toolu_bad", `{"summary":"Tidy","operations":[{"op":"delete","from":"a.txt"}]}`),
 		planReply("toolu_ok", `{"summary":"Tidy up","operations":[{"op":"mkdir","to":"docs"},{"op":"move","from":"a.md","to":"docs"}]}`),
 		reply("Great!", "end_turn"),
+		reply("Done.", "end_turn"),
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
@@ -181,6 +182,35 @@ func TestAnthropic_PlansAreReturnedAndOutcomesReported(t *testing.T) {
 	r, _ := next[0].(map[string]any)
 	if r["type"] != "tool_result" || r["tool_use_id"] != "toolu_ok" || !strings.Contains(fmt.Sprint(r["content"]), "2 of 2 done") {
 		t.Fatalf("the outcome goes first in the next message: %v", next)
+	}
+
+	// The plan's job ended after its result had gone out: the model still hears about it.
+	p.PlanOutcome(plan.ID, "Finished: 1 of 2 done.")
+	if _, err := p.Send(context.Background(), Request{Text: "and now?"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if late := fmt.Sprint(lastUserContent(t, bodies[3])); !strings.Contains(late, "1 of 2 done") || strings.Contains(late, "tool_result") {
+		t.Fatalf("a late outcome goes as text: %v", late)
+	}
+}
+
+// An empty reply must not stay in the history, where it would make every later request fail.
+func TestAnthropic_EmptyReplyLeavesNoTrace(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, sse(
+			`{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","model":"claude-opus-5-5","content":[],"stop_reason":null,"usage":{"input_tokens":5,"output_tokens":0}}}`,
+			`{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":0}}`,
+			`{"type":"message_stop"}`,
+		))
+	}))
+	defer srv.Close()
+	p := newAnthropic(Config{Provider: "anthropic"}, option.WithBaseURL(srv.URL), option.WithAPIKey("test"), option.WithMaxRetries(0))
+	if _, err := p.Send(context.Background(), Request{Text: "x"}, nil); err == nil {
+		t.Fatal("an empty reply is an error")
+	}
+	if len(p.history) != 0 {
+		t.Fatal("an empty reply must not stay in the history")
 	}
 }
 

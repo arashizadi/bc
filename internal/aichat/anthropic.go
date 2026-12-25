@@ -6,12 +6,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
-	"strings"
-
 	"github.com/anthropics/anthropic-sdk-go"
 	"github.com/anthropics/anthropic-sdk-go/option"
 	"github.com/anthropics/anthropic-sdk-go/shared/constant"
+	"os"
+	"strings"
+	"sync"
 )
 
 func newProvider(cfg Config) (Provider, error) { return newAnthropic(cfg), nil }
@@ -59,9 +59,13 @@ type anthropicProvider struct {
 	model   string
 	system  string
 	history []anthropic.BetaMessageParam
-	// pending answers the last reply's tool calls; planID is the plan awaiting review.
+
+	// PlanOutcome may be called while Send runs: a plan's job can end at any time.
+	mu sync.Mutex
+	// pending answers the last reply's tool calls. news holds outcomes of plans whose
+	// tool result was sent already.
 	pending []pendingResult
-	planID  string
+	news    []string
 }
 
 func newAnthropic(cfg Config, extra ...option.RequestOption) *anthropicProvider {
@@ -83,28 +87,44 @@ func (p *anthropicProvider) Name() string { return "Claude (" + p.model + ")" }
 
 // PlanOutcome records what the user did with the plan under review.
 func (p *anthropicProvider) PlanOutcome(id, outcome string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	for i := range p.pending {
 		if p.pending[i].id == id {
 			p.pending[i].text = outcome
+			return
 		}
 	}
+	p.news = append(p.news, "(Update from bc on the earlier plan: "+outcome+")")
 }
 
 // maxPlanAttempts bounds how often an invalid plan is sent back for correction.
 const maxPlanAttempts = 3
 
 func (p *anthropicProvider) Send(ctx context.Context, req Request, onText func(string)) (*Plan, error) {
-	start, pending := len(p.history), p.pending
+	p.mu.Lock()
+	start, pending, news := len(p.history), p.pending, p.news
+	p.pending, p.news = nil, nil
+	p.mu.Unlock()
 	rollback := func() {
 		// Drop the whole exchange so the conversation stays valid for a retry; tool results
 		// still owed go out with the next message instead.
-		p.history, p.pending = p.history[:start], pending
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		p.history, p.pending, p.news = p.history[:start], pending, append(news, p.news...)
+	}
+	owe := func(results []pendingResult) {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		p.pending = results
 	}
 	var blocks []anthropic.BetaContentBlockParamUnion
-	for _, r := range p.pending {
+	for _, r := range pending {
 		blocks = append(blocks, anthropic.NewBetaToolResultBlock(r.id, r.text, r.isError))
 	}
-	p.pending, p.planID = nil, ""
+	for _, n := range news {
+		blocks = append(blocks, anthropic.NewBetaTextBlock(n))
+	}
 	for _, a := range req.Attachments {
 		blocks = append(blocks, anthropic.NewBetaTextBlock(FormatAttachment(a)))
 	}
@@ -120,6 +140,10 @@ func (p *anthropicProvider) Send(ctx context.Context, req Request, onText func(s
 		if msg.StopReason == anthropic.BetaStopReasonRefusal {
 			rollback()
 			return nil, ErrRefused{Category: string(msg.StopDetails.Category), Explanation: msg.StopDetails.Explanation}
+		}
+		if len(msg.Content) == 0 {
+			rollback() // an empty reply in the history would make every later request fail
+			return nil, errors.New("the model sent an empty reply; try again")
 		}
 		// Append the full response (including any thinking blocks) unchanged: history stays
 		// append-only, which keeps prompt caching and thinking-block replay valid.
@@ -153,15 +177,12 @@ func (p *anthropicProvider) Send(ctx context.Context, req Request, onText func(s
 			}
 		}
 		if plan != nil || len(results) == 0 {
-			p.pending = results
-			if plan != nil {
-				p.planID = plan.ID
-			}
+			owe(results)
 			return plan, nil
 		}
 		// Every tool call failed: tell the model why and let it try again.
 		if attempt >= maxPlanAttempts {
-			p.pending = results
+			owe(results)
 			return nil, fmt.Errorf("the model did not produce a valid plan: %s", problem)
 		}
 		var fix []anthropic.BetaContentBlockParamUnion
