@@ -53,7 +53,7 @@ func TestAI_AttachmentsAreExplicitAndShown(t *testing.T) {
 	}
 	sendChat(t, &m, "summarize")
 	got := rec.reqs[1].Attachments
-	if len(got) != 2 || got[0].Name != "notes.md" || got[0].Content != "# plan\nship it" || got[1].Kind != "folder" || !strings.Contains(got[1].Content, "main.go") {
+	if len(got) != 2 || got[1].Name != "notes.md" || got[1].Content != "# plan\nship it" || got[0].Kind != "folder" || !strings.Contains(got[0].Content, "main.go") {
 		t.Fatalf("attachments %+v", got)
 	}
 	log := ""
