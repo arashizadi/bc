@@ -34,7 +34,7 @@ func DeleteWithControl(sources []string, ctl Control) error {
 		if err := ValidateSource(src); err != nil {
 			return err
 		}
-		size := treeSize(src)
+		size := treeSize(r.ctl.Ctx, src)
 		r.with(func(p *Progress) { p.TotalItems++; p.TotalBytes += size })
 	}
 	for _, src := range sources {

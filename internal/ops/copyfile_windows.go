@@ -117,6 +117,9 @@ func (r *runner) platformCopy(src, dst string, info os.FileInfo) (handled bool, 
 	hr, _, _ := procCopyFile2.Call(uintptr(unsafe.Pointer(s16)), uintptr(unsafe.Pointer(d16)), uintptr(unsafe.Pointer(&params)))
 	if hr != 0 {
 		code := syscall.Errno(hr & 0xFFFF)
+		if code == windows.ERROR_FILE_EXISTS || code == windows.ERROR_ALREADY_EXISTS {
+			return true, fmt.Errorf("copy %s to %s: %w", src, dst, code) // not ours to remove
+		}
 		if st.cancel != nil || code == errorRequestAborted {
 			_ = os.Remove(dst)
 			return true, ErrCanceled

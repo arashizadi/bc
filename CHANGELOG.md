@@ -14,6 +14,11 @@ Fixes and features from the [2026-11 audit](docs/AUDIT-2026-11.md).
 - Extracting the same archive twice in a row could delete the first result.
 - Archives: hard links, repeated names, `tar -c .` archives and zips with some encrypted
   items now work; links that are skipped are reported; pause works on extract and zip.
+- Copying a folder into itself through a link, or with a link that leads back to it, could
+  fill the drive on Windows. Such links are left out and reported; other junctions are
+  copied.
+- Moving read-only files to another drive works; overwriting a file that is in use reports
+  where its old version is; pipes and devices no longer hang a copy.
 
 ### New features
 

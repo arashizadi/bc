@@ -56,6 +56,7 @@ type runner struct {
 	// syncWrites flushes copied files (and, on Unix, their folders) to disk before a move
 	// deletes the source, so a power cut cannot lose both copies.
 	syncWrites bool
+	noteMu     sync.Mutex
 }
 
 // with updates the progress under the lock.
@@ -109,18 +110,19 @@ func ExecuteTaskWithControl(task Task, ctl Control) error {
 	// The total size is summed by a second goroutine while copying starts, instead of
 	// walking every tree twice before the first byte moves.
 	sized := make(chan struct{})
+	sizeCtx, stopSizing := context.WithCancel(r.ctl.Ctx)
 	go func() {
 		defer close(sized)
 		var total int64
 		for _, src := range task.Sources {
-			if r.ctl.Ctx.Err() != nil {
-				return
-			}
-			total += treeSize(src)
+			total += treeSize(sizeCtx, src)
 		}
-		r.with(func(p *Progress) { p.TotalBytes = total })
+		if sizeCtx.Err() == nil {
+			r.with(func(p *Progress) { p.TotalBytes = total })
+		}
 	}()
-	defer func() { <-sized; r.emit(true) }()
+	defer func() { stopSizing(); <-sized; r.emit(true) }()
+	realTarget := realPath(task.Target)
 	for _, src := range task.Sources {
 		if err := r.checkpoint(); err != nil {
 			return err
@@ -131,7 +133,7 @@ func ExecuteTaskWithControl(task Task, ctl Control) error {
 			if task.Type != TaskCopy || policy != ConflictRename {
 				return fmt.Errorf("source and destination are the same: %s", src)
 			}
-		} else if IsWithin(src, task.Target) {
+		} else if IsWithin(src, task.Target) || isRealDir(src) && IsWithin(realPath(src), realTarget) {
 			return fmt.Errorf("cannot %s %s into itself", task.Type, src)
 		}
 		r.with(func(p *Progress) { p.Current = src })
@@ -166,7 +168,8 @@ func (r *runner) place(kind TaskType, src, dst string, policy ConflictPolicy, to
 	if err != nil {
 		return fmt.Errorf("stat %s: %w", src, err)
 	}
-	same := SamePath(src, dst)
+	// The same item can also be reached through a link in either path.
+	same := SamePath(src, dst) || os.SameFile(srcInfo, dstInfo)
 	if srcInfo.IsDir() && dstInfo.IsDir() && !same && !(top && policy == ConflictRename) {
 		if IsWithin(dst, src) {
 			return fmt.Errorf("refusing to merge %s into %s: it contains the source", src, dst)
@@ -190,7 +193,7 @@ func (r *runner) place(kind TaskType, src, dst string, policy ConflictPolicy, to
 	}
 	switch c.Resolve(p) {
 	case ConflictSkip:
-		r.addBytes(treeSize(src))
+		r.addBytes(treeSize(r.ctl.Ctx, src))
 		return nil
 	case ConflictRename:
 		return r.placeNew(kind, src, nextAvailableName(dst), top)
@@ -254,8 +257,12 @@ func (r *runner) replace(kind TaskType, src, dst string) error {
 	if kind == TaskMove {
 		err := os.Rename(src, staged)
 		if err == nil {
-			r.addBytes(treeSize(staged))
-			if err := swapIn(staged, dst); err != nil {
+			r.addBytes(treeSize(r.ctl.Ctx, staged))
+			err := swapIn(staged, dst)
+			if r.leftover(err) {
+				return nil
+			}
+			if err != nil {
 				// staged *is* the source: put it back rather than delete it.
 				if rerr := os.Rename(staged, src); rerr != nil {
 					return fmt.Errorf("%w (the source is now at %s)", err, staged)
@@ -273,7 +280,7 @@ func (r *runner) replace(kind TaskType, src, dst string) error {
 		_ = os.RemoveAll(staged)
 		return err
 	}
-	if err := swapIn(staged, dst); err != nil {
+	if err := swapIn(staged, dst); err != nil && !r.leftover(err) {
 		_ = os.RemoveAll(staged) // a copy; the source is untouched
 		return err
 	}
@@ -285,8 +292,41 @@ func (r *runner) replace(kind TaskType, src, dst string) error {
 	return nil
 }
 
+// LeftoverError says that dst was replaced, but its previous version could not be removed
+// (a program still has it open, for example) and remains at Path. The new item is in place.
+type LeftoverError struct {
+	Dst, Path string
+	Err       error
+}
+
+func (e *LeftoverError) Error() string {
+	return fmt.Sprintf("%s was replaced, but its old version could not be removed and is still at %s: %v", e.Dst, e.Path, e.Err)
+}
+
+func (e *LeftoverError) Unwrap() error { return e.Err }
+
+// leftover reports whether err only means that an old version was left behind, and tells
+// the user where.
+func (r *runner) leftover(err error) bool {
+	le, ok := errors.AsType[*LeftoverError](err)
+	if ok {
+		r.note(le.Error())
+	}
+	return ok
+}
+
+func (r *runner) note(text string) {
+	if r.ctl.Note == nil {
+		return
+	}
+	r.noteMu.Lock()
+	defer r.noteMu.Unlock()
+	r.ctl.Note(text)
+}
+
 // ReplaceWith replaces dst with the already-written staged item, restoring dst when the
 // swap fails. staged is left in place on failure; the caller decides what happens to it.
+// A *LeftoverError means the swap itself worked.
 func ReplaceWith(staged, dst string) error { return swapIn(staged, dst) }
 
 func swapIn(staged, dst string) error {
@@ -299,7 +339,7 @@ func swapIn(staged, dst string) error {
 		return fmt.Errorf("overwrite %s: %w", dst, err)
 	}
 	if err := os.RemoveAll(backup); err != nil {
-		return fmt.Errorf("remove previous %s: %w", dst, err)
+		return &LeftoverError{Dst: dst, Path: backup, Err: err}
 	}
 	return nil
 }
@@ -317,7 +357,7 @@ func tempSibling(path, tag string) string {
 
 func (r *runner) movePath(src, dst string) error {
 	if err := os.Rename(src, dst); err == nil {
-		r.addBytes(treeSize(dst))
+		r.addBytes(treeSize(r.ctl.Ctx, dst))
 		return nil
 	} else if !isCrossDevice(err) {
 		return fmt.Errorf("move %s to %s: %w", src, dst, err)
@@ -325,11 +365,16 @@ func (r *runner) movePath(src, dst string) error {
 	// Across drives a move is a copy, flushed to disk, then a delete of the source.
 	r.syncWrites = true
 	if err := r.copyPath(src, dst); err != nil {
-		_ = os.RemoveAll(dst)
+		if !errors.Is(err, fs.ErrExist) { // someone else's item took the name meanwhile
+			_ = os.RemoveAll(dst)
+		}
 		return err
 	}
 	syncDir(filepath.Dir(dst))
-	return os.RemoveAll(src)
+	if err := os.RemoveAll(src); err != nil {
+		return fmt.Errorf("copied but could not remove source %s: %w", src, err)
+	}
+	return nil
 }
 
 func (r *runner) copyPath(src, dst string) error {
@@ -342,6 +387,12 @@ func (r *runner) copyPath(src, dst string) error {
 	}
 	if info.IsDir() {
 		return r.copyDir(src, dst, info)
+	}
+	if info.Mode()&(os.ModeNamedPipe|os.ModeSocket|os.ModeDevice) != 0 {
+		return fmt.Errorf("%s: %w", src, errSpecialFile) // opening it could wait forever
+	}
+	if info.Mode()&os.ModeIrregular != 0 && isDir(src) {
+		return r.followLink(src, dst) // a Windows junction or mounted folder
 	}
 	if err := r.copyFile(src, dst, info); err != nil {
 		return err
@@ -363,14 +414,52 @@ func (r *runner) copySymlink(src, dst string) error {
 		}
 	}
 	// Symlink creation can be unprivileged-forbidden (Windows); copy the referenced content instead.
+	return r.followLink(src, dst)
+}
+
+// errSpecialFile is returned for pipes, sockets and devices, which have no content to copy.
+var errSpecialFile = errors.New("a pipe, socket or device cannot be copied")
+
+// followLink copies what the link src refers to. A link that leads back to a folder it is
+// in (or to where the copy is going) would never end, so it is left out and reported.
+func (r *runner) followLink(src, dst string) error {
 	info, err := os.Stat(src)
 	if err != nil {
 		return fmt.Errorf("resolve link %s: %w", src, err)
 	}
-	if info.IsDir() {
-		return r.copyDir(src, dst, info)
+	if !info.IsDir() {
+		return r.copyFile(src, dst, info)
 	}
-	return r.copyFile(src, dst, info)
+	target := realPath(src)
+	loop := IsWithin(target, realPath(filepath.Dir(dst)))
+	for p := filepath.Dir(src); !loop; p = filepath.Dir(p) {
+		loop = IsWithin(target, realPath(p))
+		if filepath.Dir(p) == p {
+			break
+		}
+	}
+	if loop {
+		r.note(fmt.Sprintf("link left out, it leads back to a folder it is in: %s", src))
+		return nil
+	}
+	return r.copyDir(src, dst, info)
+}
+
+// realPath resolves links in p as far as p exists.
+func realPath(p string) string {
+	if real, err := resolvePath(p); err == nil {
+		return real
+	}
+	dir := filepath.Dir(p)
+	if dir == p {
+		return p
+	}
+	return filepath.Join(realPath(dir), filepath.Base(p))
+}
+
+func isRealDir(p string) bool {
+	info, err := os.Lstat(p)
+	return err == nil && info.IsDir()
 }
 
 // copyWorkers is how many files of one folder are copied at once. Small files are
@@ -381,7 +470,10 @@ var copyWorkers = 4
 // copyDir copies the folder src to the new folder dst: its files in parallel, then its
 // subfolders, and finally the folder's own modification time (which copying changed).
 func (r *runner) copyDir(src, dst string, info os.FileInfo) error {
-	if err := os.MkdirAll(dst, dirPerm(info.Mode())); err != nil {
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return err
+	}
+	if err := os.Mkdir(dst, dirPerm(info.Mode())); err != nil {
 		return fmt.Errorf("mkdir %s: %w", dst, err)
 	}
 	entries, err := os.ReadDir(src)
@@ -397,7 +489,12 @@ func (r *runner) copyDir(src, dst string, info os.FileInfo) error {
 		}
 	}
 	if err := r.parallel(len(files), func(i int) error {
-		return r.copyPath(filepath.Join(src, files[i].Name()), filepath.Join(dst, files[i].Name()))
+		err := r.copyPath(filepath.Join(src, files[i].Name()), filepath.Join(dst, files[i].Name()))
+		if errors.Is(err, errSpecialFile) && !r.syncWrites { // a move would delete it
+			r.note(err.Error())
+			return nil
+		}
+		return err
 	}); err != nil {
 		return err
 	}
@@ -491,7 +588,7 @@ func (r *runner) copyFile(src, dst string, info os.FileInfo) (err error) {
 		return fmt.Errorf("open %s: %w", src, err)
 	}
 	defer in.Close()
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, info.Mode().Perm())
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_EXCL, info.Mode().Perm())
 	if err != nil {
 		return fmt.Errorf("create %s: %w", dst, err)
 	}
@@ -501,7 +598,9 @@ func (r *runner) copyFile(src, dst string, info os.FileInfo) (err error) {
 		}
 		if err != nil {
 			_ = os.Remove(dst)
+			return
 		}
+		_ = os.Chtimes(dst, info.ModTime(), info.ModTime())
 	}()
 	for {
 		if err := r.checkpoint(); err != nil {
@@ -523,7 +622,6 @@ func (r *runner) copyFile(src, dst string, info os.FileInfo) (err error) {
 			return fmt.Errorf("flush %s: %w", dst, err)
 		}
 	}
-	_ = os.Chtimes(dst, info.ModTime(), info.ModTime())
 	return nil
 }
 
@@ -555,7 +653,8 @@ func (r *runner) emit(force bool) {
 	r.ctl.Progress(p)
 }
 
-func treeSize(path string) int64 {
+// treeSize sums the files below path, giving up when ctx ends.
+func treeSize(ctx context.Context, path string) int64 {
 	info, err := os.Lstat(path)
 	if err != nil {
 		return 0
@@ -565,6 +664,9 @@ func treeSize(path string) int64 {
 	}
 	var total int64
 	_ = filepath.WalkDir(path, func(_ string, d os.DirEntry, err error) error {
+		if ctx.Err() != nil {
+			return filepath.SkipAll
+		}
 		if err != nil {
 			return nil
 		}
