@@ -61,7 +61,7 @@ var presets = map[string]Tokens{
 	},
 	"minimal-light": {
 		Background: "255", Text: "235", Muted: "244", Accent: "25", Warning: "130", Error: "160", Success: "28",
-		SelectionLocal: "153", SelectionLocalF: "17", SelectionGlobal: "225", SelectionGlobF: "53",
+		SelectionLocal: "229", SelectionLocalF: "94", SelectionGlobal: "225", SelectionGlobF: "53",
 		BorderFocused: "25", BorderUnfocused: "248", Progress: "130", Directory: "28", Queued: "160",
 		ShadowHighlight: "255", ShadowEdge: "250", ShadowDepth: "247",
 		Series: [4]string{"28", "130", "25", "90"},
@@ -69,7 +69,7 @@ var presets = map[string]Tokens{
 	},
 	"high-contrast": {
 		Background: "16", Text: "15", Muted: "250", Accent: "51", Warning: "226", Error: "196", Success: "46",
-		SelectionLocal: "21", SelectionLocalF: "15", SelectionGlobal: "90", SelectionGlobF: "15",
+		SelectionLocal: "226", SelectionLocalF: "16", SelectionGlobal: "90", SelectionGlobF: "15",
 		BorderFocused: "15", BorderUnfocused: "250", Progress: "226", Directory: "46", Queued: "196",
 		ShadowHighlight: "15", ShadowEdge: "250", ShadowDepth: "244",
 		Series: [4]string{"46", "226", "51", "201"},
@@ -79,7 +79,7 @@ var presets = map[string]Tokens{
 	// forced backgrounds, so the user's terminal color scheme decides the actual look.
 	"terminal": {
 		Background: "", Text: "", Muted: "8", Accent: "6", Warning: "3", Error: "1", Success: "2",
-		SelectionLocal: "4", SelectionLocalF: "15", SelectionGlobal: "5", SelectionGlobF: "15",
+		SelectionLocal: "3", SelectionLocalF: "0", SelectionGlobal: "5", SelectionGlobF: "15",
 		BorderFocused: "4", BorderUnfocused: "8", Progress: "3", Directory: "2", Queued: "1",
 		ShadowHighlight: "7", ShadowEdge: "7", ShadowDepth: "8",
 		Series: [4]string{"2", "3", "4", "5"},
