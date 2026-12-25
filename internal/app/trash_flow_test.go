@@ -1,13 +1,17 @@
 package app
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+	"github.com/arash/bc/internal/fs"
 	"github.com/arash/bc/internal/prompt"
+	"github.com/arash/bc/internal/remote"
 	"github.com/arash/bc/internal/trash"
 )
 
@@ -115,5 +119,58 @@ func TestTrash_CancelLeavesEverything(t *testing.T) {
 	}
 	if m.deletePending {
 		t.Fatal("delete should be reset after cancel")
+	}
+}
+
+func TestDelete_FilesOnlyRefusesRemoteFolders(t *testing.T) {
+	m := newTestModel(t, t.TempDir(), t.TempDir())
+	prof := remote.Profile{Name: "srv", Type: "ssh", Host: "example.invalid", Port: 22, User: "u"}
+	m.cfg.Connections = []remote.Profile{prof}
+	dir := buildSSHPanePath(connectionKey(prof), "/data")
+	p := m.active()
+	p.Path = dir
+	p.Entries = []fs.Entry{{Name: "photos", Path: dir + "/photos", IsDir: true}, {Name: "a.txt", Path: dir + "/a.txt"}}
+	m.requestDelete(true)
+	if m.deletePending || m.prompts.Active() || !strings.Contains(m.status, "Files only") {
+		t.Fatalf("\"files only\" on a remote folder would delete all of it: pending=%v status=%q", m.deletePending, m.status)
+	}
+	p.Cursor = 1
+	m.requestDelete(true)
+	if !m.deletePending || m.prompts.Kind != prompt.KindDelete {
+		t.Fatalf("a remote file can still be deleted: %q", m.status)
+	}
+}
+
+func TestTrash_RefusalMarksNothingAsDone(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "a.txt"), "a")
+	fakeTrash(t)
+	trashMoveAll = func([]string) error { return errors.New("the trash is not available") }
+	m := newTestModel(t, dir, t.TempDir())
+	cursorTo(t, &m, "a.txt")
+	m.requestDelete(false)
+	m.confirmTrash()
+	pumpJob(t, &m, nil)
+	if !strings.Contains(m.status, "failed") || strings.Contains(m.status, "1 deleted") {
+		t.Fatalf("status = %q", m.status)
+	}
+	if len(m.undo) != 0 {
+		t.Fatalf("nothing reached the trash, so there is nothing to undo: %+v", m.undo)
+	}
+}
+
+func TestDelete_EscForgetsThePendingDelete(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "a.txt"), "a")
+	m := newTestModel(t, dir, t.TempDir())
+	cursorTo(t, &m, "a.txt")
+	m.requestDelete(false)
+	next, _ := m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	m = next.(model)
+	if m.deletePending || m.prompts.Active() {
+		t.Fatalf("Esc should drop the delete: pending=%v", m.deletePending)
+	}
+	if strings.Contains(m.status, "\n") {
+		t.Fatalf("the status line must stay one line: %q", m.status)
 	}
 }

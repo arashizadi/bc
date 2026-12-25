@@ -510,7 +510,12 @@ func (m *model) applyRenameSelectionPreset(name string) {
 
 func (m *model) cancelPrompt() {
 	if m.prompts.Active() {
-		m.status = uiText("st_canceled", map[string]any{"Value": m.prompts.Title}, "Canceled "+m.prompts.Title)
+		title, _, _ := strings.Cut(m.prompts.Title, "\n") // the rest is a list or a preview
+		m.status = uiText("st_canceled", map[string]any{"Value": title}, "Canceled "+title)
+	}
+	switch m.prompts.Kind {
+	case prompt.KindDelete, prompt.KindTrashFallback, prompt.KindProtected:
+		m.cancelDelete() // or the forgotten delete would count as a pending operation
 	}
 	m.prompts.Close()
 }

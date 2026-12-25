@@ -301,6 +301,18 @@ func (m *model) requestDelete(filesOnly bool) {
 		m.status = errArchiveReadOnly.Error()
 		return
 	}
+	if filesOnly {
+		// A remote folder can only be removed as a whole, which is not what was asked for.
+		for _, p := range paths {
+			if !strings.HasPrefix(p, "ssh://") {
+				continue
+			}
+			if e, ok := m.entryByPath(p); !ok || e.IsDir {
+				m.status = uiText("m_status_files_only_local", nil, "\"Files only\" works in local folders; open the remote folder and select its files instead")
+				return
+			}
+		}
+	}
 	m.deletePending = true
 	m.deleteFilesOnly = filesOnly
 	m.deletePaths = paths
@@ -491,15 +503,19 @@ func newTaskID() string {
 func (w *model) executeDeleteTask(t ops.Task, ctl ops.Control) error {
 	if t.Type == ops.TaskTrash {
 		err := trashMoveAll(t.Sources)
+		be, partial := errors.AsType[*trash.BatchError](err)
+		if err != nil && !partial {
+			return err // refused before anything moved: nothing is done
+		}
 		failed := map[string]bool{}
-		if be, ok := errors.AsType[*trash.BatchError](err); ok {
+		if partial {
 			for _, f := range be.Failed {
 				failed[f] = true
 			}
 		}
 		for _, p := range t.Sources {
 			abs, _ := filepath.Abs(p)
-			if (err == nil || (!failed[p] && !failed[abs])) && ctl.Done != nil {
+			if !failed[p] && !failed[abs] && ctl.Done != nil {
 				ctl.Done(p)
 			}
 		}

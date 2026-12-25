@@ -6,6 +6,12 @@ All notable changes to bc. Dates are UTC.
 
 Fixes and features from the [2026-11 audit](docs/AUDIT-2026-11.md).
 
+### Fixed in the 2026-12 bug audit
+
+- "Delete files only" on a remote folder deleted the whole folder; it is refused now.
+- A refused move to the trash is no longer reported as done, and Esc on a delete dialog no
+  longer leaves a pending operation behind.
+
 ### New features
 
 - **Clipboard**: copy paths (Alt+C) and names (Alt+Shift+C) to the system clipboard;
