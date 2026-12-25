@@ -3,6 +3,7 @@ package fs
 import (
 	"cmp"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -37,9 +38,19 @@ type Entry struct {
 // ReadDir returns directory entries filtered by hidden mode and sorted by the requested mode.
 // Hidden means a dot-name, or on Windows the hidden or system attribute.
 func ReadDir(path string, showHidden bool, sortBy SortMode, asc bool) ([]Entry, error) {
-	nodes, err := os.ReadDir(path)
+	// os.ReadDir would sort the names first, only for them to be sorted again below.
+	f, err := os.Open(path)
 	if err != nil {
 		return nil, fmt.Errorf("read dir %s: %w", path, err)
+	}
+	nodes, err := f.ReadDir(-1)
+	_ = f.Close()
+	if err != nil {
+		return nil, fmt.Errorf("read dir %s: %w", path, err)
+	}
+	dir := filepath.Clean(path)
+	if !os.IsPathSeparator(dir[len(dir)-1]) {
+		dir += string(filepath.Separator)
 	}
 
 	entries := make([]Entry, 0, len(nodes))
@@ -55,7 +66,7 @@ func ReadDir(path string, showHidden bool, sortBy SortMode, asc bool) ([]Entry, 
 		if !showHidden && isHiddenOnDisk(info) {
 			continue // Windows hidden/system items: AppData, desktop.ini, $Recycle.Bin...
 		}
-		full := filepath.Join(path, name)
+		full := dir + name
 		isDir := n.IsDir()
 		isLink := n.Type()&(os.ModeSymlink|os.ModeIrregular) != 0
 		if isLink {
@@ -83,33 +94,109 @@ func ReadDir(path string, showHidden bool, sortBy SortMode, asc bool) ([]Entry, 
 // SortEntries orders entries folders-first, then by the requested mode; names compare
 // naturally ("file2" before "file10") and case-insensitively, and break every tie.
 func SortEntries(entries []Entry, sortBy SortMode, asc bool) {
+	SortEntriesSized(entries, sortBy, asc, nil)
+}
+
+// sortKey holds what decides most comparisons, so sorting moves 32 bytes instead of whole
+// entries and rarely looks at the names themselves.
+type sortKey struct {
+	primary int64  // size or time
+	name    uint64 // see namePrefix
+	index   int32
+	file    bool
+}
+
+// SortEntriesSized is SortEntries with the sizes of folders, which a listing does not know.
+func SortEntriesSized(entries []Entry, sortBy SortMode, asc bool, dirSize func(path string) int64) {
+	keys := make([]sortKey, len(entries))
+	for i := range entries {
+		e := &entries[i]
+		k := sortKey{index: int32(i), file: !e.IsDir, name: namePrefix(e.Name)}
+		switch sortBy {
+		case SortSize:
+			if !e.IsDir {
+				k.primary = e.Size
+			} else if dirSize != nil {
+				k.primary = dirSize(e.Path)
+			}
+		case SortTime:
+			if !e.ModTime.IsZero() { // UnixNano is undefined for the zero time
+				k.primary = e.ModTime.UnixNano()
+			} else {
+				k.primary = math.MinInt64
+			}
+		}
+		keys[i] = k
+	}
 	dir := 1
 	if !asc {
 		dir = -1
 	}
-	slices.SortStableFunc(entries, func(a, b Entry) int {
-		if a.IsDir != b.IsDir {
-			if a.IsDir {
+	slices.SortFunc(keys, func(a, b sortKey) int {
+		if a.file != b.file {
+			if b.file {
 				return -1
 			}
 			return 1
 		}
-		switch sortBy {
-		case SortSize:
-			if c := cmp.Compare(a.Size, b.Size); c != 0 {
-				return c * dir
-			}
-		case SortTime:
-			if c := a.ModTime.Compare(b.ModTime); c != 0 {
-				return c * dir
-			}
-		case SortType:
-			if c := strings.Compare(a.Ext, b.Ext); c != 0 {
+		if a.primary != b.primary {
+			return cmp.Compare(a.primary, b.primary) * dir
+		}
+		if sortBy == SortType {
+			if c := strings.Compare(entries[a.index].Ext, entries[b.index].Ext); c != 0 {
 				return c * dir
 			}
 		}
-		return NaturalCompare(a.Name, b.Name) * dir
+		if a.name != b.name {
+			return cmp.Compare(a.name, b.name) * dir
+		}
+		if c := NaturalCompare(entries[a.index].Name, entries[b.index].Name); c != 0 {
+			return c * dir
+		}
+		return cmp.Compare(a.index, b.index) // equal names keep their order
 	})
+	// Move every entry to its place, following each cycle of the permutation once.
+	for i := range keys {
+		if int(keys[i].index) == i {
+			continue
+		}
+		held, at := entries[i], i
+		for {
+			from := int(keys[at].index)
+			keys[at].index = int32(at)
+			if from == i {
+				entries[at] = held
+				break
+			}
+			entries[at] = entries[from]
+			at = from
+		}
+	}
+}
+
+// namePrefix packs the start of a name into a number that orders like NaturalCompare
+// whenever two numbers differ. It stops at the first digit, because runs of digits compare
+// by value, and at the first letter outside ASCII; both leave a mark that sorts correctly
+// against other characters and equally among themselves.
+func namePrefix(name string) uint64 {
+	var out uint64
+	for i, shift := 0, 56; i < len(name) && shift >= 0; shift -= 8 {
+		c := name[i]
+		if isDigit(c) {
+			return out | uint64('0')<<shift
+		}
+		r, n := rune(c), 1
+		if c >= utf8.RuneSelf {
+			r, n = utf8.DecodeRuneInString(name[i:])
+		}
+		// A few letters outside ASCII have an ASCII lower case (the Kelvin sign: "k").
+		if r = lower(r); r >= utf8.RuneSelf {
+			return out | uint64(0xff)<<shift
+		}
+		out |= uint64(r) << shift
+		i += n
+	}
+	return out
 }
 
 // NaturalCompare orders names the way people read them: case-insensitively, with runs of
