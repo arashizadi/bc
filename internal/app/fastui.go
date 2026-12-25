@@ -283,54 +283,6 @@ type renderCache struct {
 	viewValid bool
 }
 
-// cutCells returns the cells [from, to) of s, like ansi.Cut, with an ASCII fast path.
-// Escape sequences before the cut are kept so the cut text keeps its style; a reset is
-// appended when anything was styled, so styles never leak past the cut.
-func cutCells(s string, from, to int) string {
-	if from >= to {
-		return ""
-	}
-	var b strings.Builder
-	b.Grow(min(len(s), (to-from)*4+32))
-	col, styled := 0, false
-	for i := 0; i < len(s) && col < to; {
-		c := s[i]
-		if c == 0x1b {
-			j := skipEscape(s, i) + 1
-			b.WriteString(s[i:j])
-			styled = true
-			i = j
-			continue
-		}
-		n, w := 1, 0
-		switch {
-		case c < 0x80 && (i+1 == len(s) || s[i+1] < 0x80):
-			if c >= 0x20 && c != 0x7f {
-				w = 1
-			}
-		default:
-			// A non-ASCII cluster (or an ASCII letter followed by a combining mark).
-			cluster, cw := ansi.FirstGraphemeCluster(s[i:], ansi.GraphemeWidth)
-			n, w = max(1, len(cluster)), cw
-		}
-		if col >= from && col+w <= to {
-			b.WriteString(s[i : i+n])
-		} else if col < from && col+w > from {
-			// A wide character straddles the left edge: keep the cell count with spaces.
-			b.WriteString(strings.Repeat(" ", min(col+w, to)-from))
-		} else if col >= from && col < to && col+w > to {
-			// ...or the right edge.
-			b.WriteString(strings.Repeat(" ", to-col))
-		}
-		col += w
-		i += n
-	}
-	if styled {
-		b.WriteString("\x1b[m")
-	}
-	return b.String()
-}
-
 // colorLines styles every line of a multi-line block with st, by concatenation (Lip Gloss
 // would measure and align each line of the block).
 func colorLines(s string, st lipgloss.Style) string {

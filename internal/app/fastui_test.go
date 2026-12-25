@@ -272,3 +272,10 @@ func TestBaseFrame_CachedBehindDialogsAndInvalidated(t *testing.T) {
 		t.Fatal("no dialog: no caching")
 	}
 }
+
+// cutCells returns the cells [from, to) of s, cut with cellCutter.
+func cutCells(s string, from, to int) string {
+	c := cellCutter{s: s}
+	c.skip(from)
+	return string(c.take(nil, to-from, true))
+}

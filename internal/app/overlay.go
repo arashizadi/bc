@@ -72,48 +72,112 @@ func overlayDialog(background, foreground string, shadow bool) string {
 	if colShadow == colMuted { // the terminal theme has few grays
 		text = colText
 	}
-	st := lipgloss.NewStyle().Background(colShadow).Foreground(text)
-	shade := func(line string, from, to int) string {
-		if to <= from {
-			return ""
-		}
-		return st.Render(ansi.Strip(cutCells(line, from, to)))
-	}
+	on, off := sgr(lipgloss.NewStyle().Background(colShadow).Foreground(text))
 	for i := range len(fg) + 1 {
 		row := y + i
-		if row >= len(bg) {
-			break
-		}
-		if i == len(fg) && !shadow {
+		if row >= len(bg) || (i == len(fg) && !shadow) {
 			break
 		}
 		line := bg[row]
 		if w := cellWidth(line); w < canvasW {
 			line += strings.Repeat(" ", canvasW-w)
 		}
-		var b strings.Builder
+		out := make([]byte, 0, len(line)+128)
+		cut := cellCutter{s: line}
 		if i == len(fg) { // the row below the dialog
 			from, to := min(x+shadowW, canvasW), min(x+fgW+shadowW, canvasW)
-			b.WriteString(cutCells(line, 0, from))
-			b.WriteString(shade(line, from, to))
-			b.WriteString(cutCells(line, to, canvasW))
-			bg[row] = b.String()
+			out = cut.take(out, from, true)
+			out = append(cut.take(append(out, on...), to-from, false), off...)
+			bg[row] = string(cut.take(out, canvasW-to, true))
 			break
 		}
+		out = append(cut.take(out, x, true), fg[i]...)
+		cut.skip(fgWs[i])
 		end := x + fgWs[i]
-		b.WriteString(cutCells(line, 0, x))
-		b.WriteString(fg[i])
-		if shadow && i > 0 {
-			to := min(end+shadowW, canvasW)
-			b.WriteString(shade(line, end, to))
+		if to := min(end+shadowW, canvasW); shadow && i > 0 && to > end {
+			out = append(cut.take(append(out, on...), to-end, false), off...)
 			end = to
 		}
-		if end < canvasW {
-			b.WriteString(cutCells(line, end, canvasW))
-		}
-		bg[row] = b.String()
+		bg[row] = string(cut.take(out, canvasW-end, true))
 	}
 	return strings.Join(bg, "\n")
+}
+
+// cellCutter hands out a styled line piece by piece, in one pass.
+type cellCutter struct {
+	s    string
+	open string // escape sequences in force at the current position
+	owed int    // cells left of a wide character that the last piece ended in
+}
+
+func (c *cellCutter) skip(n int) { c.next(nil, n, false, false) }
+
+// take appends the next n cells to out, with their styles (and a reset) or as plain text.
+// Of a wide character cut in half, each half becomes a space.
+func (c *cellCutter) take(out []byte, n int, styled bool) []byte {
+	return c.next(out, n, styled, true)
+}
+
+func (c *cellCutter) next(out []byte, n int, styled, write bool) []byte {
+	if n <= 0 {
+		return out
+	}
+	blank := func(k int) {
+		for range k {
+			if write {
+				out = append(out, ' ')
+			}
+		}
+	}
+	used := styled && c.open != ""
+	if used {
+		out = append(out, c.open...)
+	}
+	k := min(c.owed, n)
+	c.owed -= k
+	n -= k
+	blank(k)
+	i := 0
+	for i < len(c.s) && n > 0 {
+		b := c.s[i]
+		size, w := 1, 0
+		switch {
+		case b == 0x1b:
+			size = skipEscape(c.s, i) + 1 - i
+			esc := c.s[i : i+size]
+			if esc == "\x1b[m" || esc == "\x1b[0m" {
+				c.open = ""
+			} else {
+				c.open += esc
+			}
+			if styled {
+				used = true
+				out = append(out, esc...)
+			}
+			i += size
+			continue
+		case b < 0x80 && (i+1 == len(c.s) || c.s[i+1] < 0x80):
+			if b >= 0x20 && b != 0x7f {
+				w = 1
+			}
+		default:
+			cluster, cw := ansi.FirstGraphemeCluster(c.s[i:], ansi.GraphemeWidth)
+			size, w = max(1, len(cluster)), cw
+		}
+		if w > n {
+			blank(n)
+			c.owed, w = w-n, n
+		} else if write {
+			out = append(out, c.s[i:i+size]...)
+		}
+		n -= w
+		i += size
+	}
+	c.s = c.s[i:]
+	if used {
+		out = append(out, "\x1b[m"...)
+	}
+	return out
 }
 
 // overlayOrigin is the top-left cell of a w×h dialog centered on a canvas.

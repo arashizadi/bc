@@ -250,8 +250,8 @@ func (m model) rowMark(p *pane, path string) (string, *sgrPair, bool) {
 	return " ", nil, false
 }
 
-// entryRow draws one entry across rowW cells (marker, columns, and a trailing space). Rows
-// are assembled by concatenation: this runs for every visible row of every frame.
+// entryRow draws one entry across rowW cells (marker, columns, and a trailing space). A row
+// is one allocation: this runs for every visible row of every frame.
 func (m model) entryRow(p *pane, e *fs.Entry, rowW int, c paneCols, cursor, focused bool) string {
 	mark, markSt, selected := m.rowMark(p, e.Path)
 
@@ -264,7 +264,7 @@ func (m model) entryRow(p *pane, e *fs.Entry, rowW int, c paneCols, cursor, focu
 	}
 	icon := ""
 	if m.renderIcons {
-		icon = iconForEntry(e.Name, e.IsDir) + " "
+		icon = iconForEntry(e.Name, e.IsDir)
 	}
 
 	// A short status sits at the right end of the name column.
@@ -282,57 +282,91 @@ func (m model) entryRow(p *pane, e *fs.Entry, rowW int, c paneCols, cursor, focu
 	} else if g := m.gitMark(e.Path, e.IsDir); g != "" {
 		status, warn = g, g == "U" || g == "D"
 	}
-	nameW := c.name - cellWidth(icon)
+	nameW := c.name
+	if icon != "" {
+		nameW -= cellWidth(icon) + 1
+	}
 	if status != "" {
 		status = ansi.Truncate(status, max(1, c.name/2), "…")
 		nameW -= cellWidth(status) + 1
 	}
 	name = fitName(name, max(1, nameW))
-	pad := strings.Repeat(" ", max(0, nameW-cellWidth(name)))
 
-	details := ""
-	if c.size > 0 {
-		details = strings.Repeat(" ", colGap+max(0, c.size-cellWidth(size))) + size
-	}
-	if c.mod > 0 {
-		date := ""
-		if !e.ModTime.IsZero() {
-			date = e.ModTime.Local().Format(c.modLayout)
-		}
-		details += strings.Repeat(" ", colGap) + date + strings.Repeat(" ", c.mod-len(date))
-	}
-
+	// st styles the whole row (cursor and selections); otherwise each part has its own.
+	var st *sgrPair
 	if cursor || selected {
-		st := markSt
+		st = markSt
 		if cursor && focused {
 			st = &sgrCursor
 		} else if cursor && !selected {
 			st = &sgrCursorDim
 		}
-		line := mark + icon + name + pad
-		if status != "" {
-			line += " " + status
-		}
-		return st.wrap(fitLine(line+details, rowW))
 	}
-	if markSt != nil {
-		mark = markSt.wrap(mark)
+	var stack [512]byte
+	b, w := stack[:0], 0 // w counts the cells written
+	add := func(own *sgrPair, text string) {
+		if st == nil && own != nil && text != "" {
+			b = append(append(append(b, own.on...), text...), own.off...)
+		} else {
+			b = append(b, text...)
+		}
+		w += cellWidth(text)
+	}
+	gap := func(n int) {
+		for range n {
+			b = append(b, ' ')
+		}
+		w += max(0, n)
+	}
+	if st != nil {
+		b = append(b, st.on...)
+	}
+	add(markSt, mark)
+	if icon != "" {
+		add(nil, icon)
+		gap(1)
 	}
 	if e.IsDir {
-		name = sgrDir.wrap(name)
+		add(&sgrDir, name)
+	} else {
+		add(nil, name)
 	}
-	line := mark + icon + name + pad
+	gap(nameW - cellWidth(name))
 	if status != "" {
-		st := &sgrMuted
+		gap(1)
 		if warn {
-			st = &sgrWarn
+			add(&sgrWarn, status)
+		} else {
+			add(&sgrMuted, status)
 		}
-		line += " " + st.wrap(status)
 	}
-	if details != "" {
-		line += sgrMuted.wrap(details)
+	if c.size > 0 {
+		gap(colGap + c.size - cellWidth(size))
+		add(&sgrMuted, size)
 	}
-	return line + " "
+	if c.mod > 0 {
+		gap(colGap)
+		var date [32]byte
+		d := date[:0]
+		if !e.ModTime.IsZero() {
+			d = e.ModTime.Local().AppendFormat(d, c.modLayout)
+		}
+		if st == nil {
+			b = append(append(append(b, sgrMuted.on...), d...), sgrMuted.off...)
+		} else {
+			b = append(b, d...)
+		}
+		w += len(d)
+		gap(c.mod - len(d))
+	}
+	gap(rowW - w)
+	if st != nil {
+		b = append(b, st.off...)
+	}
+	if w > rowW { // a pane too narrow for its own columns
+		return ansi.Truncate(string(b), rowW, "…")
+	}
+	return string(b)
 }
 
 // paneSummary totals a listing; it is cached per listing because folders can be large.

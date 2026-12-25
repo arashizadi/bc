@@ -197,3 +197,33 @@ func TestOverlay_ShadowFallsRightAndBelow(t *testing.T) {
 		}
 	}
 }
+
+func TestCellCutter_PiecesAddUpToTheLine(t *testing.T) {
+	line := "\x1b[31mab\x1b[1m日本c\x1b[m déf \x1b[44m📁 x\x1b[0m end"
+	want := ansi.Strip(line)
+	total := ansi.StringWidth(line)
+	for a := range total + 1 {
+		for b := a; b <= total; b++ {
+			c := cellCutter{s: line}
+			head := string(c.take(nil, a, true))
+			mid := string(c.take(nil, b-a, false))
+			tail := string(c.take(nil, total-b, true))
+			if x, y, z := ansi.StringWidth(head), ansi.StringWidth(mid), ansi.StringWidth(tail); x != a || y != b-a || z != total-b {
+				t.Fatalf("cut at %d,%d: widths %d,%d,%d", a, b, x, y, z)
+			}
+			if strings.Contains(mid, "\x1b") {
+				t.Fatalf("the plain piece has styles: %q", mid)
+			}
+			got := ansi.Strip(head + mid + tail)
+			// Only a wide character cut in half may turn into spaces.
+			if got != want && strings.Count(got, " ") <= strings.Count(want, " ") {
+				t.Fatalf("cut at %d,%d: %q", a, b, got)
+			}
+			skipped := cellCutter{s: line}
+			skipped.skip(b)
+			if again := string(skipped.take(nil, total-b, true)); again != tail {
+				t.Fatalf("skipping to %d gives %q, want %q", b, again, tail)
+			}
+		}
+	}
+}
