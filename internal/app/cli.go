@@ -290,7 +290,9 @@ func newDoctorCmd(cfg config.Config) *cobra.Command {
 			switch {
 			case cfg.AI.Provider == "":
 				fmt.Fprintln(w, "  not configured (set ai.provider: anthropic)")
-			case os.Getenv("ANTHROPIC_API_KEY") == "" && os.Getenv("ANTHROPIC_AUTH_TOKEN") == "":
+			case cfg.AI.APIKeyEnv != "" && os.Getenv(cfg.AI.APIKeyEnv) == "":
+				fmt.Fprintf(w, "  provider set, but %s (ai.api_key_env) is empty\n", cfg.AI.APIKeyEnv)
+			case cfg.AI.APIKeyEnv == "" && os.Getenv("ANTHROPIC_API_KEY") == "" && os.Getenv("ANTHROPIC_AUTH_TOKEN") == "":
 				fmt.Fprintln(w, "  provider set; no ANTHROPIC_API_KEY in the environment (an \"ant auth login\" profile also works)")
 			default:
 				fmt.Fprintln(w, "  ready:", cfg.AI.Provider)

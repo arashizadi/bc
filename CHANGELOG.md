@@ -64,6 +64,10 @@ Fixes and features from the [2026-11 audit](docs/AUDIT-2026-11.md).
   info pane.
 - Measured folder sizes disappear when their content changes instead of going stale.
 - `bc shell-init pwsh` works with non-English folder names in Windows PowerShell.
+- The monitor no longer looks up or dials containers, pods and rclone remotes as if they
+  were hosts, and a GPU reading disappears when nvidia-smi ends.
+- Search with ripgrep finds matches in files whose names are not valid UTF-8.
+- `bc doctor` checks the variable named in `ai.api_key_env`.
 
 ### New features
 

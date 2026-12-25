@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net"
 	"runtime"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -223,7 +222,7 @@ type sampleOptions struct {
 // probe never reads live model state (or re-reads config from disk).
 func (m model) monitorSampleCmd(opts sampleOptions) tea.Cmd {
 	full := opts.full
-	conns := slices.Clone(m.cfg.Connections)
+	conns := networkHosts(m.cfg.Connections)
 	pool := m.remotePool
 	gpu := m.gpuStream
 	return func() tea.Msg {
@@ -247,6 +246,18 @@ func (m model) monitorSampleCmd(opts sampleOptions) tea.Cmd {
 		}
 		return msg
 	}
+}
+
+// networkHosts leaves out containers, pods and rclone remotes: their names are not
+// addresses, so there is nothing to look up or dial.
+func networkHosts(conns []remote.Profile) []remote.Profile {
+	out := make([]remote.Profile, 0, len(conns))
+	for _, c := range conns {
+		if !isToolConn(c) {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 func probeConnectionsForMonitor(conns []remote.Profile) []connectionProbe {
@@ -374,20 +385,21 @@ func attachRemoteMetrics(probes []connectionProbe, conns []remote.Profile, pool 
 	if pool == nil {
 		return
 	}
-	for i := range probes {
-		if i >= len(conns) {
-			break
-		}
+	var wg sync.WaitGroup
+	for i := range min(len(probes), len(conns)) {
 		c, ok := pool.Existing(connectionKey(conns[i]))
 		if !ok {
 			continue
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		if mt, err := c.FetchMetrics(ctx); err == nil && !mt.Unsupported {
-			probes[i].Metrics = &mt
-		}
-		cancel()
+		wg.Go(func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			if mt, err := c.FetchMetrics(ctx); err == nil && !mt.Unsupported {
+				probes[i].Metrics = &mt
+			}
+		})
 	}
+	wg.Wait()
 }
 
 // startGPUStreamFunc starts the stream; tests replace it so they never leave a real

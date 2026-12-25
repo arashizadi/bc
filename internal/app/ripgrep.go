@@ -21,12 +21,25 @@ var lookRipgrep = func() (string, bool) {
 	return p, err == nil
 }
 
+// rgText is text in rg's output; what is not UTF-8 comes as bytes (base64).
+type rgText struct {
+	Text  string
+	Bytes []byte
+}
+
+func (t rgText) String() string {
+	if t.Bytes != nil {
+		return string(t.Bytes)
+	}
+	return t.Text
+}
+
 type rgMessage struct {
 	Type string `json:"type"`
 	Data struct {
-		Path       struct{ Text string } `json:"path"`
-		Lines      struct{ Text string } `json:"lines"`
-		LineNumber int                   `json:"line_number"`
+		Path       rgText `json:"path"`
+		Lines      rgText `json:"lines"`
+		LineNumber int    `json:"line_number"`
 		Submatches []struct {
 			Start int `json:"start"`
 			End   int `json:"end"`
@@ -67,8 +80,8 @@ func searchRipgrep(root, query string, opts searchOptions, budget time.Duration)
 		if json.Unmarshal(sc.Bytes(), &msg) != nil || msg.Type != "match" {
 			continue
 		}
-		line := strings.TrimRight(msg.Data.Lines.Text, "\r\n")
-		h := searchHit{Path: msg.Data.Path.Text, Line: msg.Data.LineNumber, Text: line}
+		line := strings.TrimRight(msg.Data.Lines.String(), "\r\n")
+		h := searchHit{Path: msg.Data.Path.String(), Line: msg.Data.LineNumber, Text: line}
 		if len(msg.Data.Submatches) > 0 {
 			h.Start, h.End = msg.Data.Submatches[0].Start, msg.Data.Submatches[0].End
 			h.Col = h.Start + 1

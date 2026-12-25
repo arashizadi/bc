@@ -45,6 +45,7 @@ func inWindowsTerminal() bool { return os.Getenv("WT_SESSION") != "" }
 // stripJSONC removes // and /* */ comments and trailing commas, which Windows Terminal's
 // settings allow, so encoding/json can read the file.
 func stripJSONC(b []byte) []byte {
+	b = bytes.TrimPrefix(b, []byte("\xef\xbb\xbf")) // Notepad may add a byte order mark
 	out := make([]byte, 0, len(b))
 	inStr := false
 	for i := 0; i < len(b); i++ {

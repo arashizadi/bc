@@ -63,6 +63,7 @@ func StartGPUStream(tool string, interval time.Duration) (*GPUStream, error) {
 		err := cmd.Wait()
 		s.mu.Lock()
 		s.err = err
+		s.latest = nil // an old reading must not look like a current one
 		s.mu.Unlock()
 	}()
 	return s, nil
