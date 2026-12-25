@@ -216,6 +216,10 @@ func (m model) fkeyCellWidth() int {
 	return max(4, (m.width-layerChipWidth)/12)
 }
 
+// fkeyRoomyWidth is the button width from which "F1 Help" fits; narrower footers show
+// "1Help", which keeps the labels readable on an 80-column terminal.
+const fkeyRoomyWidth = 9
+
 // renderFKeyBar draws the footer: twelve function-key buttons for the current layer.
 func (m model) renderFKeyBar() string {
 	l := m.currentLayer()
@@ -240,7 +244,12 @@ func (m model) drawFKeyBar(l fkeyLayer) string {
 		if n == 11 {
 			w = max(0, m.width-layerChipWidth-11*cw)
 		}
-		b.WriteString(fnButton("F"+strconv.Itoa(n+1), fkeyLabel(m.fkeyAction(l, n)), w))
+		label := fkeyLabel(m.fkeyAction(l, n))
+		if cw < fkeyRoomyWidth {
+			b.WriteString(fnButtonTight(strconv.Itoa(n+1), label, w))
+		} else {
+			b.WriteString(fnButton("F"+strconv.Itoa(n+1), label, w))
+		}
 	}
 	return ansi.Truncate(b.String(), max(1, m.width), "")
 }

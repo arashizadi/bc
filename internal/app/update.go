@@ -117,6 +117,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case checksumMsg:
 		m.handleChecksums(msg)
 		return m, nil
+	case freeSpaceMsg:
+		m.applyFreeSpace(msg)
+		return m, nil
 	case dirSizeMsg:
 		m.handleDirSize(msg)
 		return m, nil
@@ -915,6 +918,13 @@ func (m *model) handlePaneMouse(ev mouseEvent, clickCount int) tea.Cmd {
 			}
 			return nil
 		}
+	}
+	if i, mode, ok := m.columnAt(ev.X, ev.Y); ok {
+		if ev.Press {
+			m.focusPane(i)
+			m.sortByColumn(mode)
+		}
+		return nil
 	}
 	side, idx, ok := m.paneHit(ev.X, ev.Y)
 	if !ok {

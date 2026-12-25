@@ -9,6 +9,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	fsx "github.com/arash/bc/internal/fs"
 )
 
 // Folder sizes are computed on demand (Alt+S) in the background: the selected folders (or
@@ -110,6 +111,9 @@ func (m *model) handleDirSize(msg dirSizeMsg) {
 		m.dirSizes = map[string]dirSize{}
 	}
 	m.dirSizes[msg.Path] = msg.Size
+	if m.sortModes[m.sortIndex] == fsx.SortSize {
+		m.resortPanes()
+	}
 	m.status = uiText("m_status_size_done", map[string]any{
 		"Path": name, "Size": humanSize(msg.Size.Bytes), "Files": msg.Size.Files, "Partial": msg.Size.Partial,
 	}, fmt.Sprintf("%s: %s", name, humanSize(msg.Size.Bytes)))

@@ -203,7 +203,7 @@ func TestLayouts_FitAndMouseHitsTheDrawnRow(t *testing.T) {
 			if got := len(strings.Split(m.View().Content, "\n")); got > 26 {
 				t.Errorf("%s bar=%v: %d lines", layout, bar, got)
 			}
-			// Click the row that shows "b.txt" in the last pane (entries start 2 below its top).
+			// Click the row that shows "b.txt" in the last pane (entries start r.top below its first line).
 			rects := m.paneRects()
 			r := rects[len(rects)-1]
 			p := &m.panes[r.idx]
@@ -213,7 +213,7 @@ func TestLayouts_FitAndMouseHitsTheDrawnRow(t *testing.T) {
 					want = i
 				}
 			}
-			side, idx, ok := m.paneHit(r.x+3, r.y+2+want)
+			side, idx, ok := m.paneHit(r.x+3, r.y+r.top+want)
 			if !ok || side != r.idx || idx != want {
 				t.Errorf("%s bar=%v: hit side=%d idx=%d ok=%v, want side=%d idx=%d", layout, bar, side, idx, ok, r.idx, want)
 			}
@@ -228,7 +228,7 @@ func TestMouseClickOnParentEntryDoesNotSelectIt(t *testing.T) {
 	m := newTestModel(t, child, child)
 	m.width, m.height = 90, 26
 	r := m.paneRects()[0]
-	m.handlePaneMouse(mouseEvent{X: r.x + 3, Y: r.y + 2, Press: true}, 1)
+	m.handlePaneMouse(mouseEvent{X: r.x + 3, Y: r.y + r.top, Press: true}, 1)
 	if len(m.panes[0].LocalSelection) != 0 {
 		t.Fatalf("'..' must not be selected by a click: %v", m.panes[0].LocalSelection)
 	}

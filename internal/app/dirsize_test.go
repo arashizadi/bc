@@ -23,8 +23,9 @@ func TestFolderSize_MeasuresSelectedFolders(t *testing.T) {
 	if !strings.Contains(m.status, "2 file(s)") {
 		t.Fatalf("status = %q", m.status)
 	}
-	if !strings.Contains(m.selectedEntryMetaForPane(*m.active()), "size:2.0KB") {
-		t.Fatalf("details line should show the folder size: %q", m.selectedEntryMetaForPane(*m.active()))
+	m.width, m.height = 160, 30
+	if !strings.Contains(m.renderPanes(), "2.0KB") {
+		t.Fatalf("the size column should show the folder size:\n%s", m.renderPanes())
 	}
 }
 

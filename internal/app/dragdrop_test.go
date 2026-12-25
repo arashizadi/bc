@@ -36,7 +36,7 @@ func entryXY(t *testing.T, m model, idx int, name string) (int, int) {
 		}
 		for i, e := range m.panes[idx].Entries {
 			if e.Name == name {
-				return r.x + 4, r.y + 2 + i
+				return r.x + 4, r.y + r.top + i
 			}
 		}
 	}

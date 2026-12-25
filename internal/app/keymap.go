@@ -28,6 +28,7 @@ const (
 	ActionRefresh
 	ActionToggleHidden
 	ActionSort
+	ActionSortReverse
 	ActionToggleLocalSelection
 	ActionToggleGlobalSelection
 	ActionClearLocalSelection
@@ -261,6 +262,8 @@ func mapKey(msg tea.KeyPressMsg) KeyAction {
 		return ActionJump
 	case "ctrl+e", "alt+x":
 		return ActionCommandPalette
+	case "alt+shift+s":
+		return ActionSortReverse
 	case "alt+s":
 		return ActionFolderSize
 	case "alt+h":
@@ -423,6 +426,7 @@ var actionSpecs = []actionSpec{
 	{ActionNextUtilityTab, "next_utility_tab", "Next Utility Tab", "ctrl+right"},
 	{ActionPrevUtilityTab, "prev_utility_tab", "Previous Utility Tab", "ctrl+left"},
 	{ActionSort, "sort", "Cycle Sort", "shift+s"},
+	{ActionSortReverse, "sort_reverse", "Reverse Sort Order", "alt+shift+s"},
 	{ActionHistoryPrompt, "dir_history", "Directory History", "~"},
 }
 

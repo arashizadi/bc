@@ -270,8 +270,9 @@ func (m model) renderInfoPane(r paneRect, focused bool) string {
 		v = m.buildInfoView(e)
 	}
 	srcLabel := uiText("info_pane_title", map[string]any{"Pane": m.infoSourceIndex() + 1}, "Info")
-	lines := []string{headerStyle.Render(ansi.Truncate("ⓘ "+srcLabel, textW, "…"))}
-	body := make([]string, 0, r.rows)
+	bodyRows := r.totalLines - paneChrome
+	lines := []string{headerStyle.Render(ansi.Truncate(srcLabel, textW, "…"))}
+	body := make([]string, 0, bodyRows)
 	if !ok {
 		body = append(body, mutedText(uiText("info_nothing", nil, "Nothing selected")))
 	} else {
@@ -296,17 +297,17 @@ func (m model) renderInfoPane(r paneRect, focused bool) string {
 		}
 		scroll := min(max(m.infoScroll, 0), max(0, len(v.Body)-1))
 		for _, l := range v.Body[scroll:] {
-			if len(body) >= r.rows {
+			if len(body) >= bodyRows {
 				break
 			}
 			body = append(body, ansi.Truncate(l, textW, "…"))
 		}
 	}
-	if len(body) > r.rows {
-		body = body[:r.rows]
+	if len(body) > bodyRows {
+		body = body[:bodyRows]
 	}
 	lines = append(lines, body...)
-	for len(lines) < 1+r.rows {
+	for len(lines) < 1+bodyRows {
 		lines = append(lines, "")
 	}
 	footer := uiText("info_pane_footer", nil, "peek · F11 pane manager")

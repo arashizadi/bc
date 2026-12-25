@@ -367,7 +367,7 @@ func (m *model) applyRemoteListing(msg remoteListedMsg) {
 				Size: e.Size, ModTime: e.ModTime, Ext: strings.ToLower(filepath.Ext(e.Name)),
 			})
 		}
-		fs.SortEntries(entries, m.sortModes[m.sortIndex], m.cfg.SortAsc)
+		m.sortListing(entries)
 		p.Entries = append([]fs.Entry{{Name: "..", Path: parent, IsDir: true}}, entries...)
 		resolved := buildSSHPanePath(msg.Key, msg.Dir)
 		if p.Path != resolved {

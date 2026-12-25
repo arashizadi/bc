@@ -1,11 +1,12 @@
-bc Tab 1 sort name · hidden off · sel 0 · global 0 · queue 0 · policy skip · panes 2 tiled
-╭ ▘ ╮
-│ <ROOT> ▏╭ ╮▕al › Temp › bc-golden › src │
+bc Tab 1
+╭ ╮╭ ╮
+│ <ROOT> ▘ al › Temp › bc-golden › src │
+│ Name ▲ ▏╭ ╮▕ Size Modified │
 │ 📁 ../ ▏│ │▕ │
-│ 📁 docs/ ▏│ Delete 1 item(s)? │▕ │
+│ 📁 docs/ ▏│ Delete 1 item(s)? │▕ 7B 2026-01-02 03:04 │
 │ 📁 src/ ▏│ │▕ │
 │ 📄 notes.txt ▏│ Contains 1 file(s) — 7B │▕ │
-│ 🖼 photo.png ▏│ │▕ │
+│ 🌄 photo.png ▏│ │▕ │
 │ ▏│ <ROOT>/notes.txt │▕ │
 │ ▏│ │▕ │
 │ ▏│ ▸ No │▕ │
@@ -16,7 +17,8 @@ bc Tab 1 sort name · hidden off · sel 0 · global 0 · queue 0 · policy skip 
 │ ▏│ │▕ │
 │ ▏╰ ╯▕ │
 │ ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄ │
-│ file | size:7B | ext:.txt | mod:2026-01-02 03:04:05 ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄ │
+│ ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄ │
+│ 2 folders, 2 files · 14B 4/5 ││ 0 folders, 1 file · 7B 1/2 │
 ╰ ╯╰ ╯
 Ready
  ⇧ ^ F1 Help F2 Rename F3 Search F4 Monitor F5 Refresh F6 Connect F7 Move F8 Copy F9 Paste F10 Quit F11 Panes F12 Prefs

@@ -164,9 +164,9 @@ func (m model) gridRects(start, count, x0, avail, total int) []paneRect {
 			if r == c.rows-1 {
 				lines = total - (c.rows-1)*(total/c.rows)
 			}
-			rows := max(1, lines-paneChrome)
-			out = append(out, paneRect{idx: idx, x: x, y: y, w: w, rows: rows, totalLines: rows + paneChrome})
-			y += rows + paneChrome
+			pr := newPaneRect(idx, x, y, w, lines)
+			out = append(out, pr)
+			y += pr.totalLines
 			idx++
 		}
 		x += w
@@ -190,7 +190,7 @@ func (m model) renderGridPanes(rects []paneRect, before, after string) string {
 			if p.isInfo() {
 				cells = append(cells, m.renderInfoPane(r, m.activePane == r.idx))
 			} else {
-				cells = append(cells, m.renderPane(p, m.paneFocused(r.idx), r.w, r.rows))
+				cells = append(cells, m.renderPane(p, m.paneFocused(r.idx), r))
 			}
 			j++
 		}

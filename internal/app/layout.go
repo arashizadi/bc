@@ -68,13 +68,15 @@ func (m *model) setLayout(name string) {
 	m.status = uiText("m_status_layout", map[string]any{"Name": label}, "Layout: "+label)
 }
 
-// paneChrome is the rows a pane uses besides its entries: border top/bottom, path, metadata.
+// paneChrome is the rows a pane uses besides its list: border top/bottom, path, footer. The
+// column titles, when shown, take the first row of the list (see paneSplit).
 const paneChrome = 4
 
-// paneRect is where a pane is drawn; entries start at Y+2 (below border and path line).
+// paneRect is where a pane is drawn; entries start at y+top.
 type paneRect struct {
 	idx        int // index into model.panes
 	x, y, w    int
+	top        int // first entry line, counted from y
 	rows       int // entry rows
 	totalLines int
 }
@@ -124,8 +126,7 @@ func (m model) paneGutters() (left, right int) {
 // paneRects lays out the visible panes below the one-line header. Rendering and mouse
 // hit-testing both use it so clicks always map to the row that was drawn.
 func (m model) paneRects() []paneRect {
-	rows := m.paneRows()
-	total := rows + paneChrome
+	total := m.paneRows() + paneChrome
 	start, count := m.visibleWindow()
 	out := make([]paneRect, 0, count)
 	if m.currentLayout() == layoutStacked {
@@ -135,9 +136,9 @@ func (m model) paneRects() []paneRect {
 			if i == count-1 {
 				lines = total - (count-1)*(total/count)
 			}
-			r := max(1, lines-paneChrome)
-			out = append(out, paneRect{idx: start + i, x: 0, y: y, w: m.width, rows: r, totalLines: r + paneChrome})
-			y += r + paneChrome
+			r := newPaneRect(start+i, 0, y, m.width, lines)
+			out = append(out, r)
+			y += r.totalLines
 		}
 		return out
 	}
@@ -158,7 +159,7 @@ func (m model) paneRects() []paneRect {
 		if i == count-1 {
 			w = avail - (count-1)*(avail/count)
 		}
-		out = append(out, paneRect{idx: start + i, x: x, y: 1, w: w, rows: rows, totalLines: total})
+		out = append(out, newPaneRect(start+i, x, 1, w, total))
 		x += w
 	}
 	return out
@@ -189,7 +190,7 @@ func (m model) renderPanes() string {
 		if p.isInfo() {
 			parts = append(parts, m.renderInfoPane(r, focused))
 		} else {
-			parts = append(parts, m.renderPane(p, focused, r.w, r.rows))
+			parts = append(parts, m.renderPane(p, focused, r))
 		}
 	}
 	if hiddenR > 0 {
@@ -254,22 +255,20 @@ func (m model) paneHit(x, y int) (idx, entry int, ok bool) {
 	if !ok || m.panes[r.idx].isInfo() {
 		return 0, 0, false
 	}
-	i, ok := paneEntryAt(m.panes[r.idx], r.rows, y-(r.y+2))
-	return r.idx, i, ok
-}
-
-// paneEntryAt maps a visible row to an entry index using the same scroll window as renderPane.
-func paneEntryAt(p pane, rows int, row int) (int, bool) {
-	if row < 0 || len(p.Entries) == 0 {
-		return 0, false
+	p := m.panes[r.idx]
+	shown := m.jumpMatches(p, m.activePane == r.idx)
+	n, row := rowCount(p, shown), y-(r.y+r.top)
+	if row < 0 || row >= r.rows || n == 0 || p.Error != "" {
+		return r.idx, 0, false
 	}
-	start := max(0, p.Cursor-rows/2)
-	end := min(len(p.Entries), start+rows)
-	i := start + row
-	if i >= end {
-		return 0, false
+	row += scrollStart(p.Top, cursorRow(p.Cursor, shown), n, r.rows)
+	if row >= n {
+		return r.idx, 0, false
 	}
-	return i, true
+	if shown != nil {
+		row = shown[row]
+	}
+	return r.idx, row, true
 }
 
 // openTabManager shows tabs and layout actions (RFC F1/F4/F5).

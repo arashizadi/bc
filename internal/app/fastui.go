@@ -8,6 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/arash/bc/internal/fs"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -120,10 +121,13 @@ type boxSpec struct {
 	bg     color.Color // fill behind the content (nil: none)
 	padX   int
 	padY   int
+	// Content lines [thumbFrom, thumbTo) show a scrollbar thumb on the right border.
+	thumbFrom, thumbTo int
 }
 
 type boxEdges struct {
 	top, bottom, left, right string
+	thumb                    string
 	bgOn, bgOff              string
 }
 
@@ -152,6 +156,7 @@ func (b boxSpec) edges(w int) boxEdges {
 		bottom: st.Render(b.border.BottomLeft + strings.Repeat(b.border.Bottom, inner) + b.border.BottomRight),
 		left:   st.Render(b.border.Left),
 		right:  st.Render(b.border.Right),
+		thumb:  st.Render("▐"),
 	}
 	if b.bg != nil {
 		// The fill sets the theme's text color too: plain text inside would otherwise use the
@@ -177,6 +182,7 @@ func drawBox(content string, w int, b boxSpec) string {
 	var out strings.Builder
 	out.Grow(len(content) + (w+16)*8)
 	out.WriteString(e.top)
+	lineNo := 0
 	row := func(line string) {
 		out.WriteByte('\n')
 		out.WriteString(e.left)
@@ -194,7 +200,12 @@ func drawBox(content string, w int, b boxSpec) string {
 		}
 		out.WriteString(pad)
 		out.WriteString(e.bgOff)
-		out.WriteString(e.right)
+		if lineNo >= b.thumbFrom && lineNo < b.thumbTo {
+			out.WriteString(e.thumb)
+		} else {
+			out.WriteString(e.right)
+		}
+		lineNo++
 	}
 	for range b.padY {
 		row(blank)
@@ -263,6 +274,8 @@ type renderCache struct {
 	fkKey, fkView   string // function-key footer
 	baseKey         string // panes, header, and status behind an open dialog
 	baseView        string
+
+	summaries map[*fs.Entry]paneSummary // folder totals per listing
 
 	view      tea.View // last frame, reused for messages that change nothing visible
 	viewValid bool

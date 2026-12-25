@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2"
+	"github.com/arash/bc/internal/ops"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -40,7 +41,9 @@ func (m model) renderHeader() (string, []tabSpan) {
 	return ansi.Truncate(line, max(1, m.width), "…"), spans
 }
 
-// headerStats is the right half of the header: label/value pairs in muted/text colors.
+// headerStats is the right half of the header: label/value pairs in muted/text colors, the
+// most important first. Only what differs from the everyday state is listed, so anything
+// that shows up here deserves a look; sorting and selection show in the panes themselves.
 func (m model) headerStats() string {
 	label := lipgloss.NewStyle().Foreground(colMuted)
 	value := lipgloss.NewStyle().Foreground(colText)
@@ -50,33 +53,35 @@ func (m model) headerStats() string {
 	add := func(l, v string, st lipgloss.Style) {
 		parts = append(parts, label.Render(l+" ")+st.Render(v))
 	}
-	add(uiText("hdr_sort", nil, "sort"), string(m.sortModes[m.sortIndex]), value)
-	hidden := uiText("hdr_off", nil, "off")
-	if m.cfg.ShowHidden {
-		hidden = uiText("hdr_on", nil, "on")
+	if m.blockingMode {
+		add(uiText("hdr_blocking", nil, "blocking"), uiText("hdr_on", nil, "on"), warn)
 	}
-	add(uiText("hdr_hidden", nil, "hidden"), hidden, value)
-	add(uiText("hdr_selected", nil, "sel"), strconv.Itoa(len(m.panes[m.infoSourceIndex()].LocalSelection)), value)
-	g := strconv.Itoa(len(m.globalSelection)) + m.renderGlobalHeaderMarks()
-	add(uiText("hdr_global", nil, "global"), g, value)
 	if q := len(m.queue.Tasks) + len(m.shiftQueue.Tasks); q > 0 {
 		add(uiText("hdr_queue", nil, "queue"), strconv.Itoa(q), warn)
-	} else {
-		add(uiText("hdr_queue", nil, "queue"), "0", value)
 	}
-	add(uiText("hdr_policy", nil, "policy"), string(m.queuePolicy), value)
+	if m.queuePolicy != ops.ConflictSkip {
+		add(uiText("hdr_policy", nil, "existing files"), string(m.queuePolicy), warn)
+	}
+	if n := len(m.globalSelection); n > 0 {
+		add(uiText("hdr_global", nil, "global selection"), strconv.Itoa(n), warn)
+	}
+	if f := strings.TrimSpace(m.globalFilter + " " + m.globalExtFilter); f != "" {
+		add(uiText("hdr_filter", nil, "filter"), safeName(f), warn)
+	}
 	if b := m.gitHeader(); b != "" {
 		add(uiText("hdr_git", nil, "git"), b, value)
 	}
 	if m.workspace != "" {
-		add(uiText("hdr_workspace", nil, "ws"), safeName(m.workspace), value)
+		add(uiText("hdr_workspace", nil, "workspace"), safeName(m.workspace), value)
 	}
-	add(uiText("hdr_panes", nil, "panes"), strconv.Itoa(len(m.panes))+" "+strings.ToLower(layoutLabel(m.currentLayout())), value)
+	if m.cfg.ShowHidden {
+		add(uiText("hdr_hidden", nil, "hidden files"), uiText("hdr_on", nil, "on"), value)
+	}
+	if n := len(m.panes); n != 2 || m.currentLayout() != layoutDual {
+		add(uiText("hdr_panes", nil, "panes"), strconv.Itoa(n)+" "+strings.ToLower(layoutLabel(m.currentLayout())), value)
+	}
 	if m.utilityVisible && len(m.utilityTabs) > 0 {
 		add(uiText("hdr_utility", nil, "util"), m.utilityTabs[m.utilityIndex], value)
-	}
-	if m.blockingMode {
-		add(uiText("hdr_blocking", nil, "blocking"), uiText("hdr_on", nil, "on"), warn)
 	}
 	return strings.Join(parts, sep)
 }

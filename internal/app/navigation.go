@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -138,7 +139,18 @@ func (m *model) applyLocalListing(p *pane, l listing) {
 			IsDir: true,
 		}}, filtered...)
 	}
+	if m.sortModes[m.sortIndex] == fs.SortSize && len(m.dirSizes) > 0 {
+		m.sortListing(filtered)
+	}
+	// After a refresh the cursor stays on its item, wherever that is now.
+	at := ""
+	if p.Cursor >= 0 && p.Cursor < len(p.Entries) && p.Entries[p.Cursor].Name != ".." {
+		at = p.Entries[p.Cursor].Path
+	}
 	p.Entries = filtered
+	if i := slices.IndexFunc(p.Entries, func(e fs.Entry) bool { return e.Path == at }); at != "" && i >= 0 {
+		p.Cursor = i
+	}
 	if p.Cursor >= len(p.Entries) {
 		p.Cursor = max(0, len(p.Entries)-1)
 	}
@@ -286,7 +298,12 @@ func (m *model) jumpToLast() {
 
 func (m *model) page(delta int) {
 	rows := m.paneRows()
-	m.moveCursor(delta * rows)
+	for _, r := range m.paneRects() {
+		if r.idx == m.activePane {
+			rows = r.rows
+		}
+	}
+	m.moveCursor(delta * max(1, rows-1)) // one row stays visible for context
 }
 
 func (m *model) handleTypedJump(runes []rune) {
@@ -723,9 +740,53 @@ func localDrives() []string {
 }
 
 func (m *model) toggleSort() {
-	m.sortIndex = (m.sortIndex + 1) % len(m.sortModes)
-	m.refreshAll()
-	m.status = uiText("m_status_sort", map[string]any{"Sort": m.sortModes[m.sortIndex]}, "Sort: "+string(m.sortModes[m.sortIndex]))
+	m.setSort(m.sortModes[(m.sortIndex+1)%len(m.sortModes)], m.cfg.SortAsc)
+}
+
+// sortByColumn sorts by the clicked column, or reverses the order when it already does.
+func (m *model) sortByColumn(mode fs.SortMode) {
+	asc := m.cfg.SortAsc
+	if m.sortModes[m.sortIndex] == mode {
+		asc = !asc
+	}
+	m.setSort(mode, asc)
+}
+
+func (m *model) setSort(mode fs.SortMode, asc bool) {
+	m.sortIndex = max(0, slices.Index(m.sortModes, mode))
+	m.cfg.SortAsc = asc
+	m.resortPanes()
+	m.status = uiText("m_status_sort", map[string]any{"Sort": mode, "Asc": asc}, "Sort: "+string(mode)+" "+m.sortArrow())
+}
+
+// resortPanes orders the listings already in memory; nothing is read again, so sorting a
+// slow remote folder is instant. The cursor stays on its item.
+func (m *model) resortPanes() {
+	for i := range m.panes {
+		p := &m.panes[i]
+		if p.isInfo() || !hasDetails(*p) || len(p.Entries) == 0 {
+			continue
+		}
+		at := ""
+		if p.Cursor >= 0 && p.Cursor < len(p.Entries) {
+			at = p.Entries[p.Cursor].Path
+		}
+		// A new backing array: frames and folder totals are cached per listing.
+		p.Entries = slices.Clone(p.Entries)
+		m.sortListing(p.Entries)
+		p.Cursor = max(0, slices.IndexFunc(p.Entries, func(e fs.Entry) bool { return e.Path == at }))
+	}
+}
+
+// sortListing sorts a pane's listing, leaving a leading ".." in place. Folders whose size
+// was measured (Alt+S) take part in sorting by size.
+func (m *model) sortListing(entries []fs.Entry) {
+	if len(entries) > 0 && entries[0].Name == ".." {
+		entries = entries[1:]
+	}
+	fs.SortEntriesSized(entries, m.sortModes[m.sortIndex], m.cfg.SortAsc, func(path string) int64 {
+		return m.dirSizes[path].Bytes
+	})
 }
 
 func (m *model) refresh() {

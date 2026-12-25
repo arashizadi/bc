@@ -44,6 +44,22 @@ func fnButton(key, label string, w int) string {
 	return kc + body + " "
 }
 
+// fnButtonTight is fnButton without the "F" and the gaps, for narrow terminals.
+func fnButtonTight(key, label string, w int) string {
+	labelW := max(0, w-ansi.StringWidth(key))
+	if label == "" {
+		return mutedText(key) + strings.Repeat(" ", labelW)
+	}
+	return keyCap(key) + lipgloss.NewStyle().Background(colButton).Foreground(colButtonText).
+		Render(fitCut(label, labelW))
+}
+
+// fitCut cuts or pads s to w cells, without an ellipsis.
+func fitCut(s string, w int) string {
+	s = ansi.Truncate(s, w, "")
+	return s + strings.Repeat(" ", max(0, w-ansi.StringWidth(s)))
+}
+
 // keyHints renders "key, description" pairs as key caps with plain descriptions, wrapped
 // to width w.
 func keyHints(w int, pairs ...string) string {

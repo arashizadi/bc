@@ -658,6 +658,8 @@ func (m *model) handleAction(msg tea.KeyPressMsg, action KeyAction) (tea.Cmd, bo
 		m.refreshAll()
 	case ActionSort:
 		m.toggleSort()
+	case ActionSortReverse:
+		m.setSort(m.sortModes[m.sortIndex], !m.cfg.SortAsc)
 	case ActionToggleLocalSelection:
 		m.toggleLocalSelection()
 	case ActionToggleGlobalSelection:

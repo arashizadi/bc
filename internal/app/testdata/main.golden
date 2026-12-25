@@ -1,11 +1,12 @@
-bc Tab 1 sort name · hidden off · sel 0 · global 0 · queue 0 · policy skip · panes 2 tiled
+bc Tab 1
 ╭ ╮╭ ╮
 │ <ROOT> ││ <ROOT> › src │
+│ Name ▲ Size Modified ││ Name ▲ Size Modified │
 │ 📁 ../ ││ 📁 ../ │
-│ 📁 docs/ ││ 🐹 main.go │
-│ 📁 src/ ││ │
-│ 📄 notes.txt ││ │
-│ 🖼 photo.png ││ │
+│ 📁 docs/ 2026-01-02 03:04 ││ 🐹 main.go 7B 2026-01-02 03:04 │
+│ 📁 src/ 2026-01-02 03:04 ││ │
+│ 📄 notes.txt 7B 2026-01-02 03:04 ││ │
+│ 🌄 photo.png 7B 2026-01-02 03:04 ││ │
 │ ││ │
 │ ││ │
 │ ││ │
@@ -16,7 +17,8 @@ bc Tab 1 sort name · hidden off · sel 0 · global 0 · queue 0 · policy skip 
 │ ││ │
 │ ││ │
 │ ││ │
-│ dir | size:- | ext: | mod:- ││ dir | size:- | ext: | mod:- │
+│ ││ │
+│ 2 folders, 2 files · 14B 1/5 ││ 0 folders, 1 file · 7B 1/2 │
 ╰ ╯╰ ╯
 Ready
  ⇧ ^ F1 Help F2 Rename F3 Search F4 Monitor F5 Refresh F6 Connect F7 Move F8 Copy F9 Paste F10 Quit F11 Panes F12 Prefs

@@ -46,6 +46,7 @@ type pane struct {
 	HistoryForward []string
 	Loading        bool   // a (remote or slow local) listing is in flight
 	Mode           string // paneModeNav (default) or paneModeInfo
+	Top            int    // first visible row (see scrollStart)
 	SelectPath     string // entry to put the cursor on when a pending listing arrives
 }
 
@@ -62,9 +63,11 @@ type model struct {
 	cfg             config.Config
 	panes           []pane
 	activePane      int
-	prevPane        int // previously focused navigator: the copy/move target
-	paneStart       int // first visible pane in the accordion layout
-	panesPerScreen  int // accordion: minimum panes shown side by side
+	prevPane        int                  // previously focused navigator: the copy/move target
+	paneStart       int                  // first visible pane in the accordion layout
+	panesPerScreen  int                  // accordion: minimum panes shown side by side
+	freeSpaces      map[string]freeSpace // by volume (see freespace.go)
+	freePending     map[string]bool
 	infoCache       infoView
 	infoScroll      int
 	kubeItems       map[string]kubeItem // details of listed kube objects, by pane path

@@ -74,6 +74,7 @@ func applyTheme(t theme.Tokens) {
 	localSelStyle = lipgloss.NewStyle().Background(tokenColor(t.SelectionLocal)).Foreground(tokenColor(t.SelectionLocalF))
 	globalSelStyle = lipgloss.NewStyle().Background(tokenColor(t.SelectionGlobal)).Foreground(tokenColor(t.SelectionGlobF))
 	queuedStyle = lipgloss.NewStyle().Foreground(tokenColor(t.Queued))
+	buildPaneStyles()
 }
 
 // modalStyle is the shared frame for prompt-like overlays.

@@ -95,7 +95,20 @@ func (m model) render() string {
 	if m.helpVisible {
 		out = overlayCentered(out, m.renderHelpOverlay())
 	}
-	return out + "\n" + m.renderFKeyBar()
+	return fitHeight(out, m.height-1) + "\n" + m.renderFKeyBar()
+}
+
+// fitHeight makes s exactly h lines, so the function keys always sit on the last screen row
+// (where clicks look for them) and the terminal never scrolls.
+func fitHeight(s string, h int) string {
+	n := strings.Count(s, "\n") + 1
+	if n < h {
+		return s + strings.Repeat("\n", h-n)
+	}
+	for ; n > max(1, h); n-- {
+		s = s[:strings.LastIndexByte(s, '\n')]
+	}
+	return s
 }
 
 // renderBase draws everything above the footer except overlays (dialogs are centered on it).
@@ -149,7 +162,7 @@ func truncateLeft(s string, w int) string {
 
 // paneRows is the number of entry rows that fit after all fixed and optional chrome rows.
 func (m model) paneRows() int {
-	chrome := 9
+	chrome := paneChrome + 3 // header, status, and function keys
 	if m.showMonitorBar {
 		chrome++
 	}
@@ -173,52 +186,6 @@ func (m model) renderBlockingModal() string {
 	return modal.Render(body)
 }
 
-func (m model) selectedEntryMetaForPane(p pane) string {
-	if len(p.Entries) == 0 || p.Cursor < 0 || p.Cursor >= len(p.Entries) {
-		return ""
-	}
-	e := p.Entries[p.Cursor]
-	if strings.HasPrefix(e.Path, kubeScheme) && e.Name != ".." {
-		return m.kubeEntryMeta(e)
-	}
-	kind := "file"
-	if e.IsDir {
-		kind = "dir"
-	}
-	ext := e.Ext
-	if ext == "" && !e.IsDir {
-		ext = "-"
-	}
-	size := "-"
-	if !e.IsDir {
-		size = humanSize(e.Size)
-	} else if l := m.dirSizeLabel(e.Path); l != "" {
-		size = l
-	}
-	mod := "-"
-	if !e.ModTime.IsZero() {
-		mod = e.ModTime.Local().Format(time.DateTime)
-	}
-	return kind + " | size:" + size + " | ext:" + ext + " | mod:" + mod
-}
-
-func (m model) renderGlobalHeaderMarks() string {
-	parts := make([]string, 0, 3)
-	if len(m.globalSelection) > 0 {
-		parts = append(parts, lipgloss.NewStyle().Foreground(colWarning).Bold(true).Render("[GSEL]"))
-	}
-	if m.globalFilter != "" {
-		parts = append(parts, lipgloss.NewStyle().Foreground(colSuccess).Bold(true).Render("[GF:"+m.globalFilter+"]"))
-	}
-	if m.globalExtFilter != "" {
-		parts = append(parts, lipgloss.NewStyle().Foreground(colBorderFocused).Bold(true).Render("[GEXT:"+m.globalExtFilter+"]"))
-	}
-	if len(parts) == 0 {
-		return ""
-	}
-	return " " + strings.Join(parts, " ")
-}
-
 func humanSize(n int64) string {
 	if n < 1024 {
 		return strconv.FormatInt(n, 10) + "B"
@@ -234,129 +201,6 @@ func humanSize(n int64) string {
 		return strconv.FormatInt(n, 10) + units[u]
 	}
 	return strconv.FormatFloat(v, 'f', 1, 64) + units[u]
-}
-
-func (m model) renderPane(p pane, focused bool, width, rows int) string {
-	if width < 24 {
-		width = 24
-	}
-	pathLine := safeName(filepath.Clean(p.Path))
-	if p.Path == myComputerPath || strings.HasPrefix(p.Path, kubeScheme) || isArcPath(p.Path) {
-		pathLine = safeName(displayPath(p.Path))
-	}
-	if p.Filter != "" || p.ExtFilter != "" {
-		pathLine = renderUI("pane_path", map[string]any{
-			"Path":   pathLine,
-			"Filter": p.Filter,
-			"Ext":    p.ExtFilter,
-		})
-	}
-	// Text area inside the border and padding; every row is clipped to it so long
-	// paths or names never wrap and both panes keep the same height.
-	textW := max(1, width-4)
-	if p.Filter == "" && p.ExtFilter == "" {
-		pathLine, _ = breadcrumbLine(m.breadcrumbs(p.Path), textW)
-	}
-	lines := []string{headerStyle.Render(truncateLeft(pathLine, textW))}
-	filteredIdx := make([]int, 0, len(p.Entries))
-	jumpFilterActive := focused && m.jumpBuffer != "" && time.Now().Before(m.jumpUntil)
-	if jumpFilterActive {
-		pat := strings.ToLower(m.jumpBuffer)
-		for i := range p.Entries {
-			if strings.HasPrefix(strings.ToLower(p.Entries[i].Name), pat) {
-				filteredIdx = append(filteredIdx, i)
-			}
-		}
-	}
-	if p.Error != "" {
-		lines = append(lines, renderUI("pane_error", map[string]any{"Error": safeName(p.Error)}))
-	} else if p.Loading && len(p.Entries) == 0 {
-		lines = append(lines, renderUI("pane_loading", nil))
-	} else if len(p.Entries) == 0 || (jumpFilterActive && len(filteredIdx) == 0) {
-		lines = append(lines, renderUI("pane_empty", nil))
-	} else {
-		maxRows := rows
-		entriesN := len(p.Entries)
-		cursorPos := p.Cursor
-		if jumpFilterActive {
-			entriesN = len(filteredIdx)
-			cursorPos = 0
-			for j, idx := range filteredIdx {
-				if idx == p.Cursor {
-					cursorPos = j
-					break
-				}
-			}
-		}
-		start := max(0, cursorPos-maxRows/2)
-		end := min(entriesN, start+maxRows)
-		for row := start; row < end; row++ {
-			i := row
-			if jumpFilterActive {
-				i = filteredIdx[row]
-			}
-			e := p.Entries[i]
-			name := safeName(e.Name)
-			if e.IsDir {
-				name = dirStyle.Render(name + "/")
-			} else if e.CloudOnly {
-				name += mutedText(" ☁")
-			}
-			icon := ""
-			lineTpl := "entry_line_no_icon"
-			if m.renderIcons {
-				icon = iconForEntry(e.Name, e.IsDir)
-				lineTpl = "entry_line"
-				if m.queue.IsQueued(e.Path) {
-					icon = queuedStyle.Render(icon)
-				}
-			}
-			// Rows are assembled directly: running a template per row per frame was a
-			// measurable share of frame time.
-			line := name
-			if lineTpl == "entry_line" {
-				line = icon + " " + name
-			}
-			if _, ok := p.LocalSelection[e.Path]; ok {
-				line = localSelStyle.Render(line)
-			} else if _, ok := m.globalSelection[e.Path]; ok {
-				line = globalSelStyle.Render(line)
-			}
-			if it, ok := m.kubeItems[e.Path]; ok && it.Status != "" {
-				line = withRightStatus(line, it.Status, it.Warn, textW)
-			} else if l := m.dirSizeLabel(e.Path); e.IsDir && l != "" {
-				line = withRightStatus(line, l, false, textW)
-			} else if g := m.gitMark(e.Path, e.IsDir); g != "" {
-				line = withRightStatus(line, g, g == "U" || g == "D", textW)
-			}
-			if cellWidth(line) > textW {
-				line = ansi.Truncate(line, textW, "…")
-			}
-			if i == p.Cursor && focused {
-				line = cursorStyle.Render(line)
-			}
-			lines = append(lines, line)
-		}
-	}
-	// Entry rows were clipped as they were built; clip the remaining header/message rows.
-	for i := range min(2, len(lines)) {
-		if cellWidth(lines[i]) > textW {
-			lines[i] = ansi.Truncate(lines[i], textW, "…")
-		}
-	}
-	for len(lines) < 1+rows {
-		lines = append(lines, "")
-	}
-
-	meta := m.selectedEntryMetaForPane(p)
-	if cellWidth(meta) > textW {
-		meta = ansi.Truncate(meta, textW, "...")
-	}
-	metaLine := lipgloss.NewStyle().Foreground(colMuted).Render(meta)
-	lines = append(lines, metaLine)
-
-	// Lip Gloss v2 widths include border and padding, so width is the pane's total width.
-	return drawBox(strings.Join(lines, "\n"), width, paneBox(focused, false))
 }
 
 func (m model) renderPromptModal() string {
