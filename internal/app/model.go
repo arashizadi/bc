@@ -193,7 +193,11 @@ type model struct {
 	gitStale           bool               // panes changed: refresh git status
 	gitDue             bool               // a gitDueMsg is on its way
 	cmdSeq             int
-	paletteRuns        []int  // run IDs at the top of the Ctrl+R palette
+	paletteRuns        []int          // run IDs at the top of the Ctrl+R palette
+	savedUser          userdata.State // user data as last read or written
+	savedConns         []remote.Profile
+	savedLayouts       []config.GridLayout
+	configErr          error  // why the last change to config.yaml was not saved
 	themeOverride      string // preset chosen in Preferences; "" follows config
 	renderShadows      bool
 	renderIcons        bool
@@ -370,14 +374,6 @@ func runTea(cfg config.Config) error {
 }
 
 func newModel(cfg config.Config) (model, error) {
-	wd, err := os.Getwd()
-	if err != nil {
-		return model{}, err
-	}
-	wd, err = filepath.Abs(wd)
-	if err != nil {
-		return model{}, err
-	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return model{}, err
@@ -385,6 +381,10 @@ func newModel(cfg config.Config) (model, error) {
 	home, err = filepath.Abs(home)
 	if err != nil {
 		return model{}, err
+	}
+	wd, err := os.Getwd()
+	if err != nil {
+		wd = home // the folder bc was started in is gone
 	}
 
 	m := model{
@@ -411,6 +411,7 @@ func newModel(cfg config.Config) (model, error) {
 		previewBackend:   mediaBackendFull,
 		renameSelectBase: true,
 		enableMouse:      true,
+		reducedMotion:    cfg.ReducedMotion,
 		utilityTabs:      []string{"monitors", "terminal", "ai-chat", "connections"},
 		observedKeys:     map[string]int{},
 		connLastUsed:     map[string]time.Time{},
@@ -473,8 +474,12 @@ func newModel(cfg config.Config) (model, error) {
 	}
 	if ud, err := userdata.Ensure(cfg.UserDataPath, udDefaults); err == nil {
 		m.applyUserData(ud)
+	} else {
+		log.Warn("user data", "error", err)
+		m.status = uiText("st_state_unreadable", map[string]any{"Error": err.Error()}, "Preferences could not be read: "+err.Error())
 	}
-	m.reducedMotion = cfg.ReducedMotion
+	m.savedUser = m.userState()
+	m.rememberConfig()
 	toolOverrides = cfg.Tools
 	m.remotePool = remote.NewPool()
 	m.authEvents = make(chan tea.Msg, 8)

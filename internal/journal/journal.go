@@ -4,7 +4,6 @@ package journal
 
 import (
 	"bytes"
-	"encoding/json/v2"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,6 +11,7 @@ import (
 	"time"
 
 	"github.com/arash/bc/internal/ops"
+	"github.com/arash/bc/internal/statefile"
 )
 
 // Status of a journaled operation.
@@ -76,7 +76,7 @@ func (j *Journal) Append(e Entry) error {
 	if e.Time.IsZero() {
 		e.Time = time.Now()
 	}
-	line, err := json.Marshal(e)
+	line, err := statefile.Marshal(e)
 	if err != nil {
 		return err
 	}
@@ -157,7 +157,7 @@ func (j *Journal) readAll() ([]Entry, error) {
 	// One entry can be long: it lists every item of its job.
 	for line := range bytes.Lines(b) {
 		var e Entry
-		if json.Unmarshal(line, &e) == nil {
+		if statefile.Unmarshal(line, &e) == nil {
 			all = append(all, e)
 		}
 	}

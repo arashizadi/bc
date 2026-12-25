@@ -3,6 +3,7 @@ package app
 import (
 	"image/color"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 
@@ -246,16 +247,60 @@ func (m *model) saveSession() {
 
 // saveConfigKeys writes only the named settings (e.g. "connections") into config.yaml; the
 // rest of the file, comments included, is left as the user wrote it.
+//
+// Connections and layouts added to the file since bc read it (in an editor, or by another
+// bc) are kept.
 func (m *model) saveConfigKeys(keys ...string) {
-	if err := saveConfigKeysFunc(m.cfg, keys...); err != nil {
-		m.status = uiText("st_config_save_failed", map[string]any{"Value": err.Error()}, "Config save failed: "+err.Error())
+	if disk, err := config.Load(); err == nil && m.cfg.Source != "" && fileExists(disk.Source) {
+		m.cfg.Connections = userdata.MergeList(m.savedConns, m.cfg.Connections, disk.Connections)
+		m.cfg.Layouts = userdata.MergeList(m.savedLayouts, m.cfg.Layouts, disk.Layouts)
 	}
+	if m.configErr = saveConfigKeysFunc(m.cfg, keys...); m.configErr == nil {
+		m.rememberConfig()
+	}
+	m.status = m.savedStatus("")
+}
+
+// savedStatus is the message after a change to config.yaml: done, or why it was not saved.
+func (m *model) savedStatus(done string) string {
+	if err := m.configErr; err != nil {
+		return uiText("st_config_save_failed", map[string]any{"Value": err.Error()}, "Config save failed: "+err.Error())
+	}
+	return done
+}
+
+// rememberConfig notes the lists as config.yaml holds them now.
+func (m *model) rememberConfig() {
+	m.savedConns, m.savedLayouts = slices.Clone(m.cfg.Connections), slices.Clone(m.cfg.Layouts)
+}
+
+func fileExists(p string) bool {
+	st, err := os.Stat(p)
+	return err == nil && st.Mode().IsRegular()
 }
 
 // saveConfigKeysFunc is replaced in tests that must not write a config file.
 var saveConfigKeysFunc = config.SaveKeys
 
+// saveUserData writes the preferences, bookmarks and visits, keeping what other bc windows
+// saved in the meantime.
 func (m *model) saveUserData() {
+	mine := m.userState()
+	st := mine
+	if disk, ok, err := userdata.Load(m.cfg.UserDataPath); ok && err == nil {
+		st = userdata.Merge(m.savedUser, mine, disk)
+	}
+	if err := userdata.Save(m.cfg.UserDataPath, st); err != nil {
+		log.Warn("user data", "error", err)
+		return
+	}
+	m.bookmarks, m.visits = slices.Clone(st.Bookmarks), maps.Clone(st.Visits)
+	mine.Bookmarks, mine.Visits = st.Bookmarks, st.Visits
+	m.savedUser = mine
+}
+
+// userState is what the user data file keeps.
+func (m *model) userState() userdata.State {
 	keyOverrides := map[string]string{}
 	for a, combo := range m.keyActionToCombo {
 		def := m.baseKeyBindings[a]
@@ -263,7 +308,7 @@ func (m *model) saveUserData() {
 			keyOverrides[actionName(a)] = combo
 		}
 	}
-	_ = userdata.Save(m.cfg.UserDataPath, userdata.State{
+	return userdata.State{
 		RenderShadows:       m.renderShadows,
 		RenderIcons:         m.renderIcons,
 		PreviewOnEnter:      m.previewOnEnter,
@@ -283,9 +328,9 @@ func (m *model) saveUserData() {
 		ReducedMotion:       m.reducedMotion,
 		KeyOverrides:        keyOverrides,
 		KeymapPreset:        m.keymapOverride,
-		Bookmarks:           m.bookmarks,
-		Visits:              m.visits,
-	})
+		Bookmarks:           slices.Clone(m.bookmarks),
+		Visits:              maps.Clone(m.visits),
+	}
 }
 
 func (m *model) applyUserData(st userdata.State) {

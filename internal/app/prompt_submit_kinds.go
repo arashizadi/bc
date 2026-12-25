@@ -193,7 +193,7 @@ func (m *model) submitConnectionsChoice(choice string) bool {
 				if name == "" {
 					name = m.connEditPending.User + "@" + m.connEditPending.Host
 				}
-				m.status = uiText("m_status_connection_edited", map[string]any{"Name": name}, "Connection updated: "+name)
+				m.status = m.savedStatus(uiText("m_status_connection_edited", map[string]any{"Name": name}, "Connection updated: "+name))
 				m.openConnectionsRoot()
 				return true
 			}
@@ -251,7 +251,7 @@ func (m *model) submitConnectionsInput(input string, p *pane) bool {
 		}
 		m.cfg.Connections[m.connEditIndex] = updated
 		m.saveConfigKeys("connections")
-		m.status = uiText("m_status_connection_edited", map[string]any{"Name": name}, "Connection updated: "+name)
+		m.status = m.savedStatus(uiText("m_status_connection_edited", map[string]any{"Name": name}, "Connection updated: "+name))
 		m.openConnectionsRoot()
 		return true
 	case "add_ssh_name":
@@ -306,7 +306,7 @@ func (m *model) submitConnectionsInput(input string, p *pane) bool {
 			KeyPath: m.connDraftKeyPath,
 		})
 		m.saveConfigKeys("connections")
-		m.status = uiText("m_status_connection_added_typed", map[string]any{"Name": m.connDraftName, "Type": "ssh"}, "Connection added: "+m.connDraftName+" (ssh)")
+		m.status = m.savedStatus(uiText("m_status_connection_added_typed", map[string]any{"Name": m.connDraftName, "Type": "ssh"}, "Connection added: "+m.connDraftName+" (ssh)"))
 		m.openConnectionsRoot()
 		return true
 	}
@@ -341,7 +341,7 @@ func (m *model) submitConnectionsInput(input string, p *pane) bool {
 		KeyPath: keyPath,
 	})
 	m.saveConfigKeys("connections")
-	m.status = uiText("m_status_connection_added_typed", map[string]any{"Name": name, "Type": m.addConnType}, "Connection added: "+name+" ("+m.addConnType+")")
+	m.status = m.savedStatus(uiText("m_status_connection_added_typed", map[string]any{"Name": name, "Type": m.addConnType}, "Connection added: "+name+" ("+m.addConnType+")"))
 	m.openConnectionsRoot()
 	return true
 }

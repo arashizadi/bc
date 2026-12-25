@@ -1,13 +1,12 @@
 package userdata
 
 import (
-	"encoding/json/jsontext"
-	"encoding/json/v2"
 	"fmt"
-	"os"
+	"maps"
 	"time"
+	"unicode/utf8"
 
-	"github.com/arash/bc/internal/atomicfile"
+	"github.com/arash/bc/internal/statefile"
 )
 
 // State stores persisted user preferences/settings.
@@ -44,11 +43,11 @@ type Visit struct {
 
 // Save writes user state to disk in JSON format.
 func Save(path string, state State) error {
-	b, err := json.Marshal(state, jsontext.WithIndent("  "))
-	if err != nil {
-		return err
-	}
-	if err := atomicfile.WriteFile(path, b, 0o644); err != nil {
+	// JSON cannot hold these names, so they could not be opened again; two of them could
+	// even become the same key.
+	state.Visits = maps.Clone(state.Visits)
+	maps.DeleteFunc(state.Visits, func(p string, _ Visit) bool { return !utf8.ValidString(p) })
+	if err := statefile.Save(path, state); err != nil {
 		return fmt.Errorf("write user data: %w", err)
 	}
 	return nil
@@ -56,15 +55,9 @@ func Save(path string, state State) error {
 
 // Load reads user state from disk and returns (state, found, error).
 func Load(path string) (State, bool, error) {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return State{}, false, nil
-		}
-		return State{}, false, err
-	}
 	var state State
-	if err := json.Unmarshal(b, &state); err != nil {
+	found, err := statefile.Load(path, &state)
+	if !found {
 		return State{}, false, err
 	}
 	return state, true, nil

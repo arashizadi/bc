@@ -68,6 +68,12 @@ Fixes and features from the [2026-11 audit](docs/AUDIT-2026-11.md).
   were hosts, and a GPU reading disappears when nvidia-smi ends.
 - Search with ripgrep finds matches in files whose names are not valid UTF-8.
 - `bc doctor` checks the variable named in `ai.api_key_env`.
+- Two bc windows no longer overwrite each other's preferences, bookmarks and connections,
+  and edits made to `config.yaml` while bc runs are kept.
+- A damaged state file is kept as `.damaged` and reported instead of silently replaced.
+- A connection or preference that could not be saved is no longer reported as saved; the
+  reduced motion choice survives a restart.
+- bc starts when the current folder no longer exists.
 
 ### New features
 

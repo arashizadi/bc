@@ -282,7 +282,7 @@ func (m *model) submitPaneManagerPrompt(kind prompt.Kind, choice string) bool {
 			m.cfg.Layouts = append(m.cfg.Layouts[:i], m.cfg.Layouts[i+1:]...)
 			m.saveConfigKeys("layouts")
 			m.wmTplSel = max(0, m.wmTplSel-1)
-			m.status = uiText("wm_template_deleted", map[string]any{"Name": name}, "Deleted template "+name)
+			m.status = m.savedStatus(uiText("wm_template_deleted", map[string]any{"Name": name}, "Deleted template "+name))
 		}
 		m.reopenWindowManager(wmSecTemplates)
 	case prompt.KindLayoutName:
@@ -318,7 +318,7 @@ func (m *model) saveGridTemplate(name string) {
 	m.saveConfigKeys("layouts")
 	m.grid.Name = name
 	m.wmTplSel = len(gridPresets) + idx
-	m.status = uiText("wm_template_saved", map[string]any{"Name": name}, "Saved template "+name)
+	m.status = m.savedStatus(uiText("wm_template_saved", map[string]any{"Name": name}, "Saved template "+name))
 	m.reopenWindowManager(wmSecTemplates)
 }
 

@@ -1,8 +1,6 @@
 package app
 
 import (
-	"encoding/json/jsontext"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"os"
@@ -12,9 +10,9 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/arash/bc/internal/atomicfile"
 	"github.com/arash/bc/internal/prompt"
 	"github.com/arash/bc/internal/session"
+	"github.com/arash/bc/internal/statefile"
 	"github.com/arash/bc/internal/tabs"
 )
 
@@ -39,16 +37,9 @@ func loadWorkspaces(path string) ([]workspace, error) {
 	if path == "" {
 		return nil, nil
 	}
-	b, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
 	var ws []workspace
-	if err := json.Unmarshal(b, &ws); err != nil {
-		return nil, fmt.Errorf("workspaces.json: %w", err)
+	if _, err := statefile.Load(path, &ws); err != nil {
+		return nil, err
 	}
 	return ws, nil
 }
@@ -58,11 +49,7 @@ func saveWorkspaces(path string, ws []workspace) error {
 		return errors.New("no place to save workspaces")
 	}
 	slices.SortFunc(ws, func(a, b workspace) int { return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
-	b, err := json.Marshal(ws, jsontext.WithIndent("  "))
-	if err != nil {
-		return err
-	}
-	return atomicfile.WriteFile(path, b, 0o644)
+	return statefile.Save(path, ws)
 }
 
 // sessionState is a snapshot of the window: what the session file and workspaces keep.

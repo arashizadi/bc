@@ -1,12 +1,9 @@
 package session
 
 import (
-	"encoding/json/jsontext"
-	"encoding/json/v2"
 	"fmt"
-	"os"
 
-	"github.com/arash/bc/internal/atomicfile"
+	"github.com/arash/bc/internal/statefile"
 	"github.com/arash/bc/internal/tabs"
 )
 
@@ -31,11 +28,7 @@ type State struct {
 
 // Save writes session state to disk in JSON format.
 func Save(path string, state State) error {
-	b, err := json.Marshal(state, jsontext.WithIndent("  "))
-	if err != nil {
-		return err
-	}
-	if err := atomicfile.WriteFile(path, b, 0o644); err != nil {
+	if err := statefile.Save(path, state); err != nil {
 		return fmt.Errorf("write session: %w", err)
 	}
 	return nil
@@ -43,15 +36,9 @@ func Save(path string, state State) error {
 
 // Load reads session state from disk and returns (state, found, error).
 func Load(path string) (State, bool, error) {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return State{}, false, nil
-		}
-		return State{}, false, err
-	}
 	var state State
-	if err := json.Unmarshal(b, &state); err != nil {
+	found, err := statefile.Load(path, &state)
+	if !found {
 		return State{}, false, err
 	}
 	return state, true, nil

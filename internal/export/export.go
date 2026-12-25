@@ -48,7 +48,7 @@ func Ext(format string) string {
 func Render(r Report, format string) ([]byte, error) {
 	switch format {
 	case "json":
-		return json.Marshal(r, jsontext.WithIndent("  "))
+		return json.Marshal(r, jsontext.WithIndent("  "), jsontext.AllowInvalidUTF8(true))
 	case "markdown":
 		return markdown(r), nil
 	case "html":
