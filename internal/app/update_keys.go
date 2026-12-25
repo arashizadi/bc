@@ -3,6 +3,8 @@ package app
 import (
 	"fmt"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -212,7 +214,7 @@ func (m *model) handleSearchKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 			textMoveCursor(m.searchReplace, &m.searchReplaceCur, &m.searchReplaceSel, 1, true)
 			return nil, true
 		}
-	case "home", "ctrl+a":
+	case "home": // Ctrl+A replaces all here
 		if m.searchFocus == 0 {
 			textMoveBoundary(m.searchQuery, &m.searchQueryCur, &m.searchQuerySel, false, false)
 			return nil, true
@@ -221,7 +223,7 @@ func (m *model) handleSearchKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 			textMoveBoundary(m.searchReplace, &m.searchReplaceCur, &m.searchReplaceSel, false, false)
 			return nil, true
 		}
-	case "end", "ctrl+e":
+	case "end": // Ctrl+E switches match case here
 		if m.searchFocus == 0 {
 			textMoveBoundary(m.searchQuery, &m.searchQueryCur, &m.searchQuerySel, true, false)
 			return nil, true
@@ -332,17 +334,7 @@ func (m *model) handleSearchKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		}
 	}
 	if editedSearch && searchWasQuery {
-		q := strings.TrimSpace(m.searchQuery)
-		if q == "" {
-			m.searchResults = nil
-			m.searchSelected = 0
-			m.status = uiText("st_type_to_search", nil, "Type to search")
-			return nil, true
-		}
-		m.searchReqSeq++
-		seq := m.searchReqSeq
-		root := m.active().Path
-		return searchAsyncCmd(seq, root, q, m.searchOptions()), true
+		return m.searchQueryChanged(), true
 	}
 	if msg.String() != "ctrl+a" {
 		m.replacePlan = nil // any other key cancels a pending replace-all
@@ -396,10 +388,85 @@ func (m *model) handleSearchKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	return nil, false
 }
 
+// typeAheadList reports whether the open choice dialog filters its options as the user types.
+func (m *model) typeAheadList() bool {
+	if !m.prompts.ConfirmMode {
+		return false
+	}
+	switch m.prompts.Kind {
+	case prompt.KindPick, prompt.KindCmdHistory:
+		return true
+	case prompt.KindConnections:
+		return m.connectionMode == "existing"
+	}
+	return false
+}
+
+// pasteText puts pasted text into the text field that has the focus. It is never handled
+// as keys: pasting the word "delete" or "enter" must not press that key.
+func (m *model) pasteText(text string) tea.Cmd {
+	if m.prompts.Kind == prompt.KindAuth && !m.prompts.ConfirmMode {
+		// Secrets are kept exactly as they are, but for the line end copied along.
+		m.promptInsertRunes([]rune(strings.TrimRight(text, "\r\n")))
+		return nil
+	}
+	text = strings.TrimSpace(lineBreaks.ReplaceAllString(text, " "))
+	if text == "" {
+		return nil
+	}
+	rs := []rune(text)
+	switch {
+	case m.helpVisible:
+		textInsert(&m.helpQuery, &m.helpCursor, &m.helpSelAnchor, rs)
+		m.helpSelectContext()
+	case m.prompts.Kind == prompt.KindSearch && m.searchFocus == 0:
+		m.replacePlan = nil
+		textInsert(&m.searchQuery, &m.searchQueryCur, &m.searchQuerySel, rs)
+		return m.searchQueryChanged()
+	case m.prompts.Kind == prompt.KindSearch && m.searchFocus == 1:
+		m.replacePlan = nil
+		textInsert(&m.searchReplace, &m.searchReplaceCur, &m.searchReplaceSel, rs)
+	case m.typeAheadList():
+		switch m.prompts.Kind {
+		case prompt.KindConnections:
+			m.handleConnectionsTypeAhead(rs)
+		case prompt.KindCmdHistory:
+			m.handleCommandHistoryTypeAhead(rs)
+		case prompt.KindPick:
+			m.pickType(rs)
+		}
+	case m.textPrompt():
+		m.promptInsertRunes(rs)
+	}
+	return nil
+}
+
+var lineBreaks = regexp.MustCompile(`[\r\n\t]+`)
+
+// textPrompt reports whether the open prompt has a text field.
+func (m *model) textPrompt() bool {
+	if !m.prompts.Active() || m.prompts.ConfirmMode {
+		return false
+	}
+	switch m.prompts.Kind {
+	case prompt.KindSearch, prompt.KindFilePreview, prompt.KindMonitors, prompt.KindJobs, prompt.KindAIPlan, prompt.KindWindows, prompt.KindHelp:
+		return false
+	}
+	return true
+}
+
 // handleConfirmKey moves through and picks options of a choice dialog.
 func (m *model) handleConfirmKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	switch normalizeKey(msg.String()) {
 	case "y":
+		if m.typeAheadList() {
+			return nil, false // it is typed into the filter
+		}
+		if i := slices.Index(m.prompts.Options, uiText("m_opt_yes", nil, "Yes")); i >= 0 {
+			m.prompts.Selected = i
+		} else if i := slices.Index(m.prompts.Options, "Yes"); i >= 0 {
+			m.prompts.Selected = i
+		}
 		m.submitPrompt()
 		if m.quitRequested {
 			m.saveSession()

@@ -97,11 +97,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if !m.prompts.Active() && !m.helpVisible {
 			return m, nil
 		}
-		text := strings.Join(strings.Fields(msg.Content), " ")
-		if text == "" {
-			return m, nil
-		}
-		return m.update(textKey(text))
+		return m, m.pasteText(msg.Content)
 	case tea.KeyReleaseMsg:
 		// A bare Shift release ends the "Shift held" window early.
 		if isShiftKey(msg.Code) {
@@ -442,17 +438,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if m.prompts.Kind == prompt.KindSearch {
 					if m.searchFocus == 0 {
 						textInsert(&m.searchQuery, &m.searchQueryCur, &m.searchQuerySel, []rune{' '})
-						q := strings.TrimSpace(m.searchQuery)
-						if q == "" {
-							m.searchResults = nil
-							m.searchSelected = 0
-							m.status = uiText("st_type_to_search", nil, "Type to search")
-							return m, nil
-						}
-						m.searchReqSeq++
-						seq := m.searchReqSeq
-						root := m.active().Path
-						return m, searchAsyncCmd(seq, root, q, m.searchOptions())
+						return m, m.searchQueryChanged()
 					}
 					if m.searchFocus == 1 {
 						textInsert(&m.searchReplace, &m.searchReplaceCur, &m.searchReplaceSel, []rune{' '})
@@ -466,17 +452,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if m.prompts.Kind == prompt.KindSearch {
 					if m.searchFocus == 0 {
 						textInsert(&m.searchQuery, &m.searchQueryCur, &m.searchQuerySel, keyRunes(msg))
-						q := strings.TrimSpace(m.searchQuery)
-						if q == "" {
-							m.searchResults = nil
-							m.searchSelected = 0
-							m.status = uiText("st_type_to_search", nil, "Type to search")
-							return m, nil
-						}
-						m.searchReqSeq++
-						seq := m.searchReqSeq
-						root := m.active().Path
-						return m, searchAsyncCmd(seq, root, q, m.searchOptions())
+						return m, m.searchQueryChanged()
 					}
 					if m.searchFocus == 1 {
 						textInsert(&m.searchReplace, &m.searchReplaceCur, &m.searchReplaceSel, keyRunes(msg))
@@ -494,17 +470,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if m.prompts.Kind == prompt.KindSearch && msg.String() == "backspace" {
 					if m.searchFocus == 0 {
 						textBackspace(&m.searchQuery, &m.searchQueryCur, &m.searchQuerySel)
-						q := strings.TrimSpace(m.searchQuery)
-						if q == "" {
-							m.searchResults = nil
-							m.searchSelected = 0
-							m.status = uiText("st_type_to_search", nil, "Type to search")
-							return m, nil
-						}
-						m.searchReqSeq++
-						seq := m.searchReqSeq
-						root := m.active().Path
-						return m, searchAsyncCmd(seq, root, q, m.searchOptions())
+						return m, m.searchQueryChanged()
 					}
 					if m.searchFocus == 1 {
 						textBackspace(&m.searchReplace, &m.searchReplaceCur, &m.searchReplaceSel)

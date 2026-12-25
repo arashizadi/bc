@@ -6,6 +6,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/arash/bc/internal/prompt"
+	"github.com/arash/bc/internal/search"
 )
 
 // A pick list is a choice dialog filtered as the user types (the jump list, the command
@@ -51,13 +52,7 @@ func pickScore(label, filter string) int {
 	case strings.Contains(l, filter):
 		return 2
 	}
-	i := 0
-	for _, r := range l {
-		if i < len(filter) && byte(r) == filter[i] {
-			i++
-		}
-	}
-	if i == len(filter) {
+	if search.Subsequence(l, filter) {
 		return 1
 	}
 	return 0

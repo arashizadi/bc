@@ -42,6 +42,11 @@ Fixes and features from the [2026-11 audit](docs/AUDIT-2026-11.md).
   *` are understood; removing a host keeps everything else and leaves `config.bc-backup`.
 - Kubernetes contexts are read from `KUBECONFIG` too.
 - Linux: moving an item to the trash never replaces one whose record is missing.
+- Search and replace: `^` and `$` mean the line in both, line endings stay as they are, and
+  Ctrl+A and Ctrl+E work while a field has the focus.
+- Pasted text is never taken for key presses, and pasted passwords keep their spaces.
+- In yes/no questions `y` answers yes.
+- Typing `D:` as a folder opens the root of that drive.
 
 ### New features
 

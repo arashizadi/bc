@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"regexp/syntax"
 	"runtime"
 	"slices"
 	"sort"
@@ -15,6 +16,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/arash/bc/internal/atomicfile"
@@ -46,7 +48,17 @@ type searchResultsMsg struct {
 	CloudSkipped int // online-only files left out (searching them would download them)
 }
 
+// searchable reports whether F3 can search the folder p shows: only folders on this
+// computer can be read.
+func searchable(p *pane) bool {
+	return p.Path != myComputerPath && !strings.Contains(p.Path, "://") && !strings.HasPrefix(p.Path, kubeScheme) && !isArcPath(p.Path)
+}
+
 func (m *model) openSearchPrompt() {
+	if !searchable(m.active()) {
+		m.status = uiText("st_search_local_only", nil, "Search works in folders on this computer; copy the files here first")
+		return
+	}
 	m.searchFocus = 0
 	m.searchQuery = ""
 	m.searchQueryCur = 0
@@ -57,7 +69,9 @@ func (m *model) openSearchPrompt() {
 	m.searchResults = nil
 	m.searchSelected = 0
 	m.searchMode = false
-	m.searchReqSeq = 0
+	m.searchReqSeq++ // a late answer to an earlier search is not for this window
+	m.searchPartial = false
+	m.replacePlan = nil
 	m.openPrompt(prompt.KindSearch, "Search / Find / Replace", "")
 	m.status = uiText("st_search_scope_current_folder_and_child_fi", nil, "Search scope: current folder and child files")
 }
@@ -89,7 +103,21 @@ func (m *model) searchJumpToLast() {
 	m.searchSelected = len(m.searchResults) - 1
 }
 
+// searchQueryChanged starts the search for what is typed now.
+func (m *model) searchQueryChanged() tea.Cmd {
+	m.searchReqSeq++ // answers to earlier queries are outdated, also when nothing is typed
+	q := strings.TrimSpace(m.searchQuery)
+	if q == "" {
+		m.searchResults = nil
+		m.searchSelected = 0
+		m.status = uiText("st_type_to_search", nil, "Type to search")
+		return nil
+	}
+	return searchAsyncCmd(m.searchReqSeq, m.active().Path, q, m.searchOptions())
+}
+
 func (m *model) refreshSearchResults() {
+	m.searchReqSeq++ // these results replace whatever is still on its way
 	query := strings.TrimSpace(m.searchQuery)
 	m.searchResults = nil
 	m.searchSelected = 0
@@ -103,6 +131,7 @@ func (m *model) refreshSearchResults() {
 		return
 	}
 	m.searchResults = results
+	m.searchPartial = partial
 	if partial {
 		m.status = uiText("m_status_search_matched_partial", map[string]any{"Count": len(m.searchResults)}, "Search matched")
 		return
@@ -149,6 +178,51 @@ func replaceIn(re *regexp.Regexp, text, replacement string, regex bool) string {
 		return re.ReplaceAllString(text, replacement)
 	}
 	return re.ReplaceAllLiteralString(text, replacement)
+}
+
+// cutEOL splits a line from its line ending.
+func cutEOL(line string) (text, eol string) {
+	text = strings.TrimSuffix(line, "\n")
+	text = strings.TrimSuffix(text, "\r")
+	return text, line[len(text):]
+}
+
+// Searching works line by line, so replacing does too: ^ and $ mean the same in both, and
+// a match never swallows a line ending.
+
+func countInLines(re *regexp.Regexp, content string) int {
+	n := 0
+	for line := range strings.Lines(content) {
+		text, _ := cutEOL(line)
+		n += len(re.FindAllStringIndex(text, -1))
+	}
+	return n
+}
+
+func replaceInLines(re *regexp.Regexp, content, replacement string, regex bool) string {
+	var b strings.Builder
+	b.Grow(len(content))
+	for line := range strings.Lines(content) {
+		text, eol := cutEOL(line)
+		b.WriteString(replaceIn(re, text, replacement, regex))
+		b.WriteString(eol)
+	}
+	return b.String()
+}
+
+// wholeFileCheck reports whether re can be tried on a whole file first, to skip files
+// without a match. That is wrong for ^, $ and the like, which mean the line here.
+func wholeFileCheck(re *regexp.Regexp) bool {
+	tree, err := syntax.Parse(re.String(), syntax.Perl)
+	return err == nil && !anchored(tree)
+}
+
+func anchored(re *syntax.Regexp) bool {
+	switch re.Op {
+	case syntax.OpBeginLine, syntax.OpEndLine, syntax.OpBeginText, syntax.OpEndText:
+		return true
+	}
+	return slices.ContainsFunc(re.Sub, anchored)
 }
 
 // writeEdited replaces path's content after keeping a backup of the old content in set;
@@ -210,9 +284,15 @@ var skippedSearchDirs = map[string]bool{".git": true, "node_modules": true, ".id
 // 2 MB; name mode reports matching file and folder names. Both stop at 500 hits or when the
 // time budget runs out, reporting partial=true.
 func runSearch(root, query string, opts searchOptions) ([]searchHit, bool, error) {
+	hits, partial, _, err := runSearchCounting(root, query, opts)
+	return hits, partial, err
+}
+
+// runSearchCounting is runSearch that also counts the online-only files it left out.
+func runSearchCounting(root, query string, opts searchOptions) (hits []searchHit, partial bool, cloudSkipped int, err error) {
 	matcher, err := searchMatcher(query, opts)
 	if err != nil {
-		return nil, false, err
+		return nil, false, 0, err
 	}
 	budget := 650 * time.Millisecond
 	if opts.Names {
@@ -220,11 +300,13 @@ func runSearch(root, query string, opts searchOptions) ([]searchHit, bool, error
 	}
 	deadline := time.Now().Add(budget)
 	if opts.Names {
-		return searchNames(root, matcher, deadline)
+		hits, partial, err = searchNames(root, matcher, deadline)
+		return hits, partial, 0, err
 	}
-	if opts.Backend != "builtin" {
+	// ripgrep would download every online-only file it reads.
+	if opts.Backend != "builtin" && !inCloudFolder(root) {
 		if hits, partial, ok := searchRipgrep(root, query, opts, 2*time.Second); ok {
-			return hits, partial, nil
+			return hits, partial, 0, nil
 		}
 	}
 	return searchContents(root, matcher, deadline)
@@ -232,8 +314,19 @@ func runSearch(root, query string, opts searchOptions) ([]searchHit, bool, error
 
 const maxSearchHits = 500
 
-// cloudSkipped counts online-only files the last content search left out.
-var cloudSkipped atomic.Int64
+// inCloudFolder reports whether root is in the OneDrive folder of this computer.
+func inCloudFolder(root string) bool {
+	for _, v := range []string{"OneDrive", "OneDriveConsumer", "OneDriveCommercial"} {
+		dir := os.Getenv(v)
+		if dir == "" {
+			continue
+		}
+		if rel, err := filepath.Rel(strings.ToLower(dir), strings.ToLower(root)); err == nil && filepath.IsLocal(rel) {
+			return true
+		}
+	}
+	return false
+}
 
 func searchNames(root string, matcher *regexp.Regexp, deadline time.Time) ([]searchHit, bool, error) {
 	results := make([]searchHit, 0, 128)
@@ -264,7 +357,7 @@ func searchNames(root string, matcher *regexp.Regexp, deadline time.Time) ([]sea
 // parallel (file opens dominate on Windows). A whole-file match check runs before any
 // per-line work, so non-matching files cost one regex scan. Results are ordered by path
 // and line, so output is deterministic despite the concurrency.
-func searchContents(root string, matcher *regexp.Regexp, deadline time.Time) ([]searchHit, bool, error) {
+func searchContents(root string, matcher *regexp.Regexp, deadline time.Time) ([]searchHit, bool, int, error) {
 	ctx, cancel := context.WithDeadline(context.Background(), deadline)
 	defer cancel()
 	paths := make(chan string, 256)
@@ -274,7 +367,8 @@ func searchContents(root string, matcher *regexp.Regexp, deadline time.Time) ([]
 		partial atomic.Bool
 		wg      sync.WaitGroup
 	)
-	cloudSkipped.Store(0)
+	cloudSkipped := 0 // only the walk below changes it
+	quick := wholeFileCheck(matcher)
 	full := func() bool {
 		mu.Lock()
 		defer mu.Unlock()
@@ -288,14 +382,14 @@ func searchContents(root string, matcher *regexp.Regexp, deadline time.Time) ([]
 					continue
 				}
 				b, err := os.ReadFile(path)
-				if err != nil || containsNUL(b) || !matcher.Match(b) {
+				if err != nil || containsNUL(b) || quick && !matcher.Match(b) {
 					continue
 				}
 				var hits []searchHit
 				n := 0
 				for line := range strings.Lines(string(b)) {
 					n++
-					line = strings.TrimRight(line, "\r\n")
+					line, _ = cutEOL(line)
 					if loc := matcher.FindStringIndex(line); loc != nil {
 						hits = append(hits, searchHit{Path: path, Line: n, Col: loc[0] + 1, Text: line, Start: loc[0], End: loc[1]})
 					}
@@ -325,7 +419,7 @@ func searchContents(root string, matcher *regexp.Regexp, deadline time.Time) ([]
 			return nil
 		}
 		if fs.IsCloudOnly(info) {
-			cloudSkipped.Add(1) // searching it would download it
+			cloudSkipped++ // searching it would download it
 			return nil
 		}
 		select {
@@ -339,7 +433,7 @@ func searchContents(root string, matcher *regexp.Regexp, deadline time.Time) ([]
 	close(paths)
 	wg.Wait()
 	if walkErr != nil && !errors.Is(walkErr, errSearchStop) {
-		return nil, false, walkErr
+		return nil, false, 0, walkErr
 	}
 	slices.SortFunc(results, func(a, b searchHit) int {
 		if c := strings.Compare(a.Path, b.Path); c != 0 {
@@ -351,16 +445,12 @@ func searchContents(root string, matcher *regexp.Regexp, deadline time.Time) ([]
 		results = results[:maxSearchHits]
 		partial.Store(true)
 	}
-	return results, partial.Load(), nil
+	return results, partial.Load(), cloudSkipped, nil
 }
 
 func searchAsyncCmd(seq int, root, query string, opts searchOptions) tea.Cmd {
 	return func() tea.Msg {
-		results, partial, err := runSearch(root, query, opts)
-		skipped := 0
-		if !opts.Names {
-			skipped = int(cloudSkipped.Load())
-		}
+		results, partial, skipped, err := runSearchCounting(root, query, opts)
 		return searchResultsMsg{
 			Seq:          seq,
 			Results:      results,
@@ -416,34 +506,35 @@ func (m *model) applySearchReplaceSelected() {
 		m.status = uiText("st_replace_failed_stale_result", nil, "Replace failed: stale result")
 		return
 	}
-	line := lines[h.Line-1]
+	line, cr := cutEOL(lines[h.Line-1])
 	if h.Start < 0 || h.End > len(line) || h.Start >= h.End {
 		m.status = uiText("st_replace_failed_stale_result", nil, "Replace failed: stale result")
 		return
 	}
 	replacement := m.searchReplace
-	if m.searchRegex {
-		// Expand $1-style references against this very match in the full line, so anchors
-		// and lookarounds see the same context the search did.
-		re, err := searchMatcher(m.searchQuery, m.searchOptions())
-		if err != nil {
-			m.status = uiText("st_replace_failed", map[string]any{"Value": err.Error()}, "Replace failed: "+err.Error())
-			return
-		}
-		found := false
-		for _, loc := range re.FindAllStringSubmatchIndex(line, -1) {
-			if loc[0] == h.Start && loc[1] == h.End {
+	// The match must still be there: the file may have changed since the search. $1-style
+	// references expand against this very match in the full line, so anchors see the same
+	// context the search did.
+	re, err := searchMatcher(strings.TrimSpace(m.searchQuery), m.searchOptions())
+	if err != nil {
+		m.status = uiText("st_replace_failed", map[string]any{"Value": err.Error()}, "Replace failed: "+err.Error())
+		return
+	}
+	found := false
+	for _, loc := range re.FindAllStringSubmatchIndex(line, -1) {
+		if loc[0] == h.Start && loc[1] == h.End {
+			if m.searchRegex {
 				replacement = string(re.ExpandString(nil, m.searchReplace, line, loc))
-				found = true
-				break
 			}
-		}
-		if !found {
-			m.status = uiText("st_replace_failed_stale_result", nil, "Replace failed: stale result")
-			return
+			found = true
+			break
 		}
 	}
-	lines[h.Line-1] = line[:h.Start] + replacement + line[h.End:]
+	if !found {
+		m.status = uiText("st_replace_failed_stale_result", nil, "Replace failed: stale result")
+		return
+	}
+	lines[h.Line-1] = line[:h.Start] + replacement + line[h.End:] + cr
 	set := newBackupSet("replace")
 	if err := writeEdited(set, h.Path, b, []byte(strings.Join(lines, "\n"))); err != nil {
 		m.status = uiText("st_replace_failed", map[string]any{"Value": err.Error()}, "Replace failed: "+err.Error())
@@ -522,12 +613,12 @@ func (m *model) applySearchReplaceAll() {
 			continue
 		}
 		content := string(b)
-		count := len(matcher.FindAllStringIndex(content, -1))
+		count := countInLines(matcher, content)
 		if count != plan.counts[f] {
 			changed++ // edited since the preview: left alone rather than surprise anyone
 			continue
 		}
-		if err := writeEdited(set, f, b, []byte(replaceIn(matcher, content, m.searchReplace, opts.Regex))); err != nil {
+		if err := writeEdited(set, f, b, []byte(replaceInLines(matcher, content, m.searchReplace, opts.Regex))); err != nil {
 			failed++
 			continue
 		}
@@ -550,7 +641,7 @@ func buildReplacePlan(signature string, files []string, re *regexp.Regexp, repla
 		if err != nil || containsNUL(b) {
 			continue
 		}
-		n := len(re.FindAllStringIndex(string(b), -1))
+		n := countInLines(re, string(b))
 		if n == 0 {
 			continue
 		}
@@ -563,7 +654,7 @@ func buildReplacePlan(signature string, files []string, re *regexp.Regexp, repla
 		line := 0
 		for l := range strings.Lines(string(b)) {
 			line++
-			l = strings.TrimRight(l, "\r\n")
+			l, _ = cutEOL(l)
 			if !re.MatchString(l) {
 				continue
 			}
@@ -651,7 +742,8 @@ func (m *model) handleCommandHistoryBackspace() {
 	if len(m.cmdHistFilter) == 0 {
 		return
 	}
-	m.cmdHistFilter = m.cmdHistFilter[:len(m.cmdHistFilter)-1]
+	_, last := utf8.DecodeLastRuneInString(m.cmdHistFilter)
+	m.cmdHistFilter = m.cmdHistFilter[:len(m.cmdHistFilter)-last]
 	m.applyCommandHistoryFilter()
 }
 
@@ -689,17 +781,27 @@ func (m *model) resolvePathInput(input string) (string, error) {
 	if raw == "" {
 		return "", fmt.Errorf("empty path")
 	}
-	if strings.HasPrefix(raw, "~") {
+	if raw == "~" || strings.HasPrefix(raw, "~/") || strings.HasPrefix(raw, `~\`) {
 		home, err := os.UserHomeDir()
 		if err != nil {
 			return "", err
 		}
 		raw = filepath.Join(home, strings.TrimPrefix(raw, "~"))
 	}
+	raw = driveRoot(raw)
 	if !filepath.IsAbs(raw) {
 		raw = filepath.Join(m.active().Path, raw)
 	}
 	return filepath.Abs(raw)
+}
+
+// driveRoot turns "D:" into "D:\". Windows takes the bare name for the current folder of
+// that drive, which nobody means.
+func driveRoot(p string) string {
+	if v := filepath.VolumeName(p); v != "" && v == p {
+		return p + string(filepath.Separator)
+	}
+	return p
 }
 
 func (m *model) pushCmdHistory(path string) {
@@ -794,10 +896,8 @@ func (m *model) autocompleteQuickCD() {
 func (m *model) rerunSearch() tea.Cmd {
 	m.replacePlan = nil
 	m.status = uiText("m_status_search_mode", map[string]any{"Names": m.searchByName, "Regex": m.searchRegex}, "Search mode changed")
-	q := strings.TrimSpace(m.searchQuery)
-	if q == "" {
+	if strings.TrimSpace(m.searchQuery) == "" {
 		return nil
 	}
-	m.searchReqSeq++
-	return searchAsyncCmd(m.searchReqSeq, m.active().Path, q, m.searchOptions())
+	return m.searchQueryChanged()
 }

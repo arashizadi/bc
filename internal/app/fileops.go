@@ -271,11 +271,14 @@ func (m *model) resolveOpTarget(input string) string {
 	if input == "" || strings.HasPrefix(input, "ssh://") {
 		return input
 	}
-	input = expandHomePath(input)
+	input = driveRoot(expandHomePath(input))
 	if !filepath.IsAbs(input) {
 		base := m.active().Path
 		if strings.HasPrefix(base, "ssh://") {
 			if c, rp, ok := m.resolveSSHPanePath(base); ok {
+				if strings.HasPrefix(input, "/") { // not absolute for Windows, but for the server
+					return buildSSHPanePath(connectionKey(c), path.Clean(input))
+				}
 				return buildSSHPanePath(connectionKey(c), path.Join(rp, filepath.ToSlash(input)))
 			}
 		}

@@ -38,7 +38,7 @@ func searchRipgrep(root, query string, opts searchOptions, budget time.Duration)
 	if !found {
 		return nil, false, false
 	}
-	args := []string{"--json", "--max-filesize", "2M", "--max-columns", "1000"}
+	args := []string{"--json", "--crlf", "--max-filesize", "2M", "--max-columns", "1000"}
 	if opts.Case {
 		args = append(args, "--case-sensitive")
 	} else {

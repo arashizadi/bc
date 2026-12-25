@@ -15,22 +15,20 @@ func FuzzyFilter(values []string, query string) []int {
 	res := make([]int, 0, len(values))
 	for i, v := range values {
 		t := strings.ToLower(v)
-		if strings.Contains(t, q) || fuzzySubsequence(t, q) {
+		if strings.Contains(t, q) || Subsequence(t, q) {
 			res = append(res, i)
 		}
 	}
 	return res
 }
 
-func fuzzySubsequence(text, q string) bool {
-	if q == "" {
-		return true
-	}
-	qi := 0
+// Subsequence reports whether the characters of q appear in text in that order.
+func Subsequence(text, q string) bool {
+	rest := []rune(q)
 	for _, r := range text {
-		if qi < len(q) && byte(r) == q[qi] {
-			qi++
+		if len(rest) > 0 && r == rest[0] {
+			rest = rest[1:]
 		}
 	}
-	return qi == len(q)
+	return len(rest) == 0
 }
