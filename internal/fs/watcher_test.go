@@ -3,6 +3,7 @@ package fs
 import (
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 )
@@ -37,6 +38,10 @@ func TestWatcher_CoalescesChangesPerFolder(t *testing.T) {
 	case <-time.After(400 * time.Millisecond):
 	}
 
+	old := time.Now().Add(-time.Hour) // nothing happened in other lately
+	if err := os.Chtimes(other, old, old); err != nil {
+		t.Fatal(err)
+	}
 	w.Watch(other) // dir is no longer watched
 	_ = os.WriteFile(filepath.Join(dir, "late.txt"), []byte("x"), 0o644)
 	select {
@@ -119,9 +124,13 @@ func TestWatcher_ChangesOfFoldersDuringEvents(t *testing.T) {
 	defer w.Close()
 	w.Watch(a)
 	stop := make(chan struct{})
+	var writers sync.WaitGroup
+	defer writers.Wait() // or they would put files back while the test's folders are removed
 	defer close(stop)
 	for i := range 4 {
+		writers.Add(1)
 		go func() {
+			defer writers.Done()
 			for {
 				select {
 				case <-stop:
@@ -146,5 +155,55 @@ func TestWatcher_ChangesOfFoldersDuringEvents(t *testing.T) {
 	case <-done:
 	case <-time.After(20 * time.Second):
 		t.Fatal("deadlock")
+	}
+}
+
+// What happens between asking for a folder and the watch being in place is not lost.
+func TestWatcher_ReportsChangesMadeBeforeTheWatchStarted(t *testing.T) {
+	dir := t.TempDir()
+	old := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(dir, old, old); err != nil {
+		t.Fatal(err)
+	}
+	w, err := NewWatcher(20 * time.Millisecond)
+	if err != nil {
+		t.Skip(err)
+	}
+	defer w.Close()
+
+	w.applyMu.Lock() // the watch cannot start yet
+	w.WatchLater(dir)
+	if err := os.WriteFile(filepath.Join(dir, "new"), nil, 0o600); err != nil {
+		w.applyMu.Unlock()
+		t.Fatal(err)
+	}
+	w.applyMu.Unlock()
+	select {
+	case got := <-w.Changes:
+		if got != dir {
+			t.Fatalf("reported %q", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the change was never reported")
+	}
+}
+
+// Opening a folder nothing happens in must not list it a second time.
+func TestWatcher_QuietFolderIsNotReported(t *testing.T) {
+	dir := t.TempDir()
+	old := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(dir, old, old); err != nil {
+		t.Fatal(err)
+	}
+	w, err := NewWatcher(20 * time.Millisecond)
+	if err != nil {
+		t.Skip(err)
+	}
+	defer w.Close()
+	w.Watch(dir)
+	select {
+	case got := <-w.Changes:
+		t.Fatalf("reported %q", got)
+	case <-time.After(300 * time.Millisecond):
 	}
 }

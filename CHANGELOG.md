@@ -74,6 +74,9 @@ Fixes and features from the [2026-11 audit](docs/AUDIT-2026-11.md).
 - A connection or preference that could not be saved is no longer reported as saved; the
   reduced motion choice survives a restart.
 - bc starts when the current folder no longer exists.
+- A file created just as a folder was opened could stay invisible until the next change.
+- Quitting could hang on Windows when many files were changing.
+- macOS: trashing two items with the same name within a second could destroy the first.
 
 ### New features
 

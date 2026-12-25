@@ -8,6 +8,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
 )
 
 // ErrUnavailable means the item cannot be trashed (for example it lives on a different
@@ -77,4 +80,25 @@ func Check(paths []string) []Problem {
 		}
 	}
 	return out
+}
+
+// trashName returns a path in dir for an item called base that nothing uses yet, named the
+// way Finder does it ("notes 14.05.31.txt"). A rename replaces what is at its target, so
+// a name that is taken would destroy an item that is already in the trash.
+func trashName(dir, base string, now time.Time) string {
+	ext := filepath.Ext(base)
+	stem := strings.TrimSuffix(base, ext)
+	if stem == "" {
+		stem, ext = base, "" // ".env" is all name
+	}
+	for i := 1; ; i++ {
+		name := stem + " " + now.Format("15.04.05")
+		if i > 1 {
+			name += " " + strconv.Itoa(i)
+		}
+		p := filepath.Join(dir, name+ext)
+		if _, err := os.Lstat(p); err != nil {
+			return p
+		}
+	}
 }

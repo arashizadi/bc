@@ -3,11 +3,13 @@
 package trash
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // unrecyclable explains why abs cannot be moved into ~/.Trash, or returns "".
@@ -35,10 +37,17 @@ func moveOne(abs string) error {
 	base := filepath.Base(abs)
 	dst := filepath.Join(dir, base)
 	if _, err := os.Lstat(dst); err == nil {
-		ext := filepath.Ext(base)
-		dst = filepath.Join(dir, fmt.Sprintf("%s %s%s", strings.TrimSuffix(base, ext), time.Now().Format("15.04.05"), ext))
+		dst = trashName(dir, base, time.Now())
 	}
-	if err := os.Rename(abs, dst); err != nil {
+	// Never replace an item in the trash, not even one bc may not see or that arrives now.
+	for range 100 {
+		err = unix.RenameatxNp(unix.AT_FDCWD, abs, unix.AT_FDCWD, dst, unix.RENAME_EXCL)
+		if !errors.Is(err, unix.EEXIST) {
+			break
+		}
+		dst = trashName(dir, base, time.Now())
+	}
+	if err != nil {
 		return fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
 	return nil

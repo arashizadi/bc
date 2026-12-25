@@ -1,6 +1,7 @@
 package fs
 
 import (
+	"os"
 	"path/filepath"
 	"sync"
 	"time"
@@ -19,7 +20,7 @@ type Watcher struct {
 
 	applyMu sync.Mutex // held while the set of watched folders changes; taken before mu
 	mu      sync.Mutex
-	want    map[string]bool
+	want    map[string]time.Time // wanted folders, and since when
 	watched map[string]bool
 	timers  map[string]*time.Timer
 	first   map[string]time.Time // when the oldest change not reported yet happened
@@ -144,15 +145,21 @@ func (w *Watcher) WatchLater(dirs ...string) {
 }
 
 func (w *Watcher) setWanted(dirs []string) {
-	want := map[string]bool{}
+	now := time.Now()
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	want := map[string]time.Time{}
 	for _, d := range dirs {
-		if d != "" && filepath.IsAbs(d) {
-			want[filepath.Clean(d)] = true
+		if d == "" || !filepath.IsAbs(d) {
+			continue
+		}
+		d = filepath.Clean(d)
+		want[d] = now
+		if since, ok := w.want[d]; ok {
+			want[d] = since
 		}
 	}
-	w.mu.Lock()
 	w.want = want
-	w.mu.Unlock()
 }
 
 // apply makes the watched folders match the wanted ones. w.mu is never held while calling
@@ -166,34 +173,43 @@ func (w *Watcher) apply() {
 		w.mu.Unlock()
 		return
 	}
-	var add, remove []string
+	var remove []string
+	add := map[string]time.Time{}
 	for d := range w.watched {
-		if !w.want[d] {
+		if _, ok := w.want[d]; !ok {
 			remove = append(remove, d)
 			delete(w.watched, d)
 		}
 	}
-	for d := range w.want {
+	for d, since := range w.want {
 		if !w.watched[d] {
-			add = append(add, d)
+			add[d] = since
 		}
 	}
 	w.mu.Unlock()
 	for _, d := range remove {
 		_ = w.w.Remove(d)
 	}
-	for _, d := range add {
-		start := time.Now()
+	for d, since := range add {
 		if w.w.Add(d) != nil {
 			continue
 		}
+		missed := changedSince(d, since)
 		w.mu.Lock()
 		w.watched[d] = true
-		if time.Since(start) > w.debounce {
-			w.schedule(d) // it may have changed since it was listed
+		if missed {
+			w.schedule(d)
 		}
 		w.mu.Unlock()
 	}
+}
+
+// changedSince reports whether something may have been added to or removed from dir after
+// t: between the moment a folder is listed and the moment it is watched, nobody would
+// report that. File systems store times coarsely, so a close call counts as a change.
+func changedSince(dir string, t time.Time) bool {
+	info, err := os.Stat(dir)
+	return err != nil || info.ModTime().After(t.Add(-2*time.Second))
 }
 
 // Close stops the watcher and its goroutine.
@@ -204,5 +220,17 @@ func (w *Watcher) Close() error {
 		t.Stop()
 	}
 	w.mu.Unlock()
-	return w.w.Close()
+	// fsnotify (1.10.1, Windows) loses the request to close when events overflow at the same
+	// moment, and then waits for ever. bc must still exit, so it stops waiting.
+	done := make(chan error, 1)
+	go func() { done <- w.w.Close() }()
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(closeWait):
+		return nil
+	}
 }
+
+// closeWait is how long Close waits for fsnotify.
+const closeWait = time.Second

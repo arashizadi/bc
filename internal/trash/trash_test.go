@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestMove_RefusesRoot(t *testing.T) {
@@ -42,5 +43,27 @@ func TestMove_RealTrash(t *testing.T) {
 		if !strings.Contains(string(info), "Path=") || !strings.Contains(string(info), "DeletionDate=") {
 			t.Fatalf("trashinfo = %q", info)
 		}
+	}
+}
+
+func TestTrashName_NeverReusesOne(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 1, 2, 14, 5, 31, 0, time.UTC)
+	seen := map[string]bool{}
+	for range 4 {
+		p := trashName(dir, "notes.txt", now)
+		if seen[p] {
+			t.Fatalf("%s was handed out twice", p)
+		}
+		seen[p] = true
+		if err := os.WriteFile(p, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !seen[filepath.Join(dir, "notes 14.05.31.txt")] {
+		t.Fatalf("names = %v", seen)
+	}
+	if got := filepath.Base(trashName(dir, ".env", now)); got != ".env 14.05.31" {
+		t.Fatalf("hidden file = %q", got)
 	}
 }
