@@ -122,7 +122,7 @@ func ExecuteTaskWithControl(task Task, ctl Control) error {
 		}
 	}()
 	defer func() { stopSizing(); <-sized; r.emit(true) }()
-	realTarget := realPath(task.Target)
+	realTarget := RealPath(task.Target)
 	for _, src := range task.Sources {
 		if err := r.checkpoint(); err != nil {
 			return err
@@ -133,7 +133,7 @@ func ExecuteTaskWithControl(task Task, ctl Control) error {
 			if task.Type != TaskCopy || policy != ConflictRename {
 				return fmt.Errorf("source and destination are the same: %s", src)
 			}
-		} else if IsWithin(src, task.Target) || isRealDir(src) && IsWithin(realPath(src), realTarget) {
+		} else if IsWithin(src, task.Target) || isRealDir(src) && IsWithin(RealPath(src), realTarget) {
 			return fmt.Errorf("cannot %s %s into itself", task.Type, src)
 		}
 		r.with(func(p *Progress) { p.Current = src })
@@ -430,10 +430,10 @@ func (r *runner) followLink(src, dst string) error {
 	if !info.IsDir() {
 		return r.copyFile(src, dst, info)
 	}
-	target := realPath(src)
-	loop := IsWithin(target, realPath(filepath.Dir(dst)))
+	target := RealPath(src)
+	loop := IsWithin(target, RealPath(filepath.Dir(dst)))
 	for p := filepath.Dir(src); !loop; p = filepath.Dir(p) {
-		loop = IsWithin(target, realPath(p))
+		loop = IsWithin(target, RealPath(p))
 		if filepath.Dir(p) == p {
 			break
 		}
@@ -445,8 +445,8 @@ func (r *runner) followLink(src, dst string) error {
 	return r.copyDir(src, dst, info)
 }
 
-// realPath resolves links in p as far as p exists.
-func realPath(p string) string {
+// RealPath resolves links (and Windows junctions) in p as far as p exists.
+func RealPath(p string) string {
 	if real, err := resolvePath(p); err == nil {
 		return real
 	}
@@ -454,7 +454,7 @@ func realPath(p string) string {
 	if dir == p {
 		return p
 	}
-	return filepath.Join(realPath(dir), filepath.Base(p))
+	return filepath.Join(RealPath(dir), filepath.Base(p))
 }
 
 func isRealDir(p string) bool {
@@ -776,7 +776,7 @@ func ValidateSource(path string) error {
 // SamePath reports whether two paths refer to the same location, ignoring case on Windows/macOS.
 func SamePath(a, b string) bool {
 	ca, cb := filepath.Clean(a), filepath.Clean(b)
-	if caseInsensitiveFS() {
+	if CaseInsensitiveFS() {
 		return strings.EqualFold(ca, cb)
 	}
 	return ca == cb
@@ -785,7 +785,7 @@ func SamePath(a, b string) bool {
 // IsWithin reports whether child equals parent or is nested below it.
 func IsWithin(parent, child string) bool {
 	p, c := filepath.Clean(parent), filepath.Clean(child)
-	if caseInsensitiveFS() {
+	if CaseInsensitiveFS() {
 		p, c = strings.ToLower(p), strings.ToLower(c)
 	}
 	if p == c {
@@ -798,7 +798,8 @@ func IsWithin(parent, child string) bool {
 	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
 }
 
-func caseInsensitiveFS() bool {
+// CaseInsensitiveFS reports whether names that differ only in case usually mean the same item.
+func CaseInsensitiveFS() bool {
 	return runtime.GOOS == "windows" || runtime.GOOS == "darwin"
 }
 

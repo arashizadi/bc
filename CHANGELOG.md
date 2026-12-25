@@ -19,6 +19,11 @@ Fixes and features from the [2026-11 audit](docs/AUDIT-2026-11.md).
   copied.
 - Moving read-only files to another drive works; overwriting a file that is in use reports
   where its old version is; pipes and devices no longer hang a copy.
+- Security: file names from a server can no longer lead out of the folder you copy to
+  (Windows).
+- Remote moves onto or into the same folder are refused, and a move keeps its source when
+  anything in it could not be copied (which is reported).
+- Remote folders with links back to themselves no longer copy forever.
 
 ### New features
 

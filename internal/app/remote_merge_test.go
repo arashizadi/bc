@@ -239,3 +239,83 @@ func TestRemote_SameServerCopyFallsBackToRelay(t *testing.T) {
 		t.Fatalf("copy must keep the source: %q", got)
 	}
 }
+
+func TestRemoteTransfer_OntoOrIntoItselfIsRefused(t *testing.T) {
+	m, prof, c := remoteFixture(t)
+	putRemote(t, c, "/w/dir/a.txt", "a")
+	putRemote(t, c, "/w/dir/sub/b.txt", "b")
+	before := remoteTree(t, c, "/w")
+	rp := func(p string) string { return buildSSHPanePath(connectionKey(prof), p) }
+	for name, task := range map[string]ops.Task{
+		"move a file onto itself":   {Type: ops.TaskMove, Sources: []string{rp("/w/dir/a.txt")}, Target: rp("/w/dir")},
+		"copy a file onto itself":   {Type: ops.TaskCopy, Sources: []string{rp("/w/dir/a.txt")}, Target: rp("/w/dir")},
+		"move a folder onto itself": {Type: ops.TaskMove, Sources: []string{rp("/w/dir")}, Target: rp("/w")},
+		"move a folder into itself": {Type: ops.TaskMove, Sources: []string{rp("/w/dir")}, Target: rp("/w/dir/sub")},
+		"copy a folder into itself": {Type: ops.TaskCopy, Sources: []string{rp("/w/dir")}, Target: rp("/w/dir")},
+	} {
+		task.ConflictPolicy = ops.ConflictOverwrite
+		if err := m.executeSCPTask(task, ops.Control{}); err == nil {
+			t.Errorf("%s: should be refused", name)
+		}
+		if got := remoteTree(t, c, "/w"); !slices.Equal(got, before) {
+			t.Fatalf("%s changed the files: %q", name, got)
+		}
+	}
+	// "Keep both" in the same folder makes a numbered copy.
+	dup := ops.Task{Type: ops.TaskCopy, Sources: []string{rp("/w/dir/a.txt")}, Target: rp("/w/dir"), ConflictPolicy: ops.ConflictRename}
+	if err := m.executeSCPTask(dup, ops.Control{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := remoteTree(t, c, "/w/dir"); !slices.Contains(got, "a (1).txt=a") {
+		t.Fatalf("duplicate: %q", got)
+	}
+}
+
+func TestRemoteMove_IncompleteDownloadKeepsTheSource(t *testing.T) {
+	if remote.LocalName("a:b") {
+		t.Skip("every server name is possible here")
+	}
+	m, prof, c := remoteFixture(t)
+	putRemote(t, c, "/s/photos/a.txt", "a")
+	putRemote(t, c, "/s/photos/12:30.txt", "time")
+	putRemote(t, c, "/s/plain/x.txt", "x")
+	rp := func(p string) string { return buildSSHPanePath(connectionKey(prof), p) }
+	for _, merge := range []bool{false, true} {
+		dst := t.TempDir()
+		if merge {
+			writeFile(t, filepath.Join(dst, "photos", "mine.txt"), "m")
+		}
+		var notes []string
+		task := ops.Task{Type: ops.TaskMove, Sources: []string{rp("/s/photos")}, Target: dst, ConflictPolicy: ops.ConflictOverwrite}
+		if err := m.executeSCPTask(task, ops.Control{Note: func(s string) { notes = append(notes, s) }}); err != nil {
+			t.Fatal(err)
+		}
+		if got := localTree(t, dst); !slices.Contains(got, "photos/a.txt=a") {
+			t.Fatalf("merge=%v: local %q", merge, got)
+		}
+		if got := remoteTree(t, c, "/s/photos"); !slices.Contains(got, "12:30.txt=time") {
+			t.Fatalf("merge=%v: the file that could not be copied is gone from the server: %q", merge, got)
+		}
+		if len(notes) != 1 || !strings.Contains(notes[0], "12:30.txt") {
+			t.Fatalf("merge=%v: notes = %q", merge, notes)
+		}
+	}
+	dst := t.TempDir()
+	if err := m.executeSCPTask(ops.Task{Type: ops.TaskMove, Sources: []string{rp("/s/plain")}, Target: dst}, ops.Control{}); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := c.Exists(context.Background(), "/s/plain"); ok {
+		t.Fatal("a complete move removes its source")
+	}
+}
+
+func TestLocalFileName(t *testing.T) {
+	if remote.LocalName("a:b") {
+		t.Skip("every name is possible here")
+	}
+	for in, want := range map[string]string{"a.txt": "a.txt", `..\..\run.bat`: ".._.._run.bat", "x:y": "x_y", "NUL": "remote_NUL", "...": "remote_"} {
+		if got := localFileName(in); got != want {
+			t.Errorf("localFileName(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

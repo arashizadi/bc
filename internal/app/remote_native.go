@@ -13,6 +13,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/arash/bc/internal/fs"
+	"github.com/arash/bc/internal/ops"
 	"github.com/arash/bc/internal/prompt"
 	"github.com/arash/bc/internal/remote"
 )
@@ -28,6 +29,8 @@ type remoteFS interface {
 	stat(ctx context.Context, rp string) (size int64, mod time.Time, err error)
 	readHead(ctx context.Context, rp string, n int64) ([]byte, error)
 	removeAll(ctx context.Context, rp string) error
+	// removeDir deletes a folder only when it is empty.
+	removeDir(ctx context.Context, rp string) error
 	rename(ctx context.Context, oldPath, newPath string) error
 	create(ctx context.Context, rp string, dir bool) error
 	upload(t remote.Transfer, local, rp string) error
@@ -35,9 +38,13 @@ type remoteFS interface {
 	replace(ctx context.Context, staged, dst string) error
 	// serverCopy copies src to dst on the server itself (dst must not exist).
 	serverCopy(ctx context.Context, src, dst string) error
-	treeSize(rp string) int64
+	treeSize(ctx context.Context, rp string) int64
 	resolve(rp string) string
 }
+
+// swapLeftoverExit is the exit status of the swap scripts when the new item is in place but
+// the previous one could not be deleted.
+const swapLeftoverExit = 5
 
 // useCLI reports whether a profile must go through the ssh/scp binaries.
 func useCLI(c remote.Profile) bool {
@@ -111,6 +118,8 @@ func (n nativeFS) readHead(ctx context.Context, rp string, max int64) ([]byte, e
 	return n.c.ReadHead(ctx, rp, max)
 }
 func (n nativeFS) removeAll(ctx context.Context, rp string) error      { return n.c.RemoveAll(ctx, rp) }
+func (n nativeFS) removeDir(ctx context.Context, rp string) error      { return n.c.RemoveDir(ctx, rp) }
+func (n nativeFS) realPath(ctx context.Context, rp string) string      { return n.c.RealPath(ctx, rp) }
 func (n nativeFS) rename(ctx context.Context, o, nw string) error      { return n.c.Rename(ctx, o, nw) }
 func (n nativeFS) create(ctx context.Context, rp string, d bool) error { return n.c.Create(ctx, rp, d) }
 func (n nativeFS) upload(t remote.Transfer, l, rp string) error        { return n.c.Upload(t, l, rp) }
@@ -119,8 +128,8 @@ func (n nativeFS) replace(ctx context.Context, s, d string) error      { return 
 func (n nativeFS) serverCopy(ctx context.Context, src, dst string) error {
 	return n.c.CopyOnServer(ctx, src, dst)
 }
-func (n nativeFS) treeSize(rp string) int64 { return n.c.TreeSize(context.Background(), rp) }
-func (n nativeFS) resolve(rp string) string { return n.c.Resolve(rp) }
+func (n nativeFS) treeSize(ctx context.Context, rp string) int64 { return n.c.TreeSize(ctx, rp) }
+func (n nativeFS) resolve(rp string) string                      { return n.c.Resolve(rp) }
 
 type cliFS struct{ prof remote.Profile }
 
@@ -176,6 +185,10 @@ func (c cliFS) removeAll(ctx context.Context, rp string) error {
 	_, err := runSSH(ctx, c.prof, "rm -rf -- "+remoteShellPath(rp))
 	return err
 }
+func (c cliFS) removeDir(ctx context.Context, rp string) error {
+	_, err := runSSH(ctx, c.prof, "rmdir -- "+remoteShellPath(rp))
+	return err
+}
 func (c cliFS) rename(ctx context.Context, oldPath, newPath string) error {
 	q := remoteShellPath(newPath)
 	_, err := runSSH(ctx, c.prof, "if [ -e "+q+" ] || [ -L "+q+" ]; then echo 'destination already exists' >&2; exit 3; fi; mv -- "+remoteShellPath(oldPath)+" "+q)
@@ -200,8 +213,12 @@ func (c cliFS) download(t remote.Transfer, rp, local string) error {
 // replace swaps staged in for dst; dst is moved aside first and restored if the swap fails.
 func (c cliFS) replace(ctx context.Context, staged, dst string) error {
 	q, s := remoteShellPath(dst), remoteShellPath(staged)
-	b := remoteShellPath(path.Join(path.Dir(dst), "."+path.Base(dst)+".bc-old-"+strconv.FormatInt(time.Now().UnixNano(), 36)))
-	_, err := runSSH(ctx, c.prof, "mv -- "+q+" "+b+" || exit 1; if mv -- "+s+" "+q+"; then rm -rf -- "+b+"; else mv -- "+b+" "+q+"; exit 1; fi")
+	backup := path.Join(path.Dir(dst), "."+path.Base(dst)+".bc-old-"+strconv.FormatInt(time.Now().UnixNano(), 36))
+	b := remoteShellPath(backup)
+	_, err := runSSH(ctx, c.prof, "mv -- "+q+" "+b+" || exit 1; if mv -- "+s+" "+q+"; then rm -rf -- "+b+" || exit 5; else mv -- "+b+" "+q+"; exit 1; fi")
+	if exitCode(err) == swapLeftoverExit {
+		return &ops.LeftoverError{Dst: dst, Path: backup, Err: err}
+	}
 	return err
 }
 func (c cliFS) serverCopy(ctx context.Context, src, dst string) error {
@@ -214,8 +231,8 @@ func (c cliFS) serverCopy(ctx context.Context, src, dst string) error {
 	}
 	return nil
 }
-func (c cliFS) treeSize(string) int64    { return 0 }
-func (c cliFS) resolve(rp string) string { return rp }
+func (c cliFS) treeSize(context.Context, string) int64 { return 0 }
+func (c cliFS) resolve(rp string) string               { return rp }
 
 func transferCtx(t remote.Transfer) context.Context {
 	if t.Ctx != nil {
@@ -405,6 +422,24 @@ func (m *model) passesFilters(p *pane, name string, isDir bool) bool {
 		matchExtFilter(name, isDir, p.ExtFilter) && matchExtFilter(name, isDir, m.globalExtFilter)
 }
 
+// localFileName turns a server's file name into one that is possible here: server names may
+// hold "\", ".." or ":", which on Windows would lead out of the folder.
+func localFileName(name string) string {
+	if remote.LocalName(name) {
+		return name
+	}
+	clean := strings.Map(func(r rune) rune {
+		if r < ' ' || strings.ContainsRune(`/\:*?"<>|`, r) {
+			return '_'
+		}
+		return r
+	}, name)
+	if clean = strings.TrimRight(clean, " ."); !remote.LocalName(clean) {
+		clean = "remote_" + clean
+	}
+	return clean
+}
+
 // remoteDownloadTemp downloads a remote file into a private temp folder (for viewing).
 func remoteDownloadTemp(ctx context.Context, fsys remoteFS, rp string) (string, error) {
 	dir, err := os.MkdirTemp("", "bc-remote-")
@@ -415,6 +450,7 @@ func remoteDownloadTemp(ctx context.Context, fsys remoteFS, rp string) (string, 
 	if name == "" || name == "." || name == "/" {
 		name = "remote.tmp"
 	}
+	name = localFileName(name)
 	dst := filepath.Join(dir, name)
 	if err := fsys.download(remote.Transfer{Ctx: ctx}, rp, dst); err != nil {
 		_ = os.RemoveAll(dir)

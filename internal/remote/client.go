@@ -10,12 +10,15 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/arash/bc/internal/ops"
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 )
@@ -148,8 +151,8 @@ func Dial(ctx context.Context, p Profile, ask Prompter) (*Client, error) {
 	}
 	// The handshake may wait on user prompts; the context bounds it.
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
+	defer stop() // it also bounds the start of the SFTP session
 	sc, chans, reqs, err := ssh.NewClientConn(conn, addr, cfg)
-	stop()
 	if err != nil {
 		conn.Close()
 		if ctx.Err() != nil {
@@ -161,6 +164,9 @@ func Dial(ctx context.Context, p Profile, ask Prompter) (*Client, error) {
 	sf, err := sftp.NewClient(sshc, sftp.UseConcurrentReads(true), sftp.UseConcurrentWrites(true))
 	if err != nil {
 		sshc.Close()
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		return nil, fmt.Errorf("start sftp: %w", err)
 	}
 	home, err := sf.Getwd()
@@ -323,17 +329,38 @@ func (c *Client) List(ctx context.Context, dir string) (string, []Entry, error) 
 		return dir, nil, err
 	}
 	out := make([]Entry, 0, len(infos))
+	var links []int
 	for _, fi := range infos {
 		e := Entry{Name: fi.Name(), Path: path.Join(dir, fi.Name()), IsDir: fi.IsDir(), Size: fi.Size(), ModTime: fi.ModTime(), Mode: fi.Mode()}
 		if fi.Mode()&os.ModeSymlink != 0 {
 			e.IsLink = true
-			if t, err := c.sftp.Stat(e.Path); err == nil {
-				e.IsDir = t.IsDir()
-			}
+			links = append(links, len(out))
 		}
 		out = append(out, e)
 	}
+	if len(links) > 0 {
+		isDir := make([]bool, len(links))
+		err := c.do(ctx, func() error {
+			return parallel(len(links), func(i int) error {
+				isDir[i] = c.IsDir(out[links[i]].Path)
+				return ctxErr(ctx)
+			})
+		})
+		if err != nil {
+			return dir, nil, err
+		}
+		for i, at := range links {
+			out[at].IsDir = isDir[i]
+		}
+	}
 	return dir, out, nil
+}
+
+func ctxErr(ctx context.Context) error {
+	if ctx == nil {
+		return nil
+	}
+	return ctx.Err()
 }
 
 // Exists reports whether p exists (without following a final symlink).
@@ -417,9 +444,29 @@ func (c *Client) replace(staged, dst string) error {
 		return fmt.Errorf("overwrite %s: %w", dst, err)
 	}
 	if err := c.sftp.RemoveAll(backup); err != nil {
-		return fmt.Errorf("remove previous %s: %w", dst, err)
+		return &ops.LeftoverError{Dst: dst, Path: backup, Err: err}
 	}
 	return nil
+}
+
+// RemoveDir deletes the folder p only if it is empty.
+func (c *Client) RemoveDir(ctx context.Context, p string) error {
+	return c.do(ctx, func() error { return c.sftp.RemoveDirectory(c.Resolve(p)) })
+}
+
+// RealPath resolves the links in p; it returns p itself when the server cannot.
+func (c *Client) RealPath(ctx context.Context, p string) string {
+	p = c.Resolve(p)
+	real := p
+	_ = c.do(ctx, func() error { real = c.realPath(p); return nil })
+	return real
+}
+
+func (c *Client) realPath(p string) string {
+	if real, err := c.sftp.RealPath(p); err == nil && strings.HasPrefix(real, "/") {
+		return path.Clean(real)
+	}
+	return p
 }
 
 // EntryKind classifies a path without following a final symlink.
@@ -506,6 +553,53 @@ type Transfer struct {
 	Ctx        context.Context
 	Checkpoint func() error // called between chunks; return an error to abort (pause waits here)
 	Progress   func(n int64)
+	// Skipped is told about items inside a folder that cannot be transferred (a name this
+	// system does not allow, a dangling link, a pipe) while the rest goes on. A mover must
+	// then keep the source.
+	Skipped func(item, reason string)
+	// Sync flushes downloaded files to disk, for moves that delete their source.
+	Sync bool
+}
+
+func (t Transfer) skip(item, reason string) { t.Skip(item, reason) }
+
+// Skip reports an item that was left out.
+func (t Transfer) Skip(item, reason string) {
+	if t.Skipped != nil {
+		t.Skipped(item, reason)
+	}
+}
+
+// Reasons given to Transfer.Skipped.
+const (
+	SkipBadName  = "its name is not possible on this system"
+	SkipLoop     = "a link back to a folder it is in"
+	SkipDangling = "a link to something that does not exist"
+	SkipSpecial  = "a pipe, socket or device"
+	SkipSameName = "another item here has the same name"
+)
+
+// LocalName reports whether name (one item, not a path) can be created on this system as
+// it is. Server names may hold anything but "/": on Windows a "\" or ".." in one would
+// lead out of the destination folder, and a ":" would address a hidden stream.
+func LocalName(name string) bool {
+	return localName(name, runtime.GOOS == "windows")
+}
+
+func localName(name string, windows bool) bool {
+	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\x00") {
+		return false
+	}
+	if !windows {
+		return true
+	}
+	if strings.ContainsAny(name, `\:*?"<>|`) || strings.HasSuffix(name, " ") || strings.HasSuffix(name, ".") {
+		return false
+	}
+	if strings.ContainsFunc(name, func(r rune) bool { return r < ' ' }) {
+		return false
+	}
+	return runtime.GOOS != "windows" || filepath.IsLocal(name) // CON, NUL, COM1...
 }
 
 // Check honors pause (it waits) and cancel (it returns an error) between chunks.
@@ -603,14 +697,29 @@ func parallel(n int, fn func(i int) error) error {
 // t.Progress may be called from several goroutines at once.
 func (c *Client) Upload(t Transfer, src, dst string) error {
 	defer c.guard(t.Ctx)()
-	return c.upload(t, src, dst)
+	return c.upload(t, src, dst, []string{ops.RealPath(src)})
 }
 
-func (c *Client) upload(t Transfer, src, dst string) error {
+// loops reports whether following a link to target would never end: the chain holds the
+// real path of the current folder and of every folder a link was followed from.
+func loops(target string, chain []string, within func(parent, child string) bool) bool {
+	return len(chain) > 40 || slices.ContainsFunc(chain, func(dir string) bool { return within(target, dir) })
+}
+
+func remoteWithin(parent, child string) bool {
+	return parent == child || parent == "/" || strings.HasPrefix(child, parent+"/")
+}
+
+const specialFile = os.ModeNamedPipe | os.ModeSocket | os.ModeDevice | os.ModeCharDevice
+
+func (c *Client) upload(t Transfer, src, dst string, chain []string) error {
 	dst = c.Resolve(dst)
 	info, err := os.Stat(src)
 	if err != nil {
 		return err
+	}
+	if info.Mode()&specialFile != 0 {
+		return fmt.Errorf("%s: %s cannot be copied", src, SkipSpecial)
 	}
 	if !info.IsDir() {
 		return c.uploadFile(t, src, dst, info)
@@ -624,19 +733,37 @@ func (c *Client) upload(t Transfer, src, dst string) error {
 	}
 	var files, dirs []os.DirEntry
 	for _, e := range entries {
-		if fi, err := os.Stat(filepath.Join(src, e.Name())); err == nil && fi.IsDir() {
+		p := filepath.Join(src, e.Name())
+		fi, err := os.Stat(p)
+		switch {
+		case errors.Is(err, os.ErrNotExist) && e.Type()&os.ModeSymlink != 0:
+			t.skip(p, SkipDangling)
+		case err == nil && fi.Mode()&specialFile != 0:
+			t.skip(p, SkipSpecial)
+		case err == nil && fi.IsDir():
 			dirs = append(dirs, e)
-		} else {
+		default:
 			files = append(files, e)
 		}
 	}
 	if err := parallel(len(files), func(i int) error {
-		return c.upload(t, filepath.Join(src, files[i].Name()), path.Join(dst, files[i].Name()))
+		return c.upload(t, filepath.Join(src, files[i].Name()), path.Join(dst, files[i].Name()), nil)
 	}); err != nil {
 		return err
 	}
+	here := chain[len(chain)-1]
 	for _, d := range dirs {
-		if err := c.upload(t, filepath.Join(src, d.Name()), path.Join(dst, d.Name())); err != nil {
+		p := filepath.Join(src, d.Name())
+		next := append(slices.Clone(chain[:len(chain)-1]), filepath.Join(here, d.Name()))
+		if !d.IsDir() { // a link or junction
+			target := ops.RealPath(p)
+			if loops(target, chain, ops.IsWithin) {
+				t.skip(p, SkipLoop)
+				continue
+			}
+			next = append(slices.Clone(chain), target)
+		}
+		if err := c.upload(t, p, path.Join(dst, d.Name()), next); err != nil {
 			return err
 		}
 	}
@@ -677,19 +804,28 @@ func (c *Client) uploadFile(t Transfer, src, dst string, info os.FileInfo) error
 // t.Progress may be called from several goroutines at once.
 func (c *Client) Download(t Transfer, src, dst string) error {
 	defer c.guard(t.Ctx)()
-	return c.download(t, src, dst)
+	return c.download(t, src, dst, nil)
 }
 
-func (c *Client) download(t Transfer, src, dst string) error {
+func (c *Client) download(t Transfer, src, dst string, chain []string) error {
 	src = c.Resolve(src)
 	info, err := c.sftp.Stat(src)
 	if err != nil {
 		return err
 	}
+	if info.Mode()&specialFile != 0 {
+		return fmt.Errorf("%s: %s cannot be copied", src, SkipSpecial) // reading one may wait forever
+	}
 	if !info.IsDir() {
 		return c.downloadFile(t, src, dst, info)
 	}
-	if err := os.MkdirAll(dst, 0o755); err != nil {
+	if chain == nil {
+		chain = []string{c.realPath(src)}
+	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return err
+	}
+	if err := os.Mkdir(dst, 0o755); err != nil {
 		return err
 	}
 	infos, err := c.sftp.ReadDir(src)
@@ -697,20 +833,68 @@ func (c *Client) download(t Transfer, src, dst string) error {
 		return err
 	}
 	var files, dirs []os.FileInfo
+	seen := map[string]bool{}
 	for _, fi := range infos {
-		if fi.IsDir() || (fi.Mode()&os.ModeSymlink != 0 && c.IsDir(path.Join(src, fi.Name()))) {
+		p := path.Join(src, fi.Name())
+		key := fi.Name()
+		if ops.CaseInsensitiveFS() {
+			key = strings.ToLower(key)
+		}
+		if !LocalName(fi.Name()) {
+			t.skip(p, SkipBadName)
+			continue
+		}
+		if seen[key] {
+			t.skip(p, SkipSameName) // "Readme" next to "README"
+			continue
+		}
+		seen[key] = true
+		mode := fi.Mode()
+		if mode&os.ModeSymlink != 0 {
+			target, err := c.sftp.Stat(p)
+			if errors.Is(err, os.ErrNotExist) {
+				t.skip(p, SkipDangling)
+				continue
+			}
+			if err != nil {
+				return fmt.Errorf("%s: %w", p, err)
+			}
+			mode = target.Mode()
+		}
+		switch {
+		case mode&specialFile != 0:
+			t.skip(p, SkipSpecial)
+		case mode.IsDir():
 			dirs = append(dirs, fi)
-		} else {
+		default:
 			files = append(files, fi)
 		}
 	}
 	if err := parallel(len(files), func(i int) error {
-		return c.download(t, path.Join(src, files[i].Name()), filepath.Join(dst, files[i].Name()))
+		return c.download(t, path.Join(src, files[i].Name()), filepath.Join(dst, files[i].Name()), nil)
 	}); err != nil {
 		return err
 	}
+	here := chain[len(chain)-1]
 	for _, d := range dirs {
-		if err := c.download(t, path.Join(src, d.Name()), filepath.Join(dst, d.Name())); err != nil {
+		p := path.Join(src, d.Name())
+		next := append(slices.Clone(chain[:len(chain)-1]), path.Join(here, d.Name()))
+		if !d.IsDir() { // a link
+			target := c.realPath(p)
+			if target == p { // a server that does not resolve links
+				if to, err := c.sftp.ReadLink(p); err == nil {
+					if target = path.Clean(to); !path.IsAbs(to) {
+						target = path.Join(here, to)
+					}
+				}
+			}
+			if loops(target, chain, remoteWithin) {
+				t.skip(p, SkipLoop)
+				continue
+			}
+			next = append(slices.Clone(chain), target)
+		}
+		if err := c.download(t, p, filepath.Join(dst, d.Name()), next); err != nil {
 			return err
 		}
 	}
@@ -734,7 +918,14 @@ func (c *Client) downloadFile(t Transfer, src, dst string, info os.FileInfo) err
 		return err
 	}
 	// WriteTo keeps many read requests in flight instead of one buffer per round trip.
-	if _, err := in.WriteTo(progressWriter{out, t}); err != nil {
+	n, err := in.WriteTo(progressWriter{out, t})
+	if err == nil && t.Sync && n < info.Size() { // before a move deletes the source
+		err = fmt.Errorf("%s: got %d of %d bytes", src, n, info.Size())
+	}
+	if err == nil && t.Sync {
+		err = out.Sync()
+	}
+	if err != nil {
 		out.Close()
 		_ = os.Remove(dst)
 		return err

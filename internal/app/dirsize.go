@@ -64,7 +64,7 @@ func (m *model) calcFolderSizes() tea.Cmd {
 				if err != nil {
 					return dirSizeMsg{Path: d, Err: err}
 				}
-				return dirSizeMsg{Path: d, Size: dirSize{Bytes: fsys.treeSize(rp)}}
+				return dirSizeMsg{Path: d, Size: dirSize{Bytes: fsys.treeSize(ctx, rp)}}
 			})
 			continue
 		}

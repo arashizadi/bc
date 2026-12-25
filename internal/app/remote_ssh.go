@@ -286,12 +286,15 @@ func (s side) exists(ctx context.Context, p string) (bool, error) {
 	return err == nil, nil
 }
 
-func (s side) size(p string) int64 {
+func (s side) size(ctx context.Context, p string) int64 {
 	if s.remote {
-		return s.fsys.treeSize(p)
+		return s.fsys.treeSize(ctx, p)
 	}
 	var total int64
 	_ = filepath.WalkDir(p, func(_ string, d stdfs.DirEntry, err error) error {
+		if ctx.Err() != nil {
+			return filepath.SkipAll
+		}
 		if err == nil && !d.IsDir() {
 			if fi, err := d.Info(); err == nil {
 				total += fi.Size()
@@ -386,6 +389,38 @@ func (s side) sibling(p, tag string) string {
 	return filepath.Join(filepath.Dir(p), "."+filepath.Base(p)+"."+tag+"-"+stamp)
 }
 
+// removeDir deletes the folder p only when it is empty.
+func (s side) removeDir(ctx context.Context, p string) error {
+	if s.remote {
+		return s.fsys.removeDir(ctx, p)
+	}
+	return os.Remove(p)
+}
+
+// real resolves the links in p where that is possible, to compare two paths of one side.
+func (s side) real(ctx context.Context, p string) string {
+	if !s.remote {
+		return ops.RealPath(p)
+	}
+	p = path.Clean("/" + s.fsys.resolve(p))
+	if r, ok := s.fsys.(interface {
+		realPath(ctx context.Context, rp string) string
+	}); ok {
+		// Resolve the folder only: a final link is an item of its own.
+		return path.Join(r.realPath(ctx, path.Dir(p)), path.Base(p))
+	}
+	return p
+}
+
+// nameOK refuses a server's item name that this computer cannot hold: on Windows a "\" or
+// ".." in it would lead out of the destination.
+func (s side) nameOK(name string) error {
+	if !s.remote && !remote.LocalName(name) {
+		return fmt.Errorf("%s: %s", safeName(name), remote.SkipBadName)
+	}
+	return nil
+}
+
 func (s side) removeAll(ctx context.Context, p string) error {
 	if s.remote {
 		return s.fsys.removeAll(ctx, p)
@@ -440,9 +475,21 @@ func (m *model) executeSCPTask(t ops.Task, ctl ops.Control) error {
 		return err
 	}
 	prog := ops.Progress{TotalItems: len(t.Sources)}
-	emit := func() {
+	var progMu sync.Mutex // transfers and the size count report from several goroutines
+	lastEmit := time.Time{}
+	// update changes the progress and reports it (small steps at most ten times a second).
+	update := func(force bool, f func(p *ops.Progress)) {
+		progMu.Lock()
+		f(&prog)
+		p, now := prog, time.Now()
+		if !force && now.Sub(lastEmit) < 100*time.Millisecond {
+			progMu.Unlock()
+			return
+		}
+		lastEmit = now
+		progMu.Unlock()
 		if ctl.Progress != nil {
-			ctl.Progress(prog)
+			ctl.Progress(p)
 		}
 	}
 	checkpoint := func() error {
@@ -467,20 +514,23 @@ func (m *model) executeSCPTask(t ops.Task, ctl ops.Control) error {
 			return err
 		}
 		sources = append(sources, src)
-		prog.TotalBytes += src.size(src.path)
 	}
-	lastEmit := time.Time{}
-	var progMu sync.Mutex // transfers report from several goroutines
-	tr := remote.Transfer{Ctx: ctx, Checkpoint: checkpoint, Progress: func(n int64) {
-		progMu.Lock()
-		defer progMu.Unlock()
-		prog.DoneBytes += n
-		if time.Since(lastEmit) > 100*time.Millisecond {
-			lastEmit = time.Now()
-			emit()
+	// The total is counted while the transfer already runs; it must not delay the start or
+	// the end.
+	sizeCtx, stopSizing := context.WithCancel(ctx)
+	defer stopSizing()
+	go func() {
+		var total int64
+		for _, src := range sources {
+			total += src.size(sizeCtx, src.path)
 		}
-	}}
-	x := &remoteXfer{ctx: ctx, ctl: ctl, tr: tr, target: target, kind: t.Type, prog: &prog, emit: emit, checkpoint: checkpoint}
+		if sizeCtx.Err() == nil {
+			update(false, func(p *ops.Progress) { p.TotalBytes = total })
+		}
+	}()
+	x := &remoteXfer{ctx: ctx, ctl: ctl, target: target, kind: t.Type, update: update, checkpoint: checkpoint}
+	x.tr = remote.Transfer{Ctx: ctx, Checkpoint: checkpoint, Skipped: x.skipped, Sync: t.Type == ops.TaskMove,
+		Progress: func(n int64) { update(false, func(p *ops.Progress) { p.DoneBytes += n }) }}
 	for i, src := range sources {
 		if err := checkpoint(); err != nil {
 			return err
@@ -491,17 +541,33 @@ func (m *model) executeSCPTask(t ops.Task, ctl ops.Control) error {
 			}
 			continue
 		}
-		prog.Current = t.Sources[i]
-		emit()
+		update(true, func(p *ops.Progress) { p.Current = t.Sources[i] })
 		policy := t.ConflictPolicy
 		if policy == "" {
 			policy = ops.ConflictSkip
 		}
-		if err := x.place(src, src.path, target.join(src.base()), policy, true); err != nil {
+		if err := target.nameOK(src.base()); err != nil {
 			return err
 		}
-		prog.DoneItems++
-		emit()
+		dst := target.join(src.base())
+		if x.sameHost(src) {
+			from := src.real(ctx, src.path)
+			switch to := target.real(ctx, dst); {
+			case from == to:
+				if t.Type != ops.TaskCopy || policy != ops.ConflictRename {
+					return fmt.Errorf("source and destination are the same: %s", src.label(src.path))
+				}
+			case strings.HasPrefix(to, strings.TrimSuffix(from, "/")+"/"):
+				return fmt.Errorf("cannot %s %s into itself", t.Type, src.label(src.path))
+			case strings.HasPrefix(from, to+"/") && policy == ops.ConflictOverwrite && !x.isDir(src, src.path):
+				return fmt.Errorf("refusing to overwrite %s: it contains the source", target.label(dst))
+			}
+		}
+		if err := x.place(src, src.path, dst, policy, true); err != nil {
+			return err
+		}
+		x.reportSkipped()
+		update(true, func(p *ops.Progress) { p.DoneItems++ })
 		if ctl.Done != nil {
 			ctl.Done(t.Sources[i])
 		}
@@ -517,9 +583,74 @@ type remoteXfer struct {
 	tr         remote.Transfer
 	target     side
 	kind       ops.TaskType
-	prog       *ops.Progress
-	emit       func()
+	update     func(force bool, f func(p *ops.Progress))
 	checkpoint func() error
+
+	mu       sync.Mutex
+	left     int    // items left out since the current transfer began
+	allLeft  int    // ... since the last report
+	leftName string // one of them, with the reason
+}
+
+// skipped counts an item that a backend had to leave out of a folder.
+func (x *remoteXfer) skipped(item, reason string) {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	if x.allLeft == 0 {
+		x.leftName = safeName(item) + " (" + reason + ")"
+	}
+	x.left++
+	x.allLeft++
+}
+
+// reportSkipped tells the user what was left out of the item just transferred.
+func (x *remoteXfer) reportSkipped() {
+	x.mu.Lock()
+	n, name := x.allLeft, x.leftName
+	x.allLeft = 0
+	x.mu.Unlock()
+	if n == 0 || x.ctl.Note == nil {
+		return
+	}
+	text := uiText("m_note_items_left_out", map[string]any{"Count": n, "Item": name}, fmt.Sprintf("%d item(s) left out, such as %s", n, name))
+	if x.kind == ops.TaskMove {
+		text += uiText("m_note_source_kept", nil, "; the source was kept")
+	}
+	x.ctl.Note(text)
+}
+
+// begin starts counting left-out items for one transfer.
+func (x *remoteXfer) begin() {
+	x.mu.Lock()
+	x.left = 0
+	x.mu.Unlock()
+}
+
+func (x *remoteXfer) incomplete() bool {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	return x.left > 0
+}
+
+func (x *remoteXfer) isDir(s side, p string) bool {
+	k, err := s.kind(x.ctx, p)
+	return err == nil && k == remote.KindDir
+}
+
+func (x *remoteXfer) addBytes(n int64) {
+	x.update(true, func(p *ops.Progress) { p.DoneBytes += n })
+}
+
+// swapped handles the result of a replace: when only the old version could not be deleted,
+// the new item is in place, and the user is told where the old one is.
+func (x *remoteXfer) swapped(err error) error {
+	if le, ok := errors.AsType[*ops.LeftoverError](err); ok {
+		if x.ctl.Note != nil {
+			x.ctl.Note(le.Error())
+		}
+		return nil
+	}
+	return err
 }
 
 func (x *remoteXfer) place(src side, sp, dst string, policy ops.ConflictPolicy, top bool) error {
@@ -560,8 +691,7 @@ func (x *remoteXfer) place(src side, sp, dst string, policy ops.ConflictPolicy, 
 	}
 	switch c.Resolve(p) {
 	case ops.ConflictSkip:
-		x.prog.DoneBytes += src.size(sp)
-		x.emit()
+		x.addBytes(src.size(x.ctx, sp))
 		return nil
 	case ops.ConflictRename:
 		final, err := x.target.nextFree(x.ctx, dst)
@@ -573,21 +703,24 @@ func (x *remoteXfer) place(src side, sp, dst string, policy ops.ConflictPolicy, 
 		if dk == remote.KindDir {
 			return fmt.Errorf("cannot overwrite the folder %s with a file", dst)
 		}
+		if x.sameHost(src) && src.real(x.ctx, sp) == x.target.real(x.ctx, dst) {
+			return fmt.Errorf("source and destination are the same: %s", src.label(sp))
+		}
 		if x.sameHost(src) && x.kind == ops.TaskMove {
 			// A move within one server replaces the destination with a rename.
-			if err := x.target.fsys.replace(x.ctx, sp, dst); err == nil {
-				x.prog.DoneBytes += src.size(dst)
-				x.emit()
+			if err := x.swapped(x.target.fsys.replace(x.ctx, sp, dst)); err == nil {
+				x.addBytes(src.size(x.ctx, dst))
 				return nil
 			}
 		}
 		// Stage next to the destination and swap only once the copy is complete.
 		staged := x.target.sibling(dst, "bc-new")
+		x.begin()
 		if err := x.stage(src, sp, staged); err != nil {
 			_ = x.target.removeAll(context.Background(), staged)
 			return err
 		}
-		if err := replaceOn(x.ctx, x.target, staged, dst); err != nil {
+		if err := x.swapped(replaceOn(x.ctx, x.target, staged, dst)); err != nil {
 			_ = x.target.removeAll(context.Background(), staged)
 			return err
 		}
@@ -601,17 +734,23 @@ func (x *remoteXfer) place(src side, sp, dst string, policy ops.ConflictPolicy, 
 // Within one server a move is a rename and a copy runs on the server, so no data crosses
 // the network; the relay through this machine is the fallback.
 func (x *remoteXfer) transferNew(src side, sp, dst string) error {
+	x.begin()
 	if x.sameHost(src) {
 		if x.kind == ops.TaskMove {
 			if err := x.target.fsys.rename(x.ctx, sp, dst); err == nil {
-				x.prog.DoneBytes += src.size(dst)
-				x.emit()
+				x.addBytes(src.size(x.ctx, dst))
 				return nil
 			}
 		}
+		// Someone else's item may have taken the name: it must not be removed as ours below.
+		if ok, err := x.target.exists(x.ctx, dst); err != nil || ok {
+			if err == nil {
+				err = fmt.Errorf("%w: %s", ops.ErrExists, x.target.label(dst))
+			}
+			return err
+		}
 		if err := x.target.fsys.serverCopy(x.ctx, sp, dst); err == nil {
-			x.prog.DoneBytes += src.size(dst)
-			x.emit()
+			x.addBytes(src.size(x.ctx, dst))
 			return x.finishMove(src, sp, dst)
 		}
 		if x.ctx.Err() != nil {
@@ -621,7 +760,9 @@ func (x *remoteXfer) transferNew(src side, sp, dst string) error {
 		_ = x.target.removeAll(context.Background(), dst) // partial server copy
 	}
 	if err := transferBetween(x.ctx, x.tr, src.at(sp), x.target, dst); err != nil {
-		_ = x.target.removeAll(context.Background(), dst)
+		if !errors.Is(err, stdfs.ErrExist) {
+			_ = x.target.removeAll(context.Background(), dst)
+		}
 		return err
 	}
 	return x.finishMove(src, sp, dst)
@@ -636,8 +777,7 @@ func (x *remoteXfer) sameHost(src side) bool {
 func (x *remoteXfer) stage(src side, sp, staged string) error {
 	if x.sameHost(src) {
 		if err := x.target.fsys.serverCopy(x.ctx, sp, staged); err == nil {
-			x.prog.DoneBytes += src.size(staged)
-			x.emit()
+			x.addBytes(src.size(x.ctx, staged))
 			return nil
 		}
 		_ = x.target.removeAll(context.Background(), staged)
@@ -645,9 +785,10 @@ func (x *remoteXfer) stage(src side, sp, staged string) error {
 	return transferBetween(x.ctx, x.tr, src.at(sp), x.target, staged)
 }
 
-// finishMove deletes a moved source once its copy is verified at dst.
+// finishMove deletes a moved source once its copy is verified at dst. A source that could
+// not be copied completely is kept.
 func (x *remoteXfer) finishMove(src side, sp, dst string) error {
-	if x.kind != ops.TaskMove {
+	if x.kind != ops.TaskMove || x.incomplete() {
 		return nil
 	}
 	if ok, err := x.target.exists(x.ctx, dst); err != nil || !ok {
@@ -666,15 +807,33 @@ func (x *remoteXfer) merge(src side, sp, dst string, policy ops.ConflictPolicy) 
 	if err != nil {
 		return err
 	}
+	seen := map[string]bool{}
 	for _, name := range names {
+		item := src.joinAt(sp, name)
+		if err := x.target.nameOK(name); err != nil {
+			x.skipped(item, remote.SkipBadName)
+			continue
+		}
+		if !x.target.remote && ops.CaseInsensitiveFS() {
+			// "Readme" and "README" would replace each other here.
+			if key := strings.ToLower(name); seen[key] {
+				x.skipped(item, remote.SkipSameName)
+				continue
+			} else {
+				seen[key] = true
+			}
+		}
 		if err := x.place(src, src.joinAt(sp, name), x.target.joinAt(dst, name), policy, false); err != nil {
 			return err
 		}
 	}
 	if x.kind == ops.TaskMove {
 		if left, err := src.children(x.ctx, sp); err == nil && len(left) == 0 {
-			if err := src.removeAll(x.ctx, sp); err != nil {
-				return fmt.Errorf("remove moved folder %s: %w", sp, err)
+			// Only an empty folder goes: a listing may not show everything (a link to
+			// nothing, an unreadable item).
+			if err := src.removeDir(x.ctx, sp); err != nil && x.ctl.Note != nil {
+				x.ctl.Note(uiText("m_note_folder_kept", map[string]any{"Path": src.label(sp), "Error": err.Error()},
+					fmt.Sprintf("the folder %s was kept: %v", src.label(sp), err)))
 			}
 		}
 	}
@@ -699,7 +858,7 @@ func transferBetween(ctx context.Context, tr remote.Transfer, src, target side, 
 			return err
 		}
 		defer os.RemoveAll(tmp)
-		local := filepath.Join(tmp, src.base())
+		local := filepath.Join(tmp, "item") // the real name may not be possible here
 		half := tr
 		if tr.Progress != nil {
 			half.Progress = func(n int64) { tr.Progress(n / 2) } // each byte crosses twice

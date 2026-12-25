@@ -546,6 +546,9 @@ Operational guidance:
 {{define "m_status_job_failed"}}Operation failed after {{.Done}}/{{.Total}} task(s): {{.Error}}{{end}}
 {{define "m_status_job_done"}}Completed {{.Total}} task(s) in {{.Elapsed}}{{end}}
 {{define "m_note_links_skipped"}}{{.Count}} link(s) skipped{{end}}
+{{define "m_note_items_left_out"}}{{.Count}} item(s) left out, such as {{.Item}}{{end}}
+{{define "m_note_source_kept"}}; the source was kept{{end}}
+{{define "m_note_folder_kept"}}the folder {{.Path}} was kept: {{.Error}}{{end}}
 {{define "m_status_no_running_job"}}No running operation{{end}}
 {{define "m_status_job_canceling"}}Canceling operation...{{end}}
 {{define "m_status_ops_paused"}}{{if .All}}All operations{{else}}Operation{{end}} paused{{end}}

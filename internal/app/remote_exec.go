@@ -15,11 +15,13 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/arash/bc/internal/ops"
 	"github.com/arash/bc/internal/remote"
 )
 
@@ -224,18 +226,20 @@ func toolExitCode(err error) int {
 type shellOp struct{ name, script string }
 
 var (
-	opHome   = shellOp{"home", `printf '%s' "${HOME:-/}"`}
-	opList   = shellOp{"list", `cd -- "$1" || exit 1; pwd; if command -v stat >/dev/null 2>&1; then echo S; stat -L -c '%F|%s|%Y|%n' -- * .[!.]* ..?* 2>/dev/null; else echo L; LC_ALL=C ls -1Ap; fi; exit 0`}
-	opStat   = shellOp{"stat", `[ -e "$1" ] || [ -L "$1" ] || exit 3; stat -L -c '%F|%s|%Y' -- "$1" 2>/dev/null || { if [ -d "$1" ]; then echo 'directory|0|0'; else echo 'file|0|0'; fi; }`}
+	opHome = shellOp{"home", `printf '%s' "${HOME:-/}"`}
+	opList = shellOp{"list", `cd -- "$1" || exit 1; pwd; if command -v stat >/dev/null 2>&1; then echo S; stat -L -c '%F|%s|%Y|%n' -- * .[!.]* ..?* 2>/dev/null; else echo L; LC_ALL=C ls -1Ap; fi; exit 0`}
+	// A final link counts as itself, unless $2 asks to follow it.
+	opStat   = shellOp{"stat", `[ -e "$1" ] || [ -L "$1" ] || exit 3; if [ -L "$1" ] && [ -z "$2" ]; then echo 'link|0|0'; exit 0; fi; stat -L -c '%F|%s|%Y' -- "$1" 2>/dev/null || { if [ -d "$1" ]; then echo 'directory|0|0'; else echo 'file|0|0'; fi; }`}
 	opHead   = shellOp{"head", `head -c "$2" -- "$1"`}
 	opCat    = shellOp{"cat", `cat -- "$1"`}
 	opWrite  = shellOp{"write", `cat > "$1"`}
 	opRm     = shellOp{"rm", `rm -rf -- "$1"`}
+	opRmdir  = shellOp{"rmdir", `rmdir -- "$1"`}
 	opMv     = shellOp{"mv", `if [ -e "$2" ] || [ -L "$2" ]; then echo 'destination already exists' >&2; exit 4; fi; mv -- "$1" "$2"`}
-	opMkdir  = shellOp{"mkdir", `mkdir -- "$1"`}
-	opTouch  = shellOp{"touch", `set -C; : > "$1"`}
+	opMkdir  = shellOp{"mkdir", `mkdir -p -- "$1"`}
+	opTouch  = shellOp{"touch", `mkdir -p -- "$(dirname "$1")" && set -C && : > "$1"`}
 	opCp     = shellOp{"cp", `if [ -e "$2" ] || [ -L "$2" ]; then echo 'destination already exists' >&2; exit 4; fi; cp -pR -- "$1" "$2"`}
-	opSwap   = shellOp{"swap", `b="$2.bc-old-$$"; mv -- "$2" "$b" || exit 1; if mv -- "$1" "$2"; then rm -rf -- "$b"; else mv -- "$b" "$2"; exit 1; fi`}
+	opSwap   = shellOp{"swap", `b="$2.bc-old-$$"; mv -- "$2" "$b" || exit 1; if mv -- "$1" "$2"; then rm -rf -- "$b" || exit 5; else mv -- "$b" "$2"; exit 1; fi`}
 	opDu     = shellOp{"du", `du -sk -- "$1" 2>/dev/null | cut -f1`}
 	opTarOut = shellOp{"tarout", `cd -- "$1" && tar -cf - .`}
 	opTarIn  = shellOp{"tarin", `mkdir -p -- "$1" && cd -- "$1" && tar -x -o -f -`}
@@ -365,8 +369,12 @@ func (s *shellFS) list(ctx context.Context, rp string) (string, []remote.Entry, 
 	return dir, entries, nil
 }
 
-func (s *shellFS) statLine(ctx context.Context, rp string) (remote.EntryKind, int64, time.Time, error) {
-	out, err := s.out(ctx, opStat, s.abs(ctx, rp))
+func (s *shellFS) statLine(ctx context.Context, rp string, follow bool) (remote.EntryKind, int64, time.Time, error) {
+	mode := ""
+	if follow {
+		mode = "follow"
+	}
+	out, err := s.out(ctx, opStat, s.abs(ctx, rp), mode)
 	if err != nil {
 		if toolExitCode(err) == 3 {
 			return remote.KindNone, 0, time.Time{}, nil
@@ -387,17 +395,17 @@ func (s *shellFS) statLine(ctx context.Context, rp string) (remote.EntryKind, in
 }
 
 func (s *shellFS) exists(ctx context.Context, rp string) (bool, error) {
-	k, _, _, err := s.statLine(ctx, rp)
+	k, _, _, err := s.statLine(ctx, rp, false)
 	return k != remote.KindNone, err
 }
 
 func (s *shellFS) kind(ctx context.Context, rp string) (remote.EntryKind, error) {
-	k, _, _, err := s.statLine(ctx, rp)
+	k, _, _, err := s.statLine(ctx, rp, false)
 	return k, err
 }
 
 func (s *shellFS) stat(ctx context.Context, rp string) (int64, time.Time, error) {
-	k, n, mod, err := s.statLine(ctx, rp)
+	k, n, mod, err := s.statLine(ctx, rp, true)
 	if err == nil && k == remote.KindNone {
 		err = fs.ErrNotExist
 	}
@@ -419,6 +427,11 @@ func (s *shellFS) removeAll(ctx context.Context, rp string) error {
 	return err
 }
 
+func (s *shellFS) removeDir(ctx context.Context, rp string) error {
+	_, err := s.out(ctx, opRmdir, s.abs(ctx, rp))
+	return err
+}
+
 func (s *shellFS) rename(ctx context.Context, oldPath, newPath string) error {
 	_, err := s.out(ctx, opMv, s.abs(ctx, oldPath), s.abs(ctx, newPath))
 	return err
@@ -435,6 +448,9 @@ func (s *shellFS) create(ctx context.Context, rp string, dir bool) error {
 
 func (s *shellFS) replace(ctx context.Context, staged, dst string) error {
 	_, err := s.out(ctx, opSwap, s.abs(ctx, staged), s.abs(ctx, dst))
+	if toolExitCode(err) == swapLeftoverExit {
+		return &ops.LeftoverError{Dst: dst, Path: dst + ".bc-old-*", Err: err}
+	}
 	return err
 }
 
@@ -443,8 +459,8 @@ func (s *shellFS) serverCopy(ctx context.Context, src, dst string) error {
 	return err
 }
 
-func (s *shellFS) treeSize(rp string) int64 {
-	ctx, cancel := context.WithTimeout(context.Background(), dirSizeTimeout)
+func (s *shellFS) treeSize(ctx context.Context, rp string) int64 {
+	ctx, cancel := context.WithTimeout(ctx, dirSizeTimeout)
 	defer cancel()
 	out, err := s.out(ctx, opDu, s.abs(ctx, rp))
 	if err != nil {
@@ -480,7 +496,7 @@ func (s *shellFS) upload(t remote.Transfer, local, rp string) error {
 // download copies the file or folder rp to the exact local path local.
 func (s *shellFS) download(t remote.Transfer, rp, local string) error {
 	ctx := transferCtx(t)
-	k, _, _, err := s.statLine(ctx, rp)
+	k, _, _, err := s.statLine(ctx, rp, true)
 	if err != nil {
 		return err
 	}
@@ -493,6 +509,9 @@ func (s *shellFS) download(t remote.Transfer, rp, local string) error {
 			return err
 		}
 		err = s.run(ctx, nil, &xferWriter{w: f, t: t}, opCat, s.abs(ctx, rp))
+		if err == nil && t.Sync {
+			err = f.Sync()
+		}
 		if cerr := f.Close(); err == nil {
 			err = cerr
 		}
@@ -588,7 +607,8 @@ func writeTar(w io.Writer, root string, t remote.Transfer) error {
 		}
 		hdr, err := tar.FileInfoHeader(info, filepath.ToSlash(link))
 		if err != nil {
-			return nil // sockets and other special files are skipped
+			t.Skip(p, remote.SkipSpecial)
+			return nil
 		}
 		hdr.Name = filepath.ToSlash(rel)
 		hdr.Uid, hdr.Gid, hdr.Uname, hdr.Gname = 0, 0, "", ""
@@ -636,6 +656,10 @@ func readTar(r io.Reader, dir string, t remote.Transfer) error {
 		if !fs.ValidPath(name) {
 			return fmt.Errorf("refusing unsafe name in the transfer: %q", hdr.Name)
 		}
+		if slices.ContainsFunc(strings.Split(name, "/"), func(part string) bool { return !remote.LocalName(part) }) {
+			t.Skip(name, remote.SkipBadName)
+			continue
+		}
 		local := filepath.FromSlash(name)
 		switch hdr.Typeflag {
 		case tar.TypeDir:
@@ -649,10 +673,17 @@ func readTar(r io.Reader, dir string, t remote.Transfer) error {
 				}
 			}
 			f, err := root.OpenFile(local, os.O_WRONLY|os.O_CREATE|os.O_EXCL, fs.FileMode(hdr.Mode)&0o777|0o600)
+			if errors.Is(err, fs.ErrExist) {
+				t.Skip(name, remote.SkipSameName) // "Readme" next to "README"
+				continue
+			}
 			if err != nil {
 				return err
 			}
 			_, err = io.Copy(&xferWriter{w: f, t: t}, tr)
+			if err == nil && t.Sync {
+				err = f.Sync()
+			}
 			if cerr := f.Close(); err == nil {
 				err = cerr
 			}
@@ -665,9 +696,53 @@ func readTar(r io.Reader, dir string, t remote.Transfer) error {
 		case tar.TypeSymlink:
 			// Recreated when the system allows it; os.Root keeps it from being used to
 			// write outside dir. Failures (e.g. Windows without the privilege) skip it.
-			_ = root.Symlink(hdr.Linkname, local)
+			if err := root.Symlink(hdr.Linkname, local); err != nil {
+				t.Skip(name, "a link, which could not be made here")
+			}
+		case tar.TypeLink:
+			// Another name of a file that came before: copy it, which needs no link support.
+			if err := copyInRoot(root, filepath.FromSlash(path.Clean(hdr.Linkname)), local, t); errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrExist) {
+				t.Skip(name, remote.SkipDangling)
+			} else if err != nil {
+				return err
+			}
+		default:
+			t.Skip(name, remote.SkipSpecial)
 		}
 	}
+}
+
+// copyInRoot copies the file from to the new file to, both inside root.
+func copyInRoot(root *os.Root, from, to string, t remote.Transfer) error {
+	in, err := root.Open(from)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	if parent := filepath.Dir(to); parent != "." {
+		if err := root.MkdirAll(parent, 0o755); err != nil {
+			return err
+		}
+	}
+	info, err := in.Stat()
+	if err != nil {
+		return err
+	}
+	out, err := root.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL, info.Mode().Perm()|0o600)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(&xferWriter{w: out, t: t}, in)
+	if err == nil && t.Sync {
+		err = out.Sync()
+	}
+	if cerr := out.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		_ = root.Chtimes(to, info.ModTime(), info.ModTime())
+	}
+	return err
 }
 
 // rclone.
@@ -816,6 +891,11 @@ func (r rcloneFS) removeAll(ctx context.Context, rp string) error {
 	return err
 }
 
+func (r rcloneFS) removeDir(ctx context.Context, rp string) error {
+	_, err := r.call(ctx, "rmdir", r.spec(rp))
+	return err
+}
+
 func (r rcloneFS) rename(ctx context.Context, oldPath, newPath string) error {
 	if ok, err := r.exists(ctx, newPath); err != nil || ok {
 		if err == nil {
@@ -858,8 +938,8 @@ func (r rcloneFS) serverCopy(ctx context.Context, src, dst string) error {
 	return err
 }
 
-func (r rcloneFS) treeSize(rp string) int64 {
-	ctx, cancel := context.WithTimeout(context.Background(), dirSizeTimeout)
+func (r rcloneFS) treeSize(ctx context.Context, rp string) int64 {
+	ctx, cancel := context.WithTimeout(ctx, dirSizeTimeout)
 	defer cancel()
 	out, err := r.call(ctx, "size", "--json", r.spec(rp))
 	if err != nil {
@@ -894,9 +974,10 @@ func (r rcloneFS) copyWithProgress(t remote.Transfer, from, to string) error {
 		sc.Buffer(make([]byte, 64<<10), 1<<20)
 		for sc.Scan() {
 			var rec struct {
-				Level string `json:"level"`
-				Msg   string `json:"msg"`
-				Stats *struct {
+				Level  string `json:"level"`
+				Msg    string `json:"msg"`
+				Object string `json:"object"`
+				Stats  *struct {
 					Bytes int64 `json:"bytes"`
 				} `json:"stats"`
 			}
@@ -905,6 +986,10 @@ func (r rcloneFS) copyWithProgress(t remote.Transfer, from, to string) error {
 			}
 			if rec.Level == "error" && rec.Msg != "" {
 				errLine = rec.Msg
+			}
+			// rclone leaves links and special files out with only a notice.
+			if strings.Contains(rec.Msg, "Can't follow symlink") || strings.Contains(rec.Msg, "Can't copy") || strings.Contains(rec.Msg, "Can't transfer non file") {
+				t.Skip(rec.Object, "rclone leaves links and special files out")
 			}
 			if rec.Stats != nil && rec.Stats.Bytes > last {
 				if t.Progress != nil {
@@ -916,7 +1001,7 @@ func (r rcloneFS) copyWithProgress(t remote.Transfer, from, to string) error {
 		}
 		_, _ = io.Copy(io.Discard, pr)
 	}()
-	err := r.run(ctx, nil, io.Discard, pw, "copyto", "--use-json-log", "--stats", "500ms", "--stats-log-level", "NOTICE", from, to)
+	err := r.run(ctx, nil, io.Discard, pw, "copyto", "--create-empty-src-dirs", "--use-json-log", "--stats", "500ms", "--stats-log-level", "NOTICE", from, to)
 	pw.Close()
 	<-done
 	if err != nil {

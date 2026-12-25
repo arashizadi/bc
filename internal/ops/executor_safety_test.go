@@ -47,7 +47,7 @@ func TestExecuteTask_CopyDirIntoItselfIsRejected(t *testing.T) {
 }
 
 func TestExecuteTask_CaseOnlyTargetDoesNotDeleteSource(t *testing.T) {
-	if !caseInsensitiveFS() {
+	if !CaseInsensitiveFS() {
 		t.Skip("case-insensitive file system only")
 	}
 	root := t.TempDir()
@@ -179,7 +179,7 @@ func TestRenamePath_DoesNotClobber(t *testing.T) {
 	if string(got) != "B" {
 		t.Fatalf("b.txt clobbered: %q", got)
 	}
-	if caseInsensitiveFS() {
+	if CaseInsensitiveFS() {
 		if err := RenamePath(a, filepath.Join(root, "A.txt")); err != nil {
 			t.Fatalf("case-only rename should be allowed: %v", err)
 		}

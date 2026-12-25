@@ -131,6 +131,8 @@ func fakeContainer(t *testing.T) (string, shellRunner) {
 			return err
 		case "rm":
 			return os.RemoveAll(local(args[0]))
+		case "rmdir":
+			return os.Remove(local(args[0]))
 		case "mv", "cp":
 			if _, err := os.Lstat(local(args[1])); err == nil {
 				return fail(4, "destination already exists")
@@ -140,8 +142,11 @@ func fakeContainer(t *testing.T) (string, shellRunner) {
 			}
 			return copyTree(local(args[0]), local(args[1]))
 		case "mkdir":
-			return os.Mkdir(local(args[0]), 0o755)
+			return os.MkdirAll(local(args[0]), 0o755)
 		case "touch":
+			if err := os.MkdirAll(filepath.Dir(local(args[0])), 0o755); err != nil {
+				return err
+			}
 			f, err := os.OpenFile(local(args[0]), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
 			if err != nil {
 				return fail(1, "file exists")
@@ -422,7 +427,7 @@ func fakeRclone(t *testing.T) (string, func(context.Context, io.Reader, io.Write
 			if has("--use-json-log") {
 				fmt.Fprintf(stderr, `{"level":"notice","msg":"stats","stats":{"bytes":%d}}`+"\n", fi.Size())
 			}
-		case "deletefile":
+		case "deletefile", "rmdir":
 			return os.Remove(p0)
 		case "purge":
 			return os.RemoveAll(p0)
@@ -488,8 +493,8 @@ func TestRcloneFS(t *testing.T) {
 	if err := r.removeAll(ctx, "/"); err == nil {
 		t.Fatal("the whole remote is never removed")
 	}
-	if r.treeSize("/bucket") != int64(len("uploaded")+len("alpha")) {
-		t.Fatalf("size %d", r.treeSize("/bucket"))
+	if r.treeSize(context.Background(), "/bucket") != int64(len("uploaded")+len("alpha")) {
+		t.Fatalf("size %d", r.treeSize(context.Background(), "/bucket"))
 	}
 }
 
