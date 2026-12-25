@@ -226,7 +226,9 @@ func TestBaseFrame_NeverStale(t *testing.T) {
 		{"folder size", func() { m.dirSizes = map[string]dirSize{sub: {Bytes: 123456, Files: 3}} }},
 		{"global filter", func() { m.globalFilter = "file" }},
 		{"icons", func() { m.renderIcons = !m.renderIcons }},
-		{"free space", func() { m.freeSpaces = map[string]freeSpace{volumeOf(p.Path): {bytes: 987654321, known: true}} }},
+		{"free space", func() {
+			m.freeSpaces = map[string]freeSpace{volumeOf(m.panes[1].Path): {bytes: 987654321, known: true}}
+		}},
 		{"local filter", func() { p.Filter = "file" }},
 		{"monitor bar", func() { m.showMonitorBar = true }},
 		{"theme", func() { m.cycleTheme() }},
