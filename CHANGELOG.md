@@ -99,6 +99,7 @@ Fixes and features from the [2026-11 audit](docs/AUDIT-2026-11.md).
 - macOS: showing a folder with thousands of files no longer uses up the files bc may open.
   Folders the system refuses to watch are now checked every two seconds instead of never.
 - macOS: the trash works on volumes that lack a rename that never overwrites.
+- macOS: copied text keeps its accents when the terminal sets no locale.
 
 ### New features
 

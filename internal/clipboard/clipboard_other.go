@@ -31,8 +31,18 @@ func read() (string, error) {
 	default:
 		cmd = exec.Command("xclip", "-selection", "clipboard", "-o")
 	}
+	cmd.Env = clipboardEnv(cmd.Environ())
 	out, err := cmd.Output()
 	return string(out), err
+}
+
+// clipboardEnv returns env for a clipboard tool. pbcopy and pbpaste take text for Mac Roman
+// unless the locale says UTF-8, and a terminal may not set one.
+func clipboardEnv(env []string) []string {
+	if runtime.GOOS != "darwin" {
+		return env
+	}
+	return append(env, "LC_ALL=en_US.UTF-8")
 }
 
 // runWith pipes text into the first available command.
@@ -43,6 +53,7 @@ func runWith(text string, cmds ...[]string) error {
 			continue
 		}
 		cmd := exec.Command(path, c[1:]...)
+		cmd.Env = clipboardEnv(cmd.Environ())
 		cmd.Stdin = strings.NewReader(text)
 		return cmd.Run()
 	}
