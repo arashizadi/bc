@@ -2,7 +2,7 @@
 
 All notable changes to bc. Dates are UTC.
 
-## Unreleased
+## 0.1.0 (2026-12-26)
 
 Fixes and features from the [2026-11 audit](docs/AUDIT-2026-11.md).
 
