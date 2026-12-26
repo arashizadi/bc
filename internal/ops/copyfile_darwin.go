@@ -12,6 +12,10 @@ import (
 // and it keeps extended attributes such as the quarantine flag). Other file systems fall
 // back to the portable copy.
 func (r *runner) platformCopy(src, dst string, info os.FileInfo) (handled bool, err error) {
+	// A clone cannot be interrupted, so honor a pause or cancel before it starts.
+	if err := r.checkpoint(); err != nil {
+		return true, err
+	}
 	if err := unix.Clonefile(src, dst, unix.CLONE_NOFOLLOW); err != nil {
 		return false, nil
 	}
