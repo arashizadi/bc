@@ -387,6 +387,7 @@ func newModel(cfg config.Config) (model, error) {
 	if err != nil {
 		wd = home // the folder bc was started in is gone
 	}
+	wd = startFolder(wd, home)
 
 	m := model{
 		cfg:              cfg,

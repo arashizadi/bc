@@ -103,6 +103,7 @@ Fixes and features from the [2026-11 audit](docs/AUDIT-2026-11.md).
 - Windows: bc could freeze or crash when watched folders were deleted or switched while
   files were changing. The library that watched folders could close handles that belonged to
   something else; bc watches folders itself now.
+- Windows: started from the Start menu, bc opens your home folder instead of System32.
 
 ### New features
 
