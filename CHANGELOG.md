@@ -94,6 +94,8 @@ Fixes and features from the [2026-11 audit](docs/AUDIT-2026-11.md).
   successor of a deprecated module.
 - AI attachments that were shortened always say so, folder listings count toward the 1 MB
   limit, and pipes or devices are refused.
+- Kubernetes: deployments that select their pods by rules (`matchExpressions`) list the right
+  pods.
 
 ### New features
 

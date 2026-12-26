@@ -405,6 +405,32 @@ func feed(t *testing.T, m model, cmd tea.Cmd, depth int) model {
 	return feed(t, next.(model), more, depth+1)
 }
 
+func TestKube_SelectorWithExpressions(t *testing.T) {
+	prev := kubectl
+	t.Cleanup(func() { kubectl = prev })
+	for spec, want := range map[string]string{
+		`{"matchLabels":{"tier":"be","app":"api"}}`: "app=api,tier=be",
+		`{"matchLabels":{"app":"api"},"matchExpressions":[
+			{"key":"tier","operator":"In","values":["be","fe"]},
+			{"key":"track","operator":"NotIn","values":["canary"]},
+			{"key":"team","operator":"Exists"},
+			{"key":"legacy","operator":"DoesNotExist"}]}`: "app=api,tier in (be,fe),track notin (canary),team,!legacy",
+		`{"matchExpressions":[{"key":"app","operator":"In","values":["api"]}]}`: "app in (api)",
+	} {
+		kubectl = func(kubeLoc, ...string) ([]byte, error) {
+			return []byte(`{"spec":{"selector":` + spec + `}}`), nil
+		}
+		got, err := kubeDeploymentSelector(kubeLoc{Context: "c", Namespace: "n", Deployment: "d"})
+		if err != nil || got != want {
+			t.Errorf("selector %s = %q, %v; want %q", spec, got, err, want)
+		}
+	}
+	kubectl = func(kubeLoc, ...string) ([]byte, error) { return []byte(`{"spec":{"selector":{}}}`), nil }
+	if got, err := kubeDeploymentSelector(kubeLoc{Context: "c", Namespace: "n", Deployment: "d"}); err == nil {
+		t.Errorf("an empty selector would list every pod, got %q", got)
+	}
+}
+
 func TestKube_PathRoundTrip(t *testing.T) {
 	l := kubeLoc{Context: "arn:aws:eks:cluster/prod", Namespace: "web", Deployment: "api", Pod: "api-1"}
 	got, ok := parseKubePath(l.path())

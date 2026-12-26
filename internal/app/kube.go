@@ -255,10 +255,8 @@ type kubeDeploymentList struct {
 	Items []struct {
 		Metadata kubeMeta `json:"metadata"`
 		Spec     struct {
-			Replicas *int `json:"replicas"`
-			Selector struct {
-				MatchLabels map[string]string `json:"matchLabels"`
-			} `json:"selector"`
+			Replicas *int              `json:"replicas"`
+			Selector kubeLabelSelector `json:"selector"`
 			Template struct {
 				Spec struct {
 					Containers []struct {
@@ -356,7 +354,7 @@ func kubeList(loc kubeLoc) ([]fs.Entry, map[string]kubeItem, error) {
 				{"Up-to-date", strconv.Itoa(d.Status.UpdatedReplicas)},
 				{"Available", strconv.Itoa(d.Status.AvailableReplicas)},
 				{"Age", kubeAge(d.Metadata.CreationTimestamp)},
-				{"Selector", kubeSelector(d.Spec.Selector.MatchLabels)},
+				{"Selector", d.Spec.Selector.String()},
 			}
 			for _, c := range d.Spec.Template.Spec.Containers {
 				meta = append(meta, [2]string{"Image", c.Name + ": " + c.Image})
@@ -428,24 +426,44 @@ func kubeDeploymentSelector(loc kubeLoc) (string, error) {
 	}
 	var d struct {
 		Spec struct {
-			Selector struct {
-				MatchLabels map[string]string `json:"matchLabels"`
-			} `json:"selector"`
+			Selector kubeLabelSelector `json:"selector"`
 		} `json:"spec"`
 	}
 	if err := kubeJSON(out, &d); err != nil {
 		return "", fmt.Errorf("deployment: %w", err)
 	}
-	if len(d.Spec.Selector.MatchLabels) == 0 {
-		return "", errors.New(uiText("kube_no_selector", nil, "deployment has no matchLabels selector"))
+	sel := d.Spec.Selector.String()
+	if sel == "" {
+		return "", errors.New(uiText("kube_no_selector", nil, "deployment has no pod selector"))
 	}
-	return kubeSelector(d.Spec.Selector.MatchLabels), nil
+	return sel, nil
 }
 
-func kubeSelector(labels map[string]string) string {
-	parts := make([]string, 0, len(labels))
-	for _, k := range slices.Sorted(maps.Keys(labels)) {
-		parts = append(parts, k+"="+labels[k])
+// kubeLabelSelector is how a deployment says which pods are its own. Every part must hold.
+type kubeLabelSelector struct {
+	MatchLabels      map[string]string `json:"matchLabels"`
+	MatchExpressions []struct {
+		Key      string   `json:"key"`
+		Operator string   `json:"operator"`
+		Values   []string `json:"values"`
+	} `json:"matchExpressions"`
+}
+
+// String writes the selector the way kubectl's -l takes it.
+func (s kubeLabelSelector) String() string {
+	parts := make([]string, 0, len(s.MatchLabels)+len(s.MatchExpressions))
+	for _, k := range slices.Sorted(maps.Keys(s.MatchLabels)) {
+		parts = append(parts, k+"="+s.MatchLabels[k])
+	}
+	for _, e := range s.MatchExpressions {
+		switch e.Operator {
+		case "Exists":
+			parts = append(parts, e.Key)
+		case "DoesNotExist":
+			parts = append(parts, "!"+e.Key)
+		default: // In and NotIn; kubectl refuses an operator it does not know
+			parts = append(parts, e.Key+" "+strings.ToLower(e.Operator)+" ("+strings.Join(e.Values, ",")+")")
+		}
 	}
 	return strings.Join(parts, ",")
 }
