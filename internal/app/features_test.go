@@ -17,6 +17,7 @@ import (
 	"github.com/arashizadi/bc/internal/monitor"
 	"github.com/arashizadi/bc/internal/prompt"
 	"github.com/arashizadi/bc/internal/userdata"
+	"github.com/charmbracelet/x/ansi"
 )
 
 func TestTheme_ConfigPresetOverridesAndPreferenceCycle(t *testing.T) {
@@ -319,12 +320,21 @@ func TestTerminal_ToggleTypeAndRender(t *testing.T) {
 	}
 	next, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	m = next.(model)
+	// The output is a line of its own; the typed command may be wrapped by a long prompt.
+	printed := func(content string) bool {
+		for _, line := range strings.Split(ansi.Strip(content), "\n") {
+			if strings.TrimSpace(line) == "bc-in-pane" {
+				return true
+			}
+		}
+		return false
+	}
 	deadline := time.Now().Add(20 * time.Second)
-	for strings.Count(m.View().Content, "bc-in-pane") < 2 && time.Now().Before(deadline) {
+	for !printed(m.View().Content) && time.Now().Before(deadline) {
 		time.Sleep(100 * time.Millisecond)
 	}
 	view := m.View()
-	if strings.Count(view.Content, "bc-in-pane") < 2 {
+	if !printed(view.Content) {
 		t.Fatalf("shell output not shown:\n%s", view.Content)
 	}
 	if view.Cursor == nil {

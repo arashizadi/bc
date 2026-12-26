@@ -7,6 +7,7 @@ import (
 	"time"
 
 	uv "github.com/charmbracelet/ultraviolet"
+	"github.com/charmbracelet/x/ansi"
 )
 
 func TestTerminal_RunsShellAndRendersOutput(t *testing.T) {
@@ -24,10 +25,18 @@ func TestTerminal_RunsShellAndRendersOutput(t *testing.T) {
 	}
 	term.SendKey(uv.Key{Code: uv.KeyEnter})
 
+	// The output is a line of its own; the typed command may be wrapped by a long prompt.
+	printed := func() bool {
+		for _, line := range strings.Split(ansi.Strip(term.Render()), "\n") {
+			if strings.TrimSpace(line) == marker {
+				return true
+			}
+		}
+		return false
+	}
 	deadline := time.After(20 * time.Second)
 	for {
-		// The marker appears twice once the command ran: the typed line and its output.
-		if strings.Count(term.Render(), marker) >= 2 {
+		if printed() {
 			break
 		}
 		select {
