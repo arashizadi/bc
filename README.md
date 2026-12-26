@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/icons/bc-white.svg">
+  <img src="assets/icons/bc.svg" alt="Bold Commander icon" width="112" height="112">
+</picture>
+
 # Bold Commander (bc)
 
 A keyboard-first, multi-pane terminal file manager in the tradition of Norton and Midnight
