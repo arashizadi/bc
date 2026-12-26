@@ -10,7 +10,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/arash/bc/internal/ops"
+	"github.com/arashizadi/bc/internal/ops"
 	"github.com/charmbracelet/x/ansi"
 )
 

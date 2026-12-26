@@ -8,7 +8,7 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/arash/bc/internal/safeexec"
+	"github.com/arashizadi/bc/internal/safeexec"
 )
 
 // "Open in VS Code" (Alt+V) and "Open a terminal here" (Alt+T) start the program detached,

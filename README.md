@@ -48,7 +48,7 @@ Kubernetes clusters with the same keys.
 Build from source with Go 1.27 or newer:
 
 ```sh
-go install github.com/arash/bc/cmd/bc@latest
+go install github.com/arashizadi/bc/cmd/bc@latest
 ```
 
 or clone and run `make build` (the binary lands in `./bin`). `make build-lean` (or
@@ -62,7 +62,7 @@ Releases ship an SPDX SBOM per archive and a keyless Sigstore signature of
 
 ```sh
 cosign verify-blob --bundle checksums.txt.sigstore.json \
-  --certificate-identity-regexp 'https://github.com/arash/bc/' \
+  --certificate-identity-regexp 'https://github.com/arashizadi/bc/' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt
 ```
 

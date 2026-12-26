@@ -7,8 +7,8 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/arash/bc/internal/prompt"
-	"github.com/arash/bc/internal/remote"
+	"github.com/arashizadi/bc/internal/prompt"
+	"github.com/arashizadi/bc/internal/remote"
 )
 
 func pasteInto(t *testing.T, m *model, text string) {

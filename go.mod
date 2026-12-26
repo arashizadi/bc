@@ -1,4 +1,4 @@
-module github.com/arash/bc
+module github.com/arashizadi/bc
 
 go 1.27
 

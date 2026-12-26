@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/arash/bc/internal/fs"
-	"github.com/arash/bc/internal/ops"
-	"github.com/arash/bc/internal/prompt"
+	"github.com/arashizadi/bc/internal/fs"
+	"github.com/arashizadi/bc/internal/ops"
+	"github.com/arashizadi/bc/internal/prompt"
 )
 
 func TestProtected_AFolderAroundAProtectedOneIsProtectedToo(t *testing.T) {

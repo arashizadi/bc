@@ -4,7 +4,7 @@ import (
 	"image/color"
 
 	"charm.land/lipgloss/v2"
-	"github.com/arash/bc/internal/theme"
+	"github.com/arashizadi/bc/internal/theme"
 )
 
 // Theme-derived colors and styles. They are rebuilt by applyTheme whenever the theme

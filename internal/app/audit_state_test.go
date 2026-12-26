@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/arash/bc/internal/config"
-	"github.com/arash/bc/internal/remote"
-	"github.com/arash/bc/internal/userdata"
+	"github.com/arashizadi/bc/internal/config"
+	"github.com/arashizadi/bc/internal/remote"
+	"github.com/arashizadi/bc/internal/userdata"
 )
 
 func TestPreferences_ReducedMotionSurvivesARestart(t *testing.T) {

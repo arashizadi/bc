@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/arash/bc/internal/safeexec"
+	"github.com/arashizadi/bc/internal/safeexec"
 )
 
 // OpenPath opens a path with the host operating system default opener.

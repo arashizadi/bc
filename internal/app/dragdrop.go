@@ -5,8 +5,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/arash/bc/internal/ops"
-	"github.com/arash/bc/internal/prompt"
+	"github.com/arashizadi/bc/internal/ops"
+	"github.com/arashizadi/bc/internal/prompt"
 )
 
 // Drag and drop between panes: press on an item (or on one of several selected items),

@@ -20,9 +20,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/arash/bc/internal/ops"
-	"github.com/arash/bc/internal/remote"
-	"github.com/arash/bc/internal/safeexec"
+	"github.com/arashizadi/bc/internal/ops"
+	"github.com/arashizadi/bc/internal/remote"
+	"github.com/arashizadi/bc/internal/safeexec"
 )
 
 // Connections served by another program's command line: Docker and Podman containers

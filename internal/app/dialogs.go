@@ -3,7 +3,7 @@ package app
 import (
 	"strings"
 
-	"github.com/arash/bc/internal/prompt"
+	"github.com/arashizadi/bc/internal/prompt"
 	"github.com/charmbracelet/x/ansi"
 )
 

@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/arash/bc/internal/remote/sshtest"
+	"github.com/arashizadi/bc/internal/remote/sshtest"
 )
 
 // skips collects what a transfer leaves out.

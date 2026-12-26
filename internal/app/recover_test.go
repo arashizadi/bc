@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/arash/bc/internal/journal"
-	"github.com/arash/bc/internal/ops"
+	"github.com/arashizadi/bc/internal/journal"
+	"github.com/arashizadi/bc/internal/ops"
 )
 
 const deadPID = 99999999

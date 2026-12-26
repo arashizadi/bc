@@ -10,8 +10,8 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	fsx "github.com/arash/bc/internal/fs"
-	"github.com/arash/bc/internal/ops"
+	fsx "github.com/arashizadi/bc/internal/fs"
+	"github.com/arashizadi/bc/internal/ops"
 )
 
 // Folder sizes are computed on demand (Alt+S) in the background: the selected folders (or

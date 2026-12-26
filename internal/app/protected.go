@@ -7,9 +7,9 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/arash/bc/internal/config"
-	"github.com/arash/bc/internal/ops"
-	"github.com/arash/bc/internal/prompt"
+	"github.com/arashizadi/bc/internal/config"
+	"github.com/arashizadi/bc/internal/ops"
+	"github.com/arashizadi/bc/internal/prompt"
 )
 
 // Some folders must not be deleted, moved or renamed by a slip of the finger: operating

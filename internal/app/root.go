@@ -7,8 +7,8 @@ import (
 	"runtime/debug"
 
 	"charm.land/log/v2"
-	"github.com/arash/bc/internal/config"
-	"github.com/arash/bc/internal/remote"
+	"github.com/arashizadi/bc/internal/config"
+	"github.com/arashizadi/bc/internal/remote"
 	"github.com/charmbracelet/colorprofile"
 	"github.com/spf13/cobra"
 )

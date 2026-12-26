@@ -5,7 +5,7 @@ import (
 	"strconv"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/arash/bc/internal/trash"
+	"github.com/arashizadi/bc/internal/trash"
 )
 
 // The Recycle Bin browser (Alt+R) lists the trash, newest first; Enter restores the item

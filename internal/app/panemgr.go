@@ -7,8 +7,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/arash/bc/internal/config"
-	"github.com/arash/bc/internal/prompt"
+	"github.com/arashizadi/bc/internal/config"
+	"github.com/arashizadi/bc/internal/prompt"
 	"github.com/charmbracelet/x/ansi"
 )
 

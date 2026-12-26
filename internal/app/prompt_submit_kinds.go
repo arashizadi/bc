@@ -5,9 +5,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/arash/bc/internal/ops"
-	"github.com/arash/bc/internal/prompt"
-	"github.com/arash/bc/internal/remote"
+	"github.com/arashizadi/bc/internal/ops"
+	"github.com/arashizadi/bc/internal/prompt"
+	"github.com/arashizadi/bc/internal/remote"
 )
 
 // Submit handlers for the larger dialogs, split out of submitPrompt and

@@ -6,7 +6,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/arash/bc/internal/fs"
+	"github.com/arashizadi/bc/internal/fs"
 )
 
 // The info pane shows text through its reader too (Markdown is rendered). That means

@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/arash/bc/internal/integration"
+	"github.com/arashizadi/bc/internal/integration"
 )
 
 func TestTerminalCommand_SeparatorInFolderName(t *testing.T) {

@@ -20,9 +20,9 @@ import (
 	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/arash/bc/internal/integration"
-	"github.com/arash/bc/internal/prompt"
-	"github.com/arash/bc/internal/safeexec"
+	"github.com/arashizadi/bc/internal/integration"
+	"github.com/arashizadi/bc/internal/prompt"
+	"github.com/arashizadi/bc/internal/safeexec"
 )
 
 type previewProbeMsg struct {

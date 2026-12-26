@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/arash/bc/internal/atomicfile"
+	"github.com/arashizadi/bc/internal/atomicfile"
 	"github.com/spf13/cobra"
 )
 

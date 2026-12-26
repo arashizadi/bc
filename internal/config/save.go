@@ -10,7 +10,7 @@ import (
 	"reflect"
 	"strings"
 
-	"github.com/arash/bc/internal/atomicfile"
+	"github.com/arashizadi/bc/internal/atomicfile"
 	"go.yaml.in/yaml/v3"
 )
 

@@ -12,7 +12,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/arash/bc/internal/journal"
+	"github.com/arashizadi/bc/internal/journal"
 )
 
 // A job cut short (crash, power cut, killed terminal) can leave bc's hidden staging items

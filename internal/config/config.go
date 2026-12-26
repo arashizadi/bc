@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/arash/bc/internal/atomicfile"
-	"github.com/arash/bc/internal/remote"
+	"github.com/arashizadi/bc/internal/atomicfile"
+	"github.com/arashizadi/bc/internal/remote"
 )
 
 type Config struct {

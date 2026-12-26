@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/arash/bc/internal/ops"
+	"github.com/arashizadi/bc/internal/ops"
 )
 
 func TestJournal_AppendRecentAndRetryable(t *testing.T) {

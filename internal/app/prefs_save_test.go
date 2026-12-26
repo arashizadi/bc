@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/arash/bc/internal/remote"
+	"github.com/arashizadi/bc/internal/remote"
 )
 
 func TestSaveSession_DoesNotWriteConfigYAML(t *testing.T) {

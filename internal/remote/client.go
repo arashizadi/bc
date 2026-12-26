@@ -18,7 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/arash/bc/internal/ops"
+	"github.com/arashizadi/bc/internal/ops"
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 )

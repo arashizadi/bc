@@ -14,7 +14,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/arash/bc/internal/app"
+	"github.com/arashizadi/bc/internal/app"
 )
 
 func main() {

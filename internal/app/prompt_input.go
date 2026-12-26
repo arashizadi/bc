@@ -4,7 +4,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/arash/bc/internal/prompt"
+	"github.com/arashizadi/bc/internal/prompt"
 )
 
 func (m *model) openPrompt(kind prompt.Kind, title string, initial string) {

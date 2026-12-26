@@ -6,7 +6,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/arash/bc/internal/statefile"
+	"github.com/arashizadi/bc/internal/statefile"
 )
 
 // State stores persisted user preferences/settings.

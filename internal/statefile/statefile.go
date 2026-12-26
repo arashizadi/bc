@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/arash/bc/internal/atomicfile"
+	"github.com/arashizadi/bc/internal/atomicfile"
 )
 
 // options accept file names that are not UTF-8 (Unix names are bytes): their bad bytes

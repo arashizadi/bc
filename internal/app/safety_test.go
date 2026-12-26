@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/arash/bc/internal/config"
-	"github.com/arash/bc/internal/ops"
-	"github.com/arash/bc/internal/remote"
+	"github.com/arashizadi/bc/internal/config"
+	"github.com/arashizadi/bc/internal/ops"
+	"github.com/arashizadi/bc/internal/remote"
 )
 
 // cfgFor returns an isolated config whose state files live in dir.

@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/arash/bc/internal/journal"
-	"github.com/arash/bc/internal/ops"
-	"github.com/arash/bc/internal/prompt"
+	"github.com/arashizadi/bc/internal/journal"
+	"github.com/arashizadi/bc/internal/ops"
+	"github.com/arashizadi/bc/internal/prompt"
 )
 
 // journalPathFor keeps the journal next to the user data file (the config dir by default).

@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/arash/bc/internal/fs"
+	"github.com/arashizadi/bc/internal/fs"
 )
 
 // Benchmarks for the hot paths (RFC M4). Run: go test ./internal/app -bench . -benchmem

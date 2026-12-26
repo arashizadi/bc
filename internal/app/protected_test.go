@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/arash/bc/internal/ops"
-	"github.com/arash/bc/internal/prompt"
+	"github.com/arashizadi/bc/internal/ops"
+	"github.com/arashizadi/bc/internal/prompt"
 )
 
 func TestProtectedReason(t *testing.T) {

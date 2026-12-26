@@ -6,7 +6,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/arash/bc/internal/fs"
+	"github.com/arashizadi/bc/internal/fs"
 )
 
 // Panes on local disks show the free space of their drive. It is read in the background

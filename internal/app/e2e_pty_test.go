@@ -12,7 +12,7 @@ import (
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/arash/bc/internal/termpane"
+	"github.com/arashizadi/bc/internal/termpane"
 )
 
 // TestE2E_RealTerminal builds bc and drives it inside a real pseudo terminal (ConPTY on

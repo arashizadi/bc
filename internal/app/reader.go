@@ -15,10 +15,10 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/arash/bc/internal/archive"
-	"github.com/arash/bc/internal/config"
-	"github.com/arash/bc/internal/integration"
-	"github.com/arash/bc/internal/safeexec"
+	"github.com/arashizadi/bc/internal/archive"
+	"github.com/arashizadi/bc/internal/config"
+	"github.com/arashizadi/bc/internal/integration"
+	"github.com/arashizadi/bc/internal/safeexec"
 	"github.com/charmbracelet/x/ansi"
 )
 

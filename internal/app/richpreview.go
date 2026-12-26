@@ -19,8 +19,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/log/v2"
-	"github.com/arash/bc/internal/integration"
-	"github.com/arash/bc/internal/prompt"
+	"github.com/arashizadi/bc/internal/integration"
+	"github.com/arashizadi/bc/internal/prompt"
 	_ "golang.org/x/image/bmp"
 	_ "golang.org/x/image/tiff"
 	_ "golang.org/x/image/webp"

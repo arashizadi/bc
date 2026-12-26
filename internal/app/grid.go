@@ -7,7 +7,7 @@ import (
 	"sync"
 
 	"charm.land/lipgloss/v2"
-	"github.com/arash/bc/internal/config"
+	"github.com/arashizadi/bc/internal/config"
 )
 
 // Grid layouts arrange panes like Windows snap layouts: columns of relative widths, each

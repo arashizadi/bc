@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2"
-	"github.com/arash/bc/internal/prompt"
+	"github.com/arashizadi/bc/internal/prompt"
 )
 
 // Layout presets (RFC F5). Every layout works with any number of panes.

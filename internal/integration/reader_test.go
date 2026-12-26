@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/arash/bc/internal/config"
+	"github.com/arashizadi/bc/internal/config"
 )
 
 func TestReaders_DefaultsAndRules(t *testing.T) {

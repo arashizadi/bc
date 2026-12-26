@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/arash/bc/internal/safeexec"
+	"github.com/arashizadi/bc/internal/safeexec"
 )
 
 // Content search uses ripgrep when it is installed (search_backend: auto or rg): it is

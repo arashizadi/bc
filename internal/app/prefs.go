@@ -10,12 +10,12 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"charm.land/log/v2"
-	"github.com/arash/bc/internal/config"
-	"github.com/arash/bc/internal/ops"
-	"github.com/arash/bc/internal/prompt"
-	"github.com/arash/bc/internal/session"
-	"github.com/arash/bc/internal/theme"
-	"github.com/arash/bc/internal/userdata"
+	"github.com/arashizadi/bc/internal/config"
+	"github.com/arashizadi/bc/internal/ops"
+	"github.com/arashizadi/bc/internal/prompt"
+	"github.com/arashizadi/bc/internal/session"
+	"github.com/arashizadi/bc/internal/theme"
+	"github.com/arashizadi/bc/internal/userdata"
 	"github.com/charmbracelet/x/ansi"
 )
 

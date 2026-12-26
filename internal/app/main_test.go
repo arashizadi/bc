@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/arash/bc/internal/monitor"
-	"github.com/arash/bc/internal/remote"
-	"github.com/arash/bc/internal/trash"
+	"github.com/arashizadi/bc/internal/monitor"
+	"github.com/arashizadi/bc/internal/remote"
+	"github.com/arashizadi/bc/internal/trash"
 )
 
 // TestMain isolates the test binary from the real user configuration: anything that

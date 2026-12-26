@@ -10,10 +10,10 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/arash/bc/internal/backup"
-	"github.com/arash/bc/internal/ops"
-	"github.com/arash/bc/internal/prompt"
-	"github.com/arash/bc/internal/trash"
+	"github.com/arashizadi/bc/internal/backup"
+	"github.com/arashizadi/bc/internal/ops"
+	"github.com/arashizadi/bc/internal/prompt"
+	"github.com/arashizadi/bc/internal/trash"
 )
 
 // Undo (Ctrl+Z) reverses the last undoable change of this session: a rename, a create, a

@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/arash/bc/internal/prompt"
+	"github.com/arashizadi/bc/internal/prompt"
 )
 
 // dragFixture: left pane with files, right pane with a sub folder; mouse on.

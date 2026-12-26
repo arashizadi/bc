@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/arash/bc/internal/ops"
-	"github.com/arash/bc/internal/remote"
-	"github.com/arash/bc/internal/remote/sshtest"
+	"github.com/arashizadi/bc/internal/ops"
+	"github.com/arashizadi/bc/internal/remote"
+	"github.com/arashizadi/bc/internal/remote/sshtest"
 )
 
 // remoteFixture connects a test model to an in-memory SFTP server and returns the pooled

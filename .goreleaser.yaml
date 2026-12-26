@@ -75,7 +75,7 @@ sboms:
 
 # Keyless signature of the checksums file, which covers every artifact. Verify with:
 #   cosign verify-blob --bundle checksums.txt.sigstore.json \
-#     --certificate-identity-regexp 'https://github.com/arash/bc/' \
+#     --certificate-identity-regexp 'https://github.com/arashizadi/bc/' \
 #     --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt
 signs:
   - cmd: cosign
@@ -89,22 +89,22 @@ signs:
 scoops:
   - ids: [bc]
     name: bc
-    homepage: https://github.com/arash/bc
+    homepage: https://github.com/arashizadi/bc
     description: Keyboard-first multi-pane terminal file manager.
     skip_upload: true
     repository:
-      owner: arash
+      owner: arashizadi
       name: scoop-bucket
       token: "{{ .Env.PACKAGES_TOKEN }}"
 
 homebrew_casks:
   - ids: [bc]
     name: bc
-    homepage: https://github.com/arash/bc
+    homepage: https://github.com/arashizadi/bc
     description: Keyboard-first multi-pane terminal file manager.
     skip_upload: true
     repository:
-      owner: arash
+      owner: arashizadi
       name: homebrew-tap
       token: "{{ .Env.PACKAGES_TOKEN }}"
 
@@ -114,12 +114,12 @@ winget:
     package_identifier: Arash.BoldCommander
     publisher: Arash Izadi
     short_description: Keyboard-first multi-pane terminal file manager.
-    homepage: https://github.com/arash/bc
+    homepage: https://github.com/arashizadi/bc
     license: GPL-3.0-or-later
-    license_url: https://github.com/arash/bc/blob/main/LICENSE
+    license_url: https://github.com/arashizadi/bc/blob/main/LICENSE
     skip_upload: true
     repository:
-      owner: arash
+      owner: arashizadi
       name: winget-pkgs
       token: "{{ .Env.PACKAGES_TOKEN }}"
 
@@ -129,7 +129,7 @@ nfpms:
     package_name: bold-commander
     file_name_template: "{{ .ConventionalFileName }}"
     vendor: Bold Commander
-    homepage: https://github.com/arash/bc
+    homepage: https://github.com/arashizadi/bc
     license: GPL-3.0-or-later
     maintainer: Arash Izadi
     description: Keyboard-first dual-pane terminal file manager.

@@ -10,8 +10,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/arash/bc/internal/ops"
-	"github.com/arash/bc/internal/statefile"
+	"github.com/arashizadi/bc/internal/ops"
+	"github.com/arashizadi/bc/internal/statefile"
 )
 
 // Status of a journaled operation.

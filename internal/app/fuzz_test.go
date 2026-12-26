@@ -6,7 +6,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/arash/bc/internal/fs"
+	"github.com/arashizadi/bc/internal/fs"
 )
 
 func FuzzMatchFilterExpr(f *testing.F) {

@@ -17,9 +17,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/arash/bc/internal/ops"
-	"github.com/arash/bc/internal/remote"
-	"github.com/arash/bc/internal/safeexec"
+	"github.com/arashizadi/bc/internal/ops"
+	"github.com/arashizadi/bc/internal/remote"
+	"github.com/arashizadi/bc/internal/safeexec"
 )
 
 // sshQuickTimeout bounds short remote commands (listing, stat, delete) so a stalled host

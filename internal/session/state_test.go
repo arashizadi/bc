@@ -5,7 +5,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/arash/bc/internal/tabs"
+	"github.com/arashizadi/bc/internal/tabs"
 )
 
 func TestSaveLoadRoundTrip(t *testing.T) {

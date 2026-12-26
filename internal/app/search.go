@@ -19,13 +19,13 @@ import (
 	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/arash/bc/internal/atomicfile"
-	"github.com/arash/bc/internal/backup"
-	"github.com/arash/bc/internal/config"
-	"github.com/arash/bc/internal/fs"
-	"github.com/arash/bc/internal/journal"
-	"github.com/arash/bc/internal/ops"
-	"github.com/arash/bc/internal/prompt"
+	"github.com/arashizadi/bc/internal/atomicfile"
+	"github.com/arashizadi/bc/internal/backup"
+	"github.com/arashizadi/bc/internal/config"
+	"github.com/arashizadi/bc/internal/fs"
+	"github.com/arashizadi/bc/internal/journal"
+	"github.com/arashizadi/bc/internal/ops"
+	"github.com/arashizadi/bc/internal/prompt"
 )
 
 type searchHit struct {

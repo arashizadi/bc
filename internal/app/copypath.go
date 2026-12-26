@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/arash/bc/internal/clipboard"
+	"github.com/arashizadi/bc/internal/clipboard"
 )
 
 // clipboardWrite is replaced in tests so they never touch the real clipboard.

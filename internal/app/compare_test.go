@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/arash/bc/internal/prompt"
+	"github.com/arashizadi/bc/internal/prompt"
 )
 
 func touch(t *testing.T, p, content string, mod time.Time) {

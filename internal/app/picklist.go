@@ -5,8 +5,8 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/arash/bc/internal/prompt"
-	"github.com/arash/bc/internal/search"
+	"github.com/arashizadi/bc/internal/prompt"
+	"github.com/arashizadi/bc/internal/search"
 )
 
 // A pick list is a choice dialog filtered as the user types (the jump list, the command

@@ -10,10 +10,10 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/arash/bc/internal/prompt"
-	"github.com/arash/bc/internal/session"
-	"github.com/arash/bc/internal/statefile"
-	"github.com/arash/bc/internal/tabs"
+	"github.com/arashizadi/bc/internal/prompt"
+	"github.com/arashizadi/bc/internal/session"
+	"github.com/arashizadi/bc/internal/statefile"
+	"github.com/arashizadi/bc/internal/tabs"
 )
 
 // Named workspaces (Alt+W): the tabs, the panes (paths and info panes), the layout and

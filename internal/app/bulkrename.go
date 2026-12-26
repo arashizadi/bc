@@ -11,10 +11,10 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/arash/bc/internal/integration"
-	"github.com/arash/bc/internal/ops"
-	"github.com/arash/bc/internal/prompt"
-	"github.com/arash/bc/internal/safeexec"
+	"github.com/arashizadi/bc/internal/integration"
+	"github.com/arashizadi/bc/internal/ops"
+	"github.com/arashizadi/bc/internal/prompt"
+	"github.com/arashizadi/bc/internal/safeexec"
 )
 
 // Bulk rename (Alt+N) renames the selected items of one folder with a pattern, showing

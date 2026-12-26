@@ -15,10 +15,10 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/arash/bc/internal/atomicfile"
-	"github.com/arash/bc/internal/prompt"
-	"github.com/arash/bc/internal/remote"
-	"github.com/arash/bc/internal/safeexec"
+	"github.com/arashizadi/bc/internal/atomicfile"
+	"github.com/arashizadi/bc/internal/prompt"
+	"github.com/arashizadi/bc/internal/remote"
+	"github.com/arashizadi/bc/internal/safeexec"
 )
 
 type connectionProbe struct {

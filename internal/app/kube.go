@@ -13,9 +13,9 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/arash/bc/internal/fs"
-	"github.com/arash/bc/internal/remote"
-	"github.com/arash/bc/internal/safeexec"
+	"github.com/arashizadi/bc/internal/fs"
+	"github.com/arashizadi/bc/internal/remote"
+	"github.com/arashizadi/bc/internal/safeexec"
 )
 
 // Kubernetes (RFC J7). Selecting a kube context opens k9s when it is installed; bc is

@@ -2,7 +2,7 @@ package app
 
 import (
 	"context"
-	"github.com/arash/bc/internal/aichat"
+	"github.com/arashizadi/bc/internal/aichat"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,11 +12,11 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/arash/bc/internal/config"
-	bcfs "github.com/arash/bc/internal/fs"
-	"github.com/arash/bc/internal/monitor"
-	"github.com/arash/bc/internal/prompt"
-	"github.com/arash/bc/internal/userdata"
+	"github.com/arashizadi/bc/internal/config"
+	bcfs "github.com/arashizadi/bc/internal/fs"
+	"github.com/arashizadi/bc/internal/monitor"
+	"github.com/arashizadi/bc/internal/prompt"
+	"github.com/arashizadi/bc/internal/userdata"
 )
 
 func TestTheme_ConfigPresetOverridesAndPreferenceCycle(t *testing.T) {

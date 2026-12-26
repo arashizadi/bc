@@ -8,8 +8,8 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/arash/bc/internal/config"
-	"github.com/arash/bc/internal/prompt"
+	"github.com/arashizadi/bc/internal/config"
+	"github.com/arashizadi/bc/internal/prompt"
 )
 
 // shellCmd returns argv that prints two lines, fails with exit code 3, or sleeps.

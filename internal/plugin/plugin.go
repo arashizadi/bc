@@ -19,7 +19,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/arash/bc/internal/config"
+	"github.com/arashizadi/bc/internal/config"
 	"go.yaml.in/yaml/v3"
 )
 

@@ -3,8 +3,8 @@ package session
 import (
 	"fmt"
 
-	"github.com/arash/bc/internal/statefile"
-	"github.com/arash/bc/internal/tabs"
+	"github.com/arashizadi/bc/internal/statefile"
+	"github.com/arashizadi/bc/internal/tabs"
 )
 
 type State struct {

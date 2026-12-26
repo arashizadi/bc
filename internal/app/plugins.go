@@ -11,9 +11,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/log/v2"
-	"github.com/arash/bc/internal/config"
-	"github.com/arash/bc/internal/integration"
-	"github.com/arash/bc/internal/plugin"
+	"github.com/arashizadi/bc/internal/config"
+	"github.com/arashizadi/bc/internal/integration"
+	"github.com/arashizadi/bc/internal/plugin"
 )
 
 // Plugins (see internal/plugin and docs/PLUGINS.md) add commands to the Ctrl+R palette

@@ -20,7 +20,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/arash/bc/internal/atomicfile"
+	"github.com/arashizadi/bc/internal/atomicfile"
 )
 
 // Entry maps one original file to its copy inside the set's folder.

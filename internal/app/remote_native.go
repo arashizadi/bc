@@ -12,10 +12,10 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/arash/bc/internal/fs"
-	"github.com/arash/bc/internal/ops"
-	"github.com/arash/bc/internal/prompt"
-	"github.com/arash/bc/internal/remote"
+	"github.com/arashizadi/bc/internal/fs"
+	"github.com/arashizadi/bc/internal/ops"
+	"github.com/arashizadi/bc/internal/prompt"
+	"github.com/arashizadi/bc/internal/remote"
 )
 
 // remoteFS is the set of remote operations bc needs. The native implementation uses

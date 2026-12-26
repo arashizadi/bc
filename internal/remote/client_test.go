@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/arash/bc/internal/remote/sshtest"
+	"github.com/arashizadi/bc/internal/remote/sshtest"
 	"golang.org/x/crypto/ssh"
 )
 

@@ -11,9 +11,9 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/arash/bc/internal/monitor"
-	"github.com/arash/bc/internal/prompt"
-	"github.com/arash/bc/internal/remote"
+	"github.com/arashizadi/bc/internal/monitor"
+	"github.com/arashizadi/bc/internal/prompt"
+	"github.com/arashizadi/bc/internal/remote"
 )
 
 type monitorTickMsg struct{ gen int }

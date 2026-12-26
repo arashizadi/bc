@@ -4,9 +4,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/arash/bc/internal/fs"
-	"github.com/arash/bc/internal/ops"
-	"github.com/arash/bc/internal/prompt"
+	"github.com/arashizadi/bc/internal/fs"
+	"github.com/arashizadi/bc/internal/ops"
+	"github.com/arashizadi/bc/internal/prompt"
 )
 
 // Folder compare (Alt+=) compares the two navigators by name, like other commanders: in

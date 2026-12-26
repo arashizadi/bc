@@ -12,9 +12,9 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/arash/bc/internal/archive"
-	"github.com/arash/bc/internal/fs"
-	"github.com/arash/bc/internal/ops"
+	"github.com/arashizadi/bc/internal/archive"
+	"github.com/arashizadi/bc/internal/fs"
+	"github.com/arashizadi/bc/internal/ops"
 )
 
 // Archives open like folders: Enter on a .zip, .tar, .tar.gz or .tar.bz2 shows its

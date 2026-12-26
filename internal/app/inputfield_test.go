@@ -6,8 +6,8 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/arash/bc/internal/monitor"
-	"github.com/arash/bc/internal/prompt"
+	"github.com/arashizadi/bc/internal/monitor"
+	"github.com/arashizadi/bc/internal/prompt"
 	"github.com/charmbracelet/x/ansi"
 )
 

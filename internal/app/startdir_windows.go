@@ -6,7 +6,7 @@ import (
 	"os"
 	"unsafe"
 
-	"github.com/arash/bc/internal/ops"
+	"github.com/arashizadi/bc/internal/ops"
 
 	"golang.org/x/sys/windows"
 )

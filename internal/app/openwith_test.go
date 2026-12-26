@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/arash/bc/internal/remote"
+	"github.com/arashizadi/bc/internal/remote"
 )
 
 func captureStart(t *testing.T) *[]string {

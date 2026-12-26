@@ -8,11 +8,11 @@ import (
 	"path/filepath"
 	"runtime"
 
-	"github.com/arash/bc/internal/config"
-	"github.com/arash/bc/internal/integration"
-	"github.com/arash/bc/internal/monitor"
-	"github.com/arash/bc/internal/plugin"
-	"github.com/arash/bc/internal/termpane"
+	"github.com/arashizadi/bc/internal/config"
+	"github.com/arashizadi/bc/internal/integration"
+	"github.com/arashizadi/bc/internal/monitor"
+	"github.com/arashizadi/bc/internal/plugin"
+	"github.com/arashizadi/bc/internal/termpane"
 	"github.com/spf13/cobra"
 )
 

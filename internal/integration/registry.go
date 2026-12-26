@@ -8,8 +8,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/arash/bc/internal/config"
-	"github.com/arash/bc/internal/safeexec"
+	"github.com/arashizadi/bc/internal/config"
+	"github.com/arashizadi/bc/internal/safeexec"
 )
 
 // ErrToolMissing is returned when a rule's command is not installed and no fallback applies.

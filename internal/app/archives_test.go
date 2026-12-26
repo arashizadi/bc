@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/arash/bc/internal/ops"
+	"github.com/arashizadi/bc/internal/ops"
 )
 
 func makeZip(t *testing.T, p string, files map[string]string) {

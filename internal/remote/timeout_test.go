@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/arash/bc/internal/remote/sshtest"
+	"github.com/arashizadi/bc/internal/remote/sshtest"
 )
 
 func dialTest(t *testing.T, opt sshtest.Options) *Client {

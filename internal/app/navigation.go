@@ -14,10 +14,10 @@ import (
 	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/arash/bc/internal/archive"
-	"github.com/arash/bc/internal/fs"
-	"github.com/arash/bc/internal/prompt"
-	"github.com/arash/bc/internal/remote"
+	"github.com/arashizadi/bc/internal/archive"
+	"github.com/arashizadi/bc/internal/fs"
+	"github.com/arashizadi/bc/internal/prompt"
+	"github.com/arashizadi/bc/internal/remote"
 )
 
 func (m *model) loadPane(p *pane) {

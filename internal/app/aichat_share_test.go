@@ -6,8 +6,8 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/arash/bc/internal/aichat"
-	"github.com/arash/bc/internal/prompt"
+	"github.com/arashizadi/bc/internal/aichat"
+	"github.com/arashizadi/bc/internal/prompt"
 )
 
 // recordingAI records what would be sent and can propose a plan.

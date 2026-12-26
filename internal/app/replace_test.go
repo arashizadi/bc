@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/arash/bc/internal/backup"
+	"github.com/arashizadi/bc/internal/backup"
 )
 
 func replaceModel(t *testing.T, files map[string]string, query, repl string, regex, matchCase bool) (model, string) {

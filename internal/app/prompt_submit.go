@@ -5,11 +5,11 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/arash/bc/internal/export"
-	"github.com/arash/bc/internal/ops"
-	"github.com/arash/bc/internal/prompt"
-	"github.com/arash/bc/internal/remote"
-	"github.com/arash/bc/internal/search"
+	"github.com/arashizadi/bc/internal/export"
+	"github.com/arashizadi/bc/internal/ops"
+	"github.com/arashizadi/bc/internal/prompt"
+	"github.com/arashizadi/bc/internal/remote"
+	"github.com/arashizadi/bc/internal/search"
 )
 
 func (m *model) submitPrompt() {

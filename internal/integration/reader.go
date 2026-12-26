@@ -4,7 +4,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/arash/bc/internal/config"
+	"github.com/arashizadi/bc/internal/config"
 )
 
 // Readers show text without being able to change it: in the preview window and the info

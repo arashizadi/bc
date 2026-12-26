@@ -13,7 +13,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/arash/bc/internal/safeexec"
+	"github.com/arashizadi/bc/internal/safeexec"
 )
 
 // Git awareness: when a local pane shows a folder inside a git work tree, items get a

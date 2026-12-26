@@ -9,9 +9,9 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/arash/bc/internal/fs"
-	"github.com/arash/bc/internal/remote"
-	"github.com/arash/bc/internal/safeexec"
+	"github.com/arashizadi/bc/internal/fs"
+	"github.com/arashizadi/bc/internal/remote"
+	"github.com/arashizadi/bc/internal/safeexec"
 )
 
 // Opening tool connections: My Computer lists "Docker containers", "Podman containers"

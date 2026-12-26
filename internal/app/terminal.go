@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/arash/bc/internal/termpane"
+	"github.com/arashizadi/bc/internal/termpane"
 	uv "github.com/charmbracelet/ultraviolet"
 )
 

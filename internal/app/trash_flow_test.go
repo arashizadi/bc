@@ -9,10 +9,10 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/arash/bc/internal/fs"
-	"github.com/arash/bc/internal/prompt"
-	"github.com/arash/bc/internal/remote"
-	"github.com/arash/bc/internal/trash"
+	"github.com/arashizadi/bc/internal/fs"
+	"github.com/arashizadi/bc/internal/prompt"
+	"github.com/arashizadi/bc/internal/remote"
+	"github.com/arashizadi/bc/internal/trash"
 )
 
 // fakeTrash records MoveAll calls and removes the items, like a real trash would.

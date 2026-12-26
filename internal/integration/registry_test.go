@@ -7,7 +7,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/arash/bc/internal/config"
+	"github.com/arashizadi/bc/internal/config"
 )
 
 func goBinary(t *testing.T) string {
