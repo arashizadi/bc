@@ -82,6 +82,43 @@ func Check(paths []string) []Problem {
 	return out
 }
 
+// errNoExclusive is returned by a rename that cannot promise to leave its target alone.
+var errNoExclusive = errors.New("exclusive rename is not supported")
+
+// moveInto moves abs into dir under a name that is free, without ever replacing an item
+// that is there, not even one bc may not see or that arrives now. rename must fail with
+// os.ErrExist when its target exists, or with errNoExclusive when it cannot tell.
+func moveInto(dir, abs string, rename func(from, to string) error) error {
+	base := filepath.Base(abs)
+	dst := filepath.Join(dir, base)
+	if _, err := os.Lstat(dst); err == nil {
+		dst = trashName(dir, base, time.Now())
+	}
+	var err error
+	for range 100 {
+		err = rename(abs, dst)
+		if errors.Is(err, errNoExclusive) {
+			// Second best: look first. Only a name that is surely free will do.
+			switch _, lerr := os.Lstat(dst); {
+			case lerr == nil:
+				err = os.ErrExist
+			case errors.Is(lerr, os.ErrNotExist):
+				err = os.Rename(abs, dst)
+			default:
+				err = lerr
+			}
+		}
+		if !errors.Is(err, os.ErrExist) {
+			break
+		}
+		dst = trashName(dir, base, time.Now())
+	}
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrUnavailable, err)
+	}
+	return nil
+}
+
 // trashName returns a path in dir for an item called base that nothing uses yet, named the
 // way Finder does it ("notes 14.05.31.txt"). A rename replaces what is at its target, so
 // a name that is taken would destroy an item that is already in the trash.

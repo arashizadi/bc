@@ -1,6 +1,7 @@
 package trash
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -65,5 +66,81 @@ func TestTrashName_NeverReusesOne(t *testing.T) {
 	}
 	if got := filepath.Base(trashName(dir, ".env", now)); got != ".env 14.05.31" {
 		t.Fatalf("hidden file = %q", got)
+	}
+}
+
+// exclusiveRename is a rename that leaves an existing target alone.
+func exclusiveRename(from, to string) error {
+	if _, err := os.Lstat(to); err == nil {
+		return &os.LinkError{Op: "rename", Old: from, New: to, Err: os.ErrExist}
+	}
+	return os.Rename(from, to)
+}
+
+func TestMoveInto_NeverReplaces(t *testing.T) {
+	for name, rename := range map[string]func(dir string) func(from, to string) error{
+		"exclusive": func(string) func(from, to string) error { return exclusiveRename },
+		"unsupported": func(string) func(from, to string) error {
+			return func(_, _ string) error { return errNoExclusive }
+		},
+		// An item with the chosen name arrives between choosing it and the rename.
+		"race": func(string) func(from, to string) error {
+			raced := false
+			return func(from, to string) error {
+				if !raced {
+					raced = true
+					if err := os.WriteFile(to, []byte("other"), 0o600); err != nil {
+						return err
+					}
+				}
+				return exclusiveRename(from, to)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			src, dir := t.TempDir(), t.TempDir()
+			move := rename(dir)
+			want := map[string]bool{"one": true, "two": true, "three": true}
+			for text := range want {
+				p := filepath.Join(src, "notes.txt")
+				if err := os.WriteFile(p, []byte(text), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if err := moveInto(dir, p, move); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if name == "race" {
+				want["other"] = true
+			}
+			entries, err := os.ReadDir(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, e := range entries {
+				b, err := os.ReadFile(filepath.Join(dir, e.Name()))
+				if err != nil {
+					t.Fatal(err)
+				}
+				delete(want, string(b))
+			}
+			if len(want) != 0 {
+				t.Fatalf("lost: %v", want)
+			}
+		})
+	}
+}
+
+func TestMoveInto_FailureKeepsTheItem(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "notes.txt")
+	if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := moveInto(t.TempDir(), p, func(_, _ string) error { return os.ErrPermission })
+	if !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("err = %v", err)
+	}
+	if _, err := os.Stat(p); err != nil {
+		t.Fatal(err)
 	}
 }

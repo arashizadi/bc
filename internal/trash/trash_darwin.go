@@ -4,10 +4,8 @@ package trash
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
-	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -34,21 +32,11 @@ func moveOne(abs string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	base := filepath.Base(abs)
-	dst := filepath.Join(dir, base)
-	if _, err := os.Lstat(dst); err == nil {
-		dst = trashName(dir, base, time.Now())
-	}
-	// Never replace an item in the trash, not even one bc may not see or that arrives now.
-	for range 100 {
-		err = unix.RenameatxNp(unix.AT_FDCWD, abs, unix.AT_FDCWD, dst, unix.RENAME_EXCL)
-		if !errors.Is(err, unix.EEXIST) {
-			break
+	return moveInto(dir, abs, func(from, to string) error {
+		err := unix.RenameatxNp(unix.AT_FDCWD, from, unix.AT_FDCWD, to, unix.RENAME_EXCL)
+		if errors.Is(err, unix.ENOTSUP) || errors.Is(err, unix.EINVAL) {
+			return errNoExclusive // the volume does not have it
 		}
-		dst = trashName(dir, base, time.Now())
-	}
-	if err != nil {
-		return fmt.Errorf("%w: %v", ErrUnavailable, err)
-	}
-	return nil
+		return err
+	})
 }
