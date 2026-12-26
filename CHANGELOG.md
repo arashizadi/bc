@@ -107,6 +107,7 @@ Fixes and features from the [2026-11 audit](docs/AUDIT-2026-11.md).
 
 ### New features
 
+- Microsoft Store: `packaging/msix/build.ps1` builds the packages; the Store signs them.
 - **Clipboard**: copy paths (Alt+C) and names (Alt+Shift+C) to the system clipboard;
   over SSH through the terminal (OSC 52).
 - **Bookmarks and jumps**: Alt+B bookmarks a folder, Alt+J jumps to bookmarks and

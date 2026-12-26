@@ -66,8 +66,9 @@ cosign verify-blob --bundle checksums.txt.sigstore.json \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt
 ```
 
-Windows binaries are not Authenticode-signed yet (that needs a code-signing certificate),
-so SmartScreen may warn on first run.
+Windows binaries are not Authenticode-signed (that needs a code-signing certificate), so
+SmartScreen may warn on first run. The Microsoft Store signs what it distributes for free;
+[packaging/msix](packaging/msix/README.md) builds the package for it.
 
 Run `bc doctor` to see which optional tools were found (ssh, ffmpeg, chafa, pdftotext,
 kubectl, k9s, nvidia-smi) and whether your terminal passes bc's keys through.
