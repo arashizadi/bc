@@ -7,6 +7,8 @@ project_name: bc
 before:
   hooks:
     - go mod tidy
+    # The licenses of the libraries inside the binary, which must travel with it.
+    - sh -c "go run ./tools/notices > THIRD_PARTY_NOTICES.txt"
 
 builds:
   - id: bc
@@ -45,6 +47,8 @@ archives:
         formats: [zip]
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     files:
+      - LICENSE
+      - THIRD_PARTY_NOTICES.txt
       - README.md
       - CHANGELOG.md
       - RFC.md
@@ -57,6 +61,8 @@ archives:
         formats: [zip]
     name_template: "{{ .ProjectName }}-lean_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     files:
+      - LICENSE
+      - THIRD_PARTY_NOTICES.txt
       - README.md
       - CHANGELOG.md
 
@@ -109,7 +115,8 @@ winget:
     publisher: Arash Izadi
     short_description: Keyboard-first multi-pane terminal file manager.
     homepage: https://github.com/arash/bc
-    license: Proprietary # replace once a LICENSE is chosen
+    license: GPL-3.0-or-later
+    license_url: https://github.com/arash/bc/blob/main/LICENSE
     skip_upload: true
     repository:
       owner: arash
@@ -123,10 +130,16 @@ nfpms:
     file_name_template: "{{ .ConventionalFileName }}"
     vendor: Bold Commander
     homepage: https://github.com/arash/bc
+    license: GPL-3.0-or-later
     maintainer: Arash Izadi
     description: Keyboard-first dual-pane terminal file manager.
     formats: [deb, rpm, apk]
     bindir: /usr/bin
+    contents:
+      - src: LICENSE
+        dst: /usr/share/licenses/bold-commander/LICENSE
+      - src: THIRD_PARTY_NOTICES.txt
+        dst: /usr/share/licenses/bold-commander/THIRD_PARTY_NOTICES.txt
     suggests:
       - openssh-client
       - ffmpeg

@@ -18,3 +18,4 @@ Thumbs.db
 
 # Release output (goreleaser, packaging/msix)
 dist/
+THIRD_PARTY_NOTICES.txt

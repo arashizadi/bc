@@ -13,12 +13,12 @@ deps:
 	go mod tidy
 
 fmt:
-	gofmt -w $(shell find cmd internal -type f -name '*.go')
+	gofmt -w $(shell find cmd internal tools -type f -name '*.go')
 
 fmt-check:
-	@test -z "$$(gofmt -l $$(find cmd internal -type f -name '*.go'))" || \
+	@test -z "$$(gofmt -l $$(find cmd internal tools -type f -name '*.go'))" || \
 	( echo "Go files need formatting. Run 'make fmt'."; \
-	  gofmt -l $$(find cmd internal -type f -name '*.go'); \
+	  gofmt -l $$(find cmd internal tools -type f -name '*.go'); \
 	  exit 1 )
 
 tidy:

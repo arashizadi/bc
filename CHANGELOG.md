@@ -107,6 +107,8 @@ Fixes and features from the [2026-11 audit](docs/AUDIT-2026-11.md).
 
 ### New features
 
+- bc is free software under the GPL, version 3 or later, like Midnight Commander. Releases
+  carry the licenses of the libraries in it (`THIRD_PARTY_NOTICES.txt`).
 - Microsoft Store: `packaging/msix/build.ps1` builds the packages; the Store signs them.
 - **Clipboard**: copy paths (Alt+C) and names (Alt+Shift+C) to the system clipboard;
   over SSH through the terminal (OSC 52).

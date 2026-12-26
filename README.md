@@ -157,3 +157,15 @@ all three systems, cross-compiles every release target, and runs govulncheck.
 Design notes live in [RFC.md](RFC.md); terminal compatibility in
 [docs/TERMINALS.md](docs/TERMINALS.md); the November 2026 audit and what changed because
 of it in [docs/AUDIT-2026-11.md](docs/AUDIT-2026-11.md) and [CHANGELOG.md](CHANGELOG.md).
+
+## License
+
+Copyright (C) 2026 Arash Izadi
+
+Bold Commander is free software: you can redistribute it and/or modify it under the terms of
+the GNU General Public License as published by the Free Software Foundation, either version 3
+of the License, or (at your option) any later version. It comes WITHOUT ANY WARRANTY; see
+[LICENSE](LICENSE) for details. This is the license Midnight Commander uses.
+
+Releases include `THIRD_PARTY_NOTICES.txt` with the licenses of the libraries bc is built
+from (`go run ./tools/notices` writes it).

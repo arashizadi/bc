@@ -23,7 +23,7 @@ jobs:
           go-version-file: go.mod
       - name: gofmt
         shell: bash
-        run: test -z "$(gofmt -l cmd internal)" || { gofmt -l cmd internal; exit 1; }
+        run: test -z "$(gofmt -l cmd internal tools)" || { gofmt -l cmd internal tools; exit 1; }
       - name: vet
         run: go vet ./...
       - name: test (race)

@@ -60,6 +60,12 @@ $saved = @{ GOOS = $env:GOOS; GOARCH = $env:GOARCH; CGO_ENABLED = $env:CGO_ENABL
 $packages = @()
 Push-Location $root
 try {
+    # The licenses of the libraries inside bc.exe, which must travel with it.
+    $notices = Join-Path $OutDir 'THIRD_PARTY_NOTICES.txt'
+    $text = & go run ./tools/notices
+    if ($LASTEXITCODE -ne 0) { throw 'Collecting the third-party licenses failed.' }
+    [System.IO.File]::WriteAllLines($notices, [string[]]$text)
+
     foreach ($a in $Arch) {
         $stage = Join-Path $OutDir "stage-$a"
         if (Test-Path $stage) { Remove-Item $stage -Recurse -Force -Confirm:$false }
@@ -68,6 +74,9 @@ try {
         $env:GOOS = 'windows'; $env:CGO_ENABLED = '0'
         $env:GOARCH = if ($a -eq 'x64') { 'amd64' } else { 'arm64' }
         Invoke-Tool 'go' @('build', '-trimpath', '-ldflags', '-s -w', '-o', (Join-Path $stage 'bc.exe'), './cmd/bc')
+
+        Copy-Item (Join-Path $root 'LICENSE') (Join-Path $stage 'LICENSE.txt')
+        Copy-Item $notices $stage
 
         New-Logo (Join-Path $stage 'Assets\StoreLogo.png') 50 1
         foreach ($s in 100, 200, 400) {
