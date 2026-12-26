@@ -3,6 +3,7 @@ package fs
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -11,14 +12,15 @@ import (
 func TestWatcher_CoalescesChangesPerFolder(t *testing.T) {
 	dir := t.TempDir()
 	other := t.TempDir()
-	w, err := NewWatcher(100 * time.Millisecond)
+	w, err := NewWatcher(250 * time.Millisecond)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer w.Close()
 	w.Watch(dir)
-	for i := range 5 {
-		if err := os.WriteFile(filepath.Join(dir, string(rune('a'+i))+".txt"), []byte("x"), 0o644); err != nil {
+	const files = 40
+	for i := range files {
+		if err := os.WriteFile(filepath.Join(dir, strconv.Itoa(i)+".txt"), []byte("x"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -32,10 +34,21 @@ func TestWatcher_CoalescesChangesPerFolder(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("no change reported")
 	}
-	select {
-	case got := <-w.Changes:
-		t.Fatalf("burst should be coalesced, got extra event for %q", got)
-	case <-time.After(400 * time.Millisecond):
+	// Windows may report a file once more when it reaches the disk, so a late one is fine.
+	reports := 1
+	for end := time.After(time.Second); end != nil; {
+		select {
+		case got := <-w.Changes:
+			if got != filepath.Clean(dir) {
+				t.Fatalf("change reported for %q", got)
+			}
+			reports++
+		case <-end:
+			end = nil
+		}
+	}
+	if reports > files/10 {
+		t.Fatalf("%d files were reported in %d parts", files, reports)
 	}
 
 	old := time.Now().Add(-time.Hour) // nothing happened in other lately
@@ -47,7 +60,7 @@ func TestWatcher_CoalescesChangesPerFolder(t *testing.T) {
 	select {
 	case got := <-w.Changes:
 		t.Fatalf("unwatched folder reported: %q", got)
-	case <-time.After(400 * time.Millisecond):
+	case <-time.After(700 * time.Millisecond):
 	}
 }
 
@@ -112,6 +125,53 @@ func TestWatcher_ReplacedFolderIsWatchedAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	reported("a file in the new folder")
+}
+
+// A renamed folder is not told about it; its parent is.
+func TestWatcher_FolderSwappedForAnother(t *testing.T) {
+	top := t.TempDir()
+	dir, spare := filepath.Join(top, "a"), filepath.Join(top, "b")
+	for _, d := range []string{dir, spare} {
+		if err := os.Mkdir(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w, err := NewWatcher(20 * time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	w.Watch(top, dir)
+	reported := func(want, what string) {
+		t.Helper()
+		for end := time.After(5 * time.Second); ; {
+			select {
+			case got := <-w.Changes:
+				if got == want {
+					return
+				}
+			case <-end:
+				t.Fatal(what, "was not reported")
+			}
+		}
+	}
+	reported(dir, "the folder's creation") // it is new, so it is listed once more
+	if err := os.Rename(dir, filepath.Join(top, "old")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(spare, dir); err != nil {
+		t.Fatal(err)
+	}
+	reported(dir, "the swap")
+	w.Watch(top, dir)
+	time.Sleep(100 * time.Millisecond)
+	for len(w.Changes) > 0 {
+		<-w.Changes
+	}
+	if err := os.WriteFile(filepath.Join(dir, "new.txt"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	reported(dir, "a file in the new folder")
 }
 
 // Changing the watched folders while events pour in used to deadlock.

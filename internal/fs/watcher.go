@@ -7,8 +7,6 @@ import (
 	"runtime"
 	"sync"
 	"time"
-
-	"github.com/fsnotify/fsnotify"
 )
 
 // Watcher reports folders whose contents changed (RFC B9). Bursts of events for the same
@@ -16,7 +14,7 @@ import (
 type Watcher struct {
 	Changes <-chan string
 
-	w        *fsnotify.Watcher
+	w        *changeSource
 	out      chan string
 	debounce time.Duration
 
@@ -43,14 +41,9 @@ const maxWait = 2 * time.Second
 
 // NewWatcher starts a watcher; call Close when done.
 func NewWatcher(debounce time.Duration) (*Watcher, error) {
-	fw, err := fsnotify.NewWatcher()
-	if err != nil {
-		return nil, err
-	}
 	out := make(chan string, 16)
 	w := &Watcher{
 		Changes:  out,
-		w:        fw,
 		out:      out,
 		debounce: debounce,
 		watched:  map[string]bool{},
@@ -65,49 +58,46 @@ func NewWatcher(debounce time.Duration) (*Watcher, error) {
 	default:
 		w.limit = openFilesLimit
 	}
-	go w.loop()
+	src, err := newChangeSource(w.changed, w.gone, w.lost)
+	if err != nil {
+		return nil, err
+	}
+	w.w = src
 	return w, nil
 }
 
-func (w *Watcher) loop() {
-	for {
-		select {
-		case ev, ok := <-w.w.Events:
-			if !ok {
-				return
-			}
-			if ev.Op == fsnotify.Chmod {
-				continue // metadata-only changes do not alter a listing
-			}
-			w.mu.Lock()
-			w.schedule(filepath.Dir(ev.Name))
-			gone := (ev.Has(fsnotify.Remove) || ev.Has(fsnotify.Rename)) && w.watched[ev.Name]
-			if gone {
-				// The watched folder itself is gone. Forget it, so that Watch adds it again
-				// when it is back.
-				w.schedule(ev.Name)
-				delete(w.watched, ev.Name)
-			}
-			w.mu.Unlock()
-			if gone {
-				// Not under the lock: fsnotify may wait for this loop to take an event.
-				go w.forget(ev.Name)
-			}
-		case _, ok := <-w.w.Errors:
-			if !ok {
-				return
-			}
-			// Events were lost (too many at once): every folder may have changed.
-			w.mu.Lock()
-			for d := range w.watched {
-				w.schedule(d)
-			}
-			w.mu.Unlock()
-		}
+// changed, gone and lost are called by the source, which may wait for them to return
+// before it takes another Add or Remove: they never call it themselves.
+
+func (w *Watcher) changed(dir string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.schedule(dir)
+}
+
+// gone notes that dir is no longer at its path. It is forgotten, so that Watch adds it
+// again when it is back.
+func (w *Watcher) gone(dir string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if _, polled := w.polled[dir]; !w.watched[dir] || polled {
+		return
+	}
+	w.schedule(dir)
+	delete(w.watched, dir)
+	go w.forget(dir)
+}
+
+// lost is called when changes were missed: every folder may have changed.
+func (w *Watcher) lost() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for d := range w.watched {
+		w.schedule(d)
 	}
 }
 
-// forget drops fsnotify's watch of a folder that is gone, unless it is watched again already.
+// forget drops the source's watch of a folder that is gone, unless it is watched again already.
 func (w *Watcher) forget(dir string) {
 	w.applyMu.Lock()
 	defer w.applyMu.Unlock()
@@ -185,8 +175,7 @@ func (w *Watcher) setWanted(dirs []string) {
 }
 
 // apply makes the watched folders match the wanted ones. w.mu is never held while calling
-// fsnotify: its Add and Remove wait for its reader, which may be waiting for loop to take
-// an event, and loop needs w.mu.
+// the source: it may be waiting for one of its reports to be taken, which needs w.mu.
 func (w *Watcher) apply() {
 	w.applyMu.Lock()
 	defer w.applyMu.Unlock()
@@ -211,31 +200,37 @@ func (w *Watcher) apply() {
 			add[d] = since
 		}
 	}
+	for d := range add {
+		w.watched[d] = true // now, or a report that comes while it is added would be dropped
+	}
 	w.mu.Unlock()
 	for _, d := range remove {
 		_ = w.w.Remove(d)
 	}
 	for d, since := range add {
-		large := w.tooLarge(d)
-		if !large {
-			err := w.w.Add(d)
-			if errors.Is(err, os.ErrNotExist) {
-				continue
-			}
-			// Otherwise the system has no watches or files left, or cannot watch this drive.
-			large = err != nil
-		}
-		if large && !w.poll(d) {
-			continue
-		}
-		missed := changedSince(d, since)
+		ok := w.start(d)
+		missed := ok && changedSince(d, since)
 		w.mu.Lock()
-		w.watched[d] = true
 		if missed {
 			w.schedule(d)
 		}
+		if !ok {
+			delete(w.watched, d)
+		}
 		w.mu.Unlock()
 	}
+}
+
+// start begins watching dir, one way or the other.
+func (w *Watcher) start(dir string) bool {
+	if !w.tooLarge(dir) {
+		err := w.w.Add(dir)
+		if err == nil || errors.Is(err, os.ErrNotExist) {
+			return err == nil
+		}
+		// The system has no watches or files left, or cannot watch this drive.
+	}
+	return w.poll(dir)
 }
 
 // tooLarge reports whether dir has more entries than the system can watch.
@@ -336,8 +331,8 @@ func (w *Watcher) Close() error {
 		t.Stop()
 	}
 	w.mu.Unlock()
-	// fsnotify (1.10.1, Windows) loses the request to close when events overflow at the same
-	// moment, and then waits for ever. bc must still exit, so it stops waiting.
+	// Letting go of a folder on a network drive that is not there can take very long. bc must
+	// still exit, so it stops waiting.
 	done := make(chan error, 1)
 	go func() { done <- w.w.Close() }()
 	select {
@@ -348,5 +343,5 @@ func (w *Watcher) Close() error {
 	}
 }
 
-// closeWait is how long Close waits for fsnotify.
+// closeWait is how long Close waits for the system.
 const closeWait = time.Second

@@ -100,6 +100,9 @@ Fixes and features from the [2026-11 audit](docs/AUDIT-2026-11.md).
   Folders the system refuses to watch are now checked every two seconds instead of never.
 - macOS: the trash works on volumes that lack a rename that never overwrites.
 - macOS: copied text keeps its accents when the terminal sets no locale.
+- Windows: bc could freeze or crash when watched folders were deleted or switched while
+  files were changing. The library that watched folders could close handles that belonged to
+  something else; bc watches folders itself now.
 
 ### New features
 
