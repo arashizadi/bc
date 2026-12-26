@@ -1,0 +1,654 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Bold Commander, a file manager for the terminal</title>
+  <meta name="description"
+    content="Bold Commander is a keyboard-first, multi-pane file manager for the terminal. Local drives, SSH hosts, Kubernetes pods, containers, and cloud storage, all with the same keys." />
+  <link rel="canonical" href="https://arashizadi.com/bc/" />
+
+  <meta property="og:title" content="Bold Commander" />
+  <meta property="og:description" content="A keyboard-first file manager for the terminal: local drives, SSH hosts, Kubernetes pods, containers, and cloud storage, all with the same keys." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://arashizadi.com/bc/" />
+  <meta property="og:image" content="https://arashizadi.com/bc/social.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="The words Bold Commander beside a round patch with an officer's cap." />
+  <meta name="twitter:card" content="summary_large_image" />
+
+  <meta name="color-scheme" content="dark" />
+  <meta name="theme-color" content="#0b1020" />
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+  <link rel="stylesheet" href="bc.css" />
+
+  <!-- Decided before first paint: "scrolly" is the page that moves, without it every screen stands in the text. -->
+  <script>
+    document.documentElement.classList.add("js");
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches && innerHeight >= 420 && innerHeight <= 2600) document.documentElement.classList.add("scrolly");
+  </script>
+  <script type="module" src="bc.js"></script>
+</head>
+
+<body id="top">
+  <a class="skip" href="#panes">Skip to the tour</a>
+  <header>
+    <nav class="wrap top" aria-label="Main">
+      <a class="brand" href="#top"><img src="mark.svg" alt="" width="48" height="48" /><span>Bold Commander</span></a>
+      <div>
+        <a href="#panes">Tour</a>
+        <a href="#keys">All keys</a>
+        <a href="#install">Download</a>
+        <a href="https://github.com/arashizadi/bc">GitHub</a>
+        <a href="https://arashizadi.com/">Arash Izadi</a>
+      </div>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero" aria-label="Introduction">
+      <div class="hold">
+        <div class="doors">
+          <div class="door left">
+            <span class="tag" aria-hidden="true">~/bold-commander</span>
+            <h1>Bold<br />Commander</h1>
+            <p>A keyboard-first file manager for the terminal. Local drives, SSH hosts, Kubernetes pods, containers, and cloud storage, all with the same keys, in as many panes as your work needs.</p>
+            <div class="buttons">
+              <a class="btn gold" href="#install">Download 0.1.0</a>
+              <a class="btn line" href="https://github.com/arashizadi/bc">View on GitHub</a>
+            </div>
+            <p class="fine">Free software, GPL v3 or later. For Windows, macOS, and Linux.</p>
+          </div>
+          <div class="door right">
+            <span class="tag" aria-hidden="true">~/insignia</span>
+            <svg class="patch" viewBox="0 0 256 256" role="img" aria-label="Round Bold Commander patch with an officer's cap">
+              <defs>
+                <path id="arc-top" d="M39 128A89 89 0 0 1 217 128" />
+                <path id="arc-bottom" d="M27 128A101 101 0 0 0 229 128" />
+              </defs>
+              <circle cx="128" cy="128" r="128" fill="#f5b425" />
+              <circle cx="128" cy="128" r="121" fill="#0f1f4b" />
+              <circle class="spin" cx="128" cy="128" r="115" fill="none" stroke="#f5b425" stroke-width="1.6" stroke-dasharray="3 2.4" />
+              <circle cx="128" cy="128" r="79" fill="#f5b425" />
+              <circle cx="128" cy="128" r="76" fill="#22c4e2" />
+              <path d="M74 89.5h46M74 99.5h38M74 109.5h50M136 89.5h42M136 99.5h48M136 109.5h30M74 169.5h44M136 169.5h40" stroke="#7fe3f4" stroke-opacity="0.55" stroke-width="3" />
+              <path d="M126 56V200M130 56V200" stroke="#7fe3f4" stroke-opacity="0.55" stroke-width="1.5" />
+              <text font-size="21" letter-spacing="3" fill="#f5f8fc"><textPath href="#arc-top" startOffset="50%" text-anchor="middle">BOLD COMMANDER</textPath></text>
+              <text font-size="16" letter-spacing="4" fill="#f5b425"><textPath href="#arc-bottom" startOffset="50%" text-anchor="middle">FILE MANAGER</textPath></text>
+              <path d="M32 124l2.4 5 5.4.6-4 3.7 1.1 5.3-4.9-2.7-4.9 2.7 1.1-5.3-4-3.7 5.4-.6ZM224 124l2.4 5 5.4.6-4 3.7 1.1 5.3-4.9-2.7-4.9 2.7 1.1-5.3-4-3.7 5.4-.6Z" fill="#f5b425" />
+              <g class="cap"><image href="cap.svg" x="57.6" y="75" width="140.8" height="102.4" /></g>
+            </svg>
+            <p class="hint" aria-hidden="true">Scroll to open ▼</p>
+          </div>
+        </div>
+        <div class="behind wrap">
+          <div class="frame"><div class="term"><img data-strip="panes" src="shots/panes-minimal-dark.webp" alt="Bold Commander with two panes: the project folder on the left with git marks, its source files on the right" style="--i: 0; --n: 9" /></div></div>
+          <p>Every screen on this page is bc itself<span class="moving">. From here on, scrolling presses the keys</span><span class="caret" aria-hidden="true"></span></p>
+        </div>
+      </div>
+    </section>
+
+    <div class="dock">
+      <div class="meter"></div>
+      <nav class="keys" aria-label="Tour">
+      <a href="#panes" data-nav="panes"><b>1</b><span>Panes</span></a>
+      <a href="#view" data-nav="view"><b>2</b><span>View</span></a>
+      <a href="#copy" data-nav="copy"><b>3</b><span>Copy</span></a>
+      <a href="#find" data-nav="find"><b>4</b><span>Find</span></a>
+      <a href="#sync" data-nav="sync"><b>5</b><span>Sync</span></a>
+      <a href="#remote" data-nav="remote"><b>6</b><span>Remote</span></a>
+      <a href="#tools" data-nav="tools"><b>7</b><span>Tools</span></a>
+      <a href="#ai" data-nav="ai"><b>8</b><span>AI</span></a>
+      <a href="#themes" data-nav="themes"><b>9</b><span>Themes</span></a>
+      <a href="#install" data-nav="install"><b>10</b><span>Install</span></a>
+      </nav>
+    </div>
+
+    <section id="panes" class="chapter" data-chapter data-here="panes" data-boxes="[[0,0,112,31],[0,2,110,31],[0,0,112,31],[0,0,112,31],[0,0,112,31],[0,0,112,31],[21,8,93,24],[0,0,112,31],[0,1,112,31]]" aria-labelledby="panes-title">
+      <div class="wrap">
+        <div class="head"><span class="fkey" aria-hidden="true">F1</span><h2 id="panes-title" data-in>PANES YOUR WAY</h2><p class="lead">Start with the two panes you know. Add more when the work asks for it, and keep the arrangement.</p></div>
+        <div class="grid">
+          <div class="stage" aria-hidden="true">
+            <div class="frame"><div class="term"><div class="cam"><div class="lay" data-lay="a"><img data-strip="panes" src="shots/panes-minimal-dark.webp" loading="lazy" alt="" style="--i: 0; --n: 9" /></div><div class="lay" data-lay="b"><img data-strip="panes" src="shots/panes-minimal-dark.webp" loading="lazy" alt="" style="--i: 0; --n: 9" /></div><div class="scan"></div></div></div></div>
+            <div class="bar"><kbd data-key>Tab</kbd><div class="gauge"><i></i></div><span data-count></span></div>
+          </div>
+          <ol class="steps">
+          <li class="step" data-step="0">
+            <div class="card">
+              <div class="frame shot"><div class="term"><img data-strip="panes" src="shots/panes-minimal-dark.webp" loading="lazy" alt="Two panes with git status marks" style="--i: 0; --n: 9" /></div></div>
+              <kbd>Tab</kbd>
+              <h3>Two classic panes</h3>
+              <p>The commander view: git marks next to each file, the branch in the header, the F-keys at the bottom.</p>
+            </div>
+          </li>
+          <li class="step" data-step="1">
+            <div class="card">
+              <div class="frame shot"><div class="term"><img data-strip="panes" src="shots/panes-minimal-dark.webp" loading="lazy" alt="The Pane Manager with layouts and grid templates" style="--i: 1; --n: 9" /></div></div>
+              <kbd>F11</kbd>
+              <h3>Pane Manager</h3>
+              <p>Tiled, stacked, single, accordion or a grid. Pick a template or save your own.</p>
+            </div>
+          </li>
+          <li class="step" data-step="2 3">
+            <div class="card">
+              <div class="frame shot"><div class="term"><img data-strip="panes" src="shots/panes-minimal-dark.webp" loading="lazy" alt="A grid of six panes" style="--i: 3; --n: 9" /></div></div>
+              <kbd>Ctrl+G</kbd>
+              <h3>Up to eight panes in a grid</h3>
+              <p>One big pane with helpers beside it, or six folders at a glance. Panes snap into place.</p>
+            </div>
+          </li>
+          <li class="step" data-step="4">
+            <div class="card">
+              <div class="frame shot"><div class="term"><img data-strip="panes" src="shots/panes-minimal-dark.webp" loading="lazy" alt="Five panes in an accordion" style="--i: 4; --n: 9" /></div></div>
+              <kbd>Ctrl+Shift+F11</kbd>
+              <h3>An accordion that follows you</h3>
+              <p>Open as many folders as you like. The focused ones stay wide, the rest slide aside.</p>
+            </div>
+          </li>
+          <li class="step" data-step="5 6">
+            <div class="card">
+              <div class="frame shot"><div class="term"><img data-strip="panes" src="shots/panes-minimal-dark.webp" loading="lazy" alt="The Tab Manager" style="--i: 6; --n: 9" /></div></div>
+              <kbd>Shift+F11</kbd>
+              <h3>Tabs with their own panes</h3>
+              <p>Every tab keeps its folders and its layout.</p>
+            </div>
+          </li>
+          <li class="step" data-step="7">
+            <div class="card">
+              <div class="frame shot"><div class="term"><img data-strip="panes" src="shots/panes-minimal-dark.webp" loading="lazy" alt="The list of saved workspaces" style="--i: 7; --n: 9" /></div></div>
+              <kbd>Alt+W</kbd>
+              <h3>Workspaces by name</h3>
+              <p>Save the whole window and reopen it later, here or with bc --workspace NAME.</p>
+            </div>
+          </li>
+          <li class="step" data-step="8">
+            <div class="card">
+              <div class="frame shot"><div class="term"><img data-strip="panes" src="shots/panes-minimal-dark.webp" loading="lazy" alt="The jump list with bookmarks" style="--i: 8; --n: 9" /></div></div>
+              <kbd>Alt+J</kbd>
+              <h3>Jump anywhere</h3>
+              <p>Bookmarks first, then the folders you visit most.</p>
+            </div>
+          </li>
+          </ol>
+        </div>
+      </div>
+    </section>
+
+    <section class="roles" aria-labelledby="roles-title">
+      <div class="wrap"><h2 id="roles-title" data-in>One tool, five desks</h2></div>
+      <div class="roles-hold">
+        <div class="strip wrap">
+          <article class="role">
+            <div class="frame"><div class="term"><img data-strip="roles" src="shots/roles-minimal-dark.webp" loading="lazy" alt="A main pane, two smaller ones and an info pane with Go code" style="--i: 0; --n: 5" /></div></div>
+            <div class="role-t"><h3><span>Developers</span>Code on the left, helpers on the right</h3><p>A main pane, two stacked beside it and a live preview. Every project opens the same way.</p></div>
+          </article>
+          <article class="role">
+            <div class="frame"><div class="term"><img data-strip="roles" src="shots/roles-minimal-dark.webp" loading="lazy" alt="Three columns with a Kubernetes pod in the middle" style="--i: 1; --n: 5" /></div></div>
+            <div class="role-t"><h3><span>Operations</span>Laptop, running pod, pipeline</h3><p>Three columns: the repository, the files inside a pod and the workflows folder.</p></div>
+          </article>
+          <article class="role">
+            <div class="frame"><div class="term"><img data-strip="roles" src="shots/roles-minimal-dark.webp" loading="lazy" alt="Two stacked panes comparing photos with their backup" style="--i: 2; --n: 5" /></div></div>
+            <div class="role-t"><h3><span>Photographers</span>The card above, the backup below</h3><p>Stacked panes give long names room, and compare marks what is not safe yet.</p></div>
+          </article>
+          <article class="role">
+            <div class="frame"><div class="term"><img data-strip="roles" src="shots/roles-minimal-dark.webp" loading="lazy" alt="Six panes with the monitor bar" style="--i: 3; --n: 5" /></div></div>
+            <div class="role-t"><h3><span>Administrators</span>Six folders and the pulse of the machine</h3><p>A two-by-three grid with CPU, memory and network in one line below.</p></div>
+          </article>
+          <article class="role">
+            <div class="frame"><div class="term"><img data-strip="roles" src="shots/roles-minimal-dark.webp" loading="lazy" alt="Five panes in an accordion" style="--i: 4; --n: 5" /></div></div>
+            <div class="role-t"><h3><span>Writers</span>A strip of sources</h3><p>The accordion keeps what you read in front and the rest within reach.</p></div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="view" class="chapter flip" data-chapter data-here="view" data-boxes="[[0,0,112,31],[1,2,110,29],[0,0,112,31],[0,2,110,31],[0,2,110,31]]" aria-labelledby="view-title">
+      <div class="wrap">
+        <div class="head"><span class="fkey" aria-hidden="true">F2</span><h2 id="view-title" data-in>SEE BEFORE YOU OPEN</h2><p class="lead">The info pane shows whatever the cursor is on. No external tools needed.</p></div>
+        <div class="grid">
+          <div class="stage" aria-hidden="true">
+            <div class="frame"><div class="term"><div class="cam"><div class="lay" data-lay="a"><img data-strip="view" src="shots/view-minimal-dark.webp" loading="lazy" alt="" style="--i: 0; --n: 5" /></div><div class="lay" data-lay="b"><img data-strip="view" src="shots/view-minimal-dark.webp" loading="lazy" alt="" style="--i: 0; --n: 5" /></div><div class="scan"></div></div></div></div>
+            <div class="bar"><kbd data-key>Ctrl+Shift+F12</kbd><div class="gauge"><i></i></div><span data-count></span></div>
+          </div>
+          <ol class="steps">
+          <li class="step" data-step="0">
+            <div class="card">
+              <div class="frame shot"><div class="term"><img data-strip="view" src="shots/view-minimal-dark.webp" loading="lazy" alt="Highlighted Go code in the info pane" style="--i: 0; --n: 5" /></div></div>
+              <kbd>Ctrl+Shift+F12</kbd>
+              <h3>Code in color</h3>
+              <p>Syntax highlighting right beside the list.</p>
+            </div>
+          </li>
+          <li class="step" data-step="1">
+            <div class="card">
+              <div class="frame shot"><div class="term"><img data-strip="view" src="shots/view-minimal-dark.webp" loading="lazy" alt="A rendered README in the info pane" style="--i: 1; --n: 5" /></div></div>
+              <kbd>Tab</kbd>
+              <h3>Markdown, rendered</h3>
+              <p>READMEs read like pages; Tab shows the source. md-reader takes over when it is installed.</p>
+            </div>
+          </li>
+          <li class="step" data-step="2">
+            <div class="card">
+              <div class="frame shot"><div class="term"><img data-strip="view" src="shots/view-minimal-dark.webp" loading="lazy" alt="A photo drawn in the terminal" style="--i: 2; --n: 5" /></div></div>
+              <kbd>Enter</kbd>
+              <h3>Pictures in true color</h3>
+              <p>Drawn out of nothing but text cells, with their dimensions and details.</p>
+            </div>
+          </li>
+          <li class="step" data-step="3">
+            <div class="card">
+              <div class="frame shot"><div class="term"><img data-strip="view" src="shots/view-minimal-dark.webp" loading="lazy" alt="A checksum that matches" style="--i: 3; --n: 5" /></div></div>
+              <kbd>Alt+H</kbd>
+              <h3>Trust a download</h3>
+              <p>SHA-256, compared with the .sha256 file that came along.</p>
+            </div>
+          </li>
+          <li class="step" data-step="4">
+            <div class="card">
+              <div class="frame shot"><div class="term"><img data-strip="view" src="shots/view-minimal-dark.webp" loading="lazy" alt="Folders with their measured sizes" style="--i: 4; --n: 5" /></div></div>
+              <kbd>Alt+S</kbd>
+              <h3>See where the space went</h3>
+              <p>Folder sizes on demand, right in the list.</p>
+            </div>
+          </li>
+          </ol>
+        </div>
+      </div>
+    </section>
+    <section id="copy" class="chapter" data-chapter data-here="copy" data-boxes="[[0,0,112,31],[0,7,112,31],[5,14,85,30],[5,14,85,30],[4,6,110,26],[0,0,112,31],[0,8,100,31],[0,2,100,31]]" aria-labelledby="copy-title">
+      <div class="wrap">
+        <div class="head"><span class="fkey" aria-hidden="true">F3</span><h2 id="copy-title" data-in>COPY WITHOUT WAITING</h2><p class="lead">Operations run in the background, never leave half a file behind, and can be taken back.</p></div>
+        <div class="grid">
+          <div class="stage" aria-hidden="true">
+            <div class="frame"><div class="term"><div class="cam"><div class="lay" data-lay="a"><img data-strip="copy" src="shots/copy-minimal-dark.webp" loading="lazy" alt="" style="--i: 0; --n: 8" /></div><div class="lay" data-lay="b"><img data-strip="copy" src="shots/copy-minimal-dark.webp" loading="lazy" alt="" style="--i: 0; --n: 8" /></div><div class="scan"></div></div></div></div>
+            <div class="bar"><kbd data-key>Space</kbd><div class="gauge"><i></i></div><span data-count></span></div>
+          </div>
+          <ol class="steps">
+          <li class="step" data-step="0">
+            <div class="card">
+              <div class="frame shot"><div class="term"><img data-strip="copy" src="shots/copy-minimal-dark.webp" loading="lazy" alt="Nine photos selected" style="--i: 0; --n: 8" /></div></div>
+              <kbd>Space</kbd>
+              <h3>Mark what you need</h3>
+              <p>Selections can span panes. F8 copies them, F7 moves them, F9 runs the queue.</p>
+            </div>
+          </li>
+          <li class="step" data-step="1 2 3">
+            <div class="card">
+              <div class="frame shot"><div class="term"><img data-strip="copy" src="shots/copy-minimal-dark.webp" loading="lazy" alt="Two running jobs with progress bars" style="--i: 3; --n: 8" /></div></div>
+              <kbd>Alt+O</kbd>
+              <h3>The job center</h3>
+              <p>Two jobs at once, each with speed, time left, pause and cancel. Keep scrolling to copy faster.</p>
+            </div>
+          </li>
+          <li class="step" data-step="4">
+            <div class="card">
+              <div class="frame shot"><div class="term"><img data-strip="copy" src="shots/copy-minimal-dark.webp" loading="lazy" alt="A question about an existing file" style="--i: 4; --n: 8" /></div></div>
+              <kbd>↓</kbd>
+              <h3>Nothing overwritten by surprise</h3>
+              <p>bc shows which file is newer and larger. Folders merge, and a new version replaces the old one only when it is complete.</p>
+            </div>
+          </li>
+          <li class="step" data-step="5">
+            <div class="card">
+              <div class="frame shot"><div class="term"><img data-strip="copy" src="shots/copy-minimal-dark.webp" loading="lazy" alt="The delete dialog" style="--i: 5; --n: 8" /></div></div>
+              <kbd>Del</kbd>
+              <h3>Deletes go to the trash</h3>
+              <p>And bc says up front when something could not be recovered.</p>
+            </div>
+          </li>
+          <li class="step" data-step="6">
+            <div class="card">
+              <div class="frame shot"><div class="term"><img data-strip="copy" src="shots/copy-minimal-dark.webp" loading="lazy" alt="The trash browser" style="--i: 6; --n: 8" /></div></div>
+              <kbd>Alt+R</kbd>
+              <h3>Bring it back</h3>
+              <p>The trash browser knows where everything came from. Ctrl+Z undoes moves and renames.</p>
+            </div>
+          </li>
+          <li class="step" data-step="7">
+            <div class="card">
+              <div class="frame shot"><div class="term"><img data-strip="copy" src="shots/copy-minimal-dark.webp" loading="lazy" alt="A protected folder asks for its name" style="--i: 7; --n: 8" /></div></div>
+              <kbd>Del</kbd>
+              <h3>Some folders fight back</h3>
+              <p>Your home folder, system folders and any you list need their name typed first.</p>
+            </div>
+          </li>
+          </ol>
+        </div>
+      </div>
+    </section>
+    <section id="find" class="chapter flip" data-chapter data-here="find" data-boxes="[[0,0,112,31],[7,5,105,31],[0,1,110,31],[0,0,112,31],[19,7,75,24],[1,0,112,29]]" aria-labelledby="find-title">
+      <div class="wrap">
+        <div class="head"><span class="fkey" aria-hidden="true">F4</span><h2 id="find-title" data-in>FIND IT, FIX IT</h2><p class="lead">Search inside files, replace across a project, rename a hundred photos. Always with a preview.</p></div>
+        <div class="grid">
+          <div class="stage" aria-hidden="true">
+            <div class="frame"><div class="term"><div class="cam"><div class="lay" data-lay="a"><img data-strip="find" src="shots/find-minimal-dark.webp" loading="lazy" alt="" style="--i: 0; --n: 6" /></div><div class="lay" data-lay="b"><img data-strip="find" src="shots/find-minimal-dark.webp" loading="lazy" alt="" style="--i: 0; --n: 6" /></div><div class="scan"></div></div></div></div>
+            <div class="bar"><kbd data-key>F3</kbd><div class="gauge"><i></i></div><span data-count></span></div>
+          </div>
+          <ol class="steps">
+          <li class="step" data-step="0 1">
+            <div class="card">
+              <div class="frame shot"><div class="term"><img data-strip="find" src="shots/find-minimal-dark.webp" loading="lazy" alt="Search results for applyGrid" style="--i: 1; --n: 6" /></div></div>
+              <kbd>F3</kbd>
+              <h3>Results while you type</h3>
+              <p>Every line that matches, across the whole folder. Faster still with ripgrep installed.</p>
+            </div>
+          </li>
+          <li class="step" data-step="2">
+            <div class="card">
+              <div class="frame shot"><div class="term"><img data-strip="find" src="shots/find-minimal-dark.webp" loading="lazy" alt="Search and replace with a preview of each change" style="--i: 2; --n: 6" /></div></div>
+              <kbd>Ctrl+R</kbd>
+              <h3>Replace, with the change shown</h3>
+              <p>Regex and match case if you want them, backups for undo.</p>
+            </div>
+          </li>
+          <li class="step" data-step="3 4">
+            <div class="card">
+              <div class="frame shot"><div class="term"><img data-strip="find" src="shots/find-minimal-dark.webp" loading="lazy" alt="Bulk rename with a live preview" style="--i: 4; --n: 6" /></div></div>
+              <kbd>Alt+N</kbd>
+              <h3>Bulk rename</h3>
+              <p>Counters, dates and patterns. Clashes are caught before anything moves.</p>
+            </div>
+          </li>
+          <li class="step" data-step="5">
+            <div class="card">
+              <div class="frame shot"><div class="term"><img data-strip="find" src="shots/find-minimal-dark.webp" loading="lazy" alt="The command palette" style="--i: 5; --n: 6" /></div></div>
+              <kbd>Ctrl+E</kbd>
+              <h3>Forgot a key?</h3>
+              <p>The command palette finds every action and shows its key.</p>
+            </div>
+          </li>
+          </ol>
+        </div>
+      </div>
+    </section>
+    <section id="sync" class="chapter" data-chapter data-here="sync" data-boxes="[[0,0,112,31],[0,2,112,31],[0,2,55,31]]" aria-labelledby="sync-title">
+      <div class="wrap">
+        <div class="head"><span class="fkey" aria-hidden="true">F5</span><h2 id="sync-title" data-in>COMPARE AND UNPACK</h2><p class="lead">Two folders that should match, or one folder that is really a zip.</p></div>
+        <div class="grid">
+          <div class="stage" aria-hidden="true">
+            <div class="frame"><div class="term"><div class="cam"><div class="lay" data-lay="a"><img data-strip="sync" src="shots/sync-minimal-dark.webp" loading="lazy" alt="" style="--i: 0; --n: 3" /></div><div class="lay" data-lay="b"><img data-strip="sync" src="shots/sync-minimal-dark.webp" loading="lazy" alt="" style="--i: 0; --n: 3" /></div><div class="scan"></div></div></div></div>
+            <div class="bar"><kbd data-key>Alt+=</kbd><div class="gauge"><i></i></div><span data-count></span></div>
+          </div>
+          <ol class="steps">
+          <li class="step" data-step="0">
+            <div class="card">
+              <div class="frame shot"><div class="term"><img data-strip="sync" src="shots/sync-minimal-dark.webp" loading="lazy" alt="A photo folder compared with its backup" style="--i: 0; --n: 3" /></div></div>
+              <kbd>Alt+=</kbd>
+              <h3>What is missing over there?</h3>
+              <p>Missing and newer files are marked on each side. Alt+Shift+= copies them across.</p>
+            </div>
+          </li>
+          <li class="step" data-step="1 2">
+            <div class="card">
+              <div class="frame shot"><div class="term"><img data-strip="sync" src="shots/sync-minimal-dark.webp" loading="lazy" alt="Browsing inside a zip file" style="--i: 2; --n: 3" /></div></div>
+              <kbd>Enter</kbd>
+              <h3>Archives are folders</h3>
+              <p>Step into zip, jar and tar files and copy out what you need. Alt+E extracts, Alt+Z zips.</p>
+            </div>
+          </li>
+          </ol>
+        </div>
+      </div>
+    </section>
+    <section id="remote" class="chapter flip" data-chapter data-here="remote" data-boxes="[[0,0,112,31],[11,2,110,29],[57,2,111,29],[57,2,111,29],[0,2,110,31]]" aria-labelledby="remote-title">
+      <div class="wrap">
+        <div class="head"><span class="fkey" aria-hidden="true">F6</span><h2 id="remote-title" data-in>EVERY HOST IS A PANE</h2><p class="lead">Servers, clusters, containers and cloud storage open next to your local folders. The keys stay the same.</p></div>
+        <div class="grid">
+          <div class="stage" aria-hidden="true">
+            <div class="frame"><div class="term"><div class="cam"><div class="lay" data-lay="a"><img data-strip="remote" src="shots/remote-minimal-dark.webp" loading="lazy" alt="" style="--i: 0; --n: 5" /></div><div class="lay" data-lay="b"><img data-strip="remote" src="shots/remote-minimal-dark.webp" loading="lazy" alt="" style="--i: 0; --n: 5" /></div><div class="scan"></div></div></div></div>
+            <div class="bar"><kbd data-key>F6</kbd><div class="gauge"><i></i></div><span data-count></span></div>
+          </div>
+          <ol class="steps">
+          <li class="step" data-step="0">
+            <div class="card">
+              <div class="frame shot"><div class="term"><img data-strip="remote" src="shots/remote-minimal-dark.webp" loading="lazy" alt="The connections list" style="--i: 0; --n: 5" /></div></div>
+              <kbd>F6</kbd>
+              <h3>Connections</h3>
+              <p>SSH and SFTP with verified host keys, and the hosts already in your ssh config.</p>
+            </div>
+          </li>
+          <li class="step" data-step="1 2">
+            <div class="card">
+              <div class="frame shot"><div class="term"><img data-strip="remote" src="shots/remote-minimal-dark.webp" loading="lazy" alt="Pods of a deployment, one of them failing" style="--i: 2; --n: 5" /></div></div>
+              <kbd>Enter</kbd>
+              <h3>Walk into a cluster</h3>
+              <p>Namespaces, deployments, pods, with their health beside them.</p>
+            </div>
+          </li>
+          <li class="step" data-step="3">
+            <div class="card">
+              <div class="frame shot"><div class="term"><img data-strip="remote" src="shots/remote-minimal-dark.webp" loading="lazy" alt="Files inside an nginx pod" style="--i: 3; --n: 5" /></div></div>
+              <kbd>Enter</kbd>
+              <h3>And into a pod</h3>
+              <p>Browse, preview and copy the files inside it, like any other folder.</p>
+            </div>
+          </li>
+          <li class="step" data-step="4">
+            <div class="card">
+              <div class="frame shot"><div class="term"><img data-strip="remote" src="shots/remote-minimal-dark.webp" loading="lazy" alt="A list of running containers" style="--i: 4; --n: 5" /></div></div>
+              <kbd>F6</kbd>
+              <h3>Containers and clouds</h3>
+              <p>Docker, Podman, and every storage rclone knows: S3, Google Drive, Azure and more.</p>
+            </div>
+          </li>
+          </ol>
+        </div>
+      </div>
+    </section>
+    <section id="tools" class="chapter" data-chapter data-here="tools" data-boxes="[[0,0,112,31],[0,1,112,30],[0,0,112,31],[0,0,112,31],[0,0,112,31]]" aria-labelledby="tools-title">
+      <div class="wrap">
+        <div class="head"><span class="fkey" aria-hidden="true">F7</span><h2 id="tools-title" data-in>STAY IN ONE WINDOW</h2><p class="lead">The shell, the system and your own commands are one key away.</p></div>
+        <div class="grid">
+          <div class="stage" aria-hidden="true">
+            <div class="frame"><div class="term"><div class="cam"><div class="lay" data-lay="a"><img data-strip="tools" src="shots/tools-minimal-dark.webp" loading="lazy" alt="" style="--i: 0; --n: 5" /></div><div class="lay" data-lay="b"><img data-strip="tools" src="shots/tools-minimal-dark.webp" loading="lazy" alt="" style="--i: 0; --n: 5" /></div><div class="scan"></div></div></div></div>
+            <div class="bar"><kbd data-key>Ctrl+O</kbd><div class="gauge"><i></i></div><span data-count></span></div>
+          </div>
+          <ol class="steps">
+          <li class="step" data-step="0 1">
+            <div class="card">
+              <div class="frame shot"><div class="term"><img data-strip="tools" src="shots/tools-minimal-dark.webp" loading="lazy" alt="A shell running inside bc" style="--i: 1; --n: 5" /></div></div>
+              <kbd>Ctrl+O</kbd>
+              <h3>A real terminal</h3>
+              <p>It opens in the folder you are in and keeps running behind the panes.</p>
+            </div>
+          </li>
+          <li class="step" data-step="2">
+            <div class="card">
+              <div class="frame shot"><div class="term"><img data-strip="tools" src="shots/tools-minimal-dark.webp" loading="lazy" alt="The system monitor with graphs" style="--i: 2; --n: 5" /></div></div>
+              <kbd>F4</kbd>
+              <h3>System monitor</h3>
+              <p>CPU, memory, network, disks, GPU and your connections.</p>
+            </div>
+          </li>
+          <li class="step" data-step="3">
+            <div class="card">
+              <div class="frame shot"><div class="term"><img data-strip="tools" src="shots/tools-minimal-dark.webp" loading="lazy" alt="The user command menu" style="--i: 3; --n: 5" /></div></div>
+              <kbd>Ctrl+R</kbd>
+              <h3>Your own commands</h3>
+              <p>With placeholders, keys and confirmation. Plugins add previewers and hooks.</p>
+            </div>
+          </li>
+          <li class="step" data-step="4">
+            <div class="card">
+              <div class="frame shot"><div class="term"><img data-strip="tools" src="shots/tools-minimal-dark.webp" loading="lazy" alt="The preferences dialog" style="--i: 4; --n: 5" /></div></div>
+              <kbd>F12</kbd>
+              <h3>Preferences</h3>
+              <p>Saved to a config file you own. bc never touches your comments.</p>
+            </div>
+          </li>
+          </ol>
+        </div>
+      </div>
+    </section>
+    <section id="ai" class="chapter flip" data-chapter data-here="ai" data-boxes="[[0,0,112,31],[2,6,111,25],[7,13,11,21],[0,5,110,31]]" aria-labelledby="ai-title">
+      <div class="wrap">
+        <div class="head"><span class="fkey" aria-hidden="true">F8</span><h2 id="ai-title" data-in>ASK. REVIEW. APPLY.</h2><p class="lead">An optional AI chat that proposes, and a commander who decides.</p></div>
+        <div class="grid">
+          <div class="stage" aria-hidden="true">
+            <div class="frame"><div class="term"><div class="cam"><div class="lay" data-lay="a"><img data-strip="ai" src="shots/ai-minimal-dark.webp" loading="lazy" alt="" style="--i: 0; --n: 4" /></div><div class="lay" data-lay="b"><img data-strip="ai" src="shots/ai-minimal-dark.webp" loading="lazy" alt="" style="--i: 0; --n: 4" /></div><div class="scan"></div></div></div></div>
+            <div class="bar"><kbd data-key>Ctrl+K</kbd><div class="gauge"><i></i></div><span data-count></span></div>
+          </div>
+          <ol class="steps">
+          <li class="step" data-step="0">
+            <div class="card">
+              <div class="frame shot"><div class="term"><img data-strip="ai" src="shots/ai-minimal-dark.webp" loading="lazy" alt="The AI chat with a request" style="--i: 0; --n: 4" /></div></div>
+              <kbd>Ctrl+K</kbd>
+              <h3>Say what you want</h3>
+              <p>Claude gets your message and the path of this folder. The top line says so, and Ctrl+F leaves the path out.</p>
+            </div>
+          </li>
+          <li class="step" data-step="1 2">
+            <div class="card">
+              <div class="frame shot"><div class="term"><img data-strip="ai" src="shots/ai-minimal-dark.webp" loading="lazy" alt="A plan shown as a dry run with checkboxes" style="--i: 2; --n: 4" /></div></div>
+              <kbd>Enter</kbd>
+              <h3>Get a plan, not a surprise</h3>
+              <p>Every step is checked and shown as a dry run. Switch off what you don’t like.</p>
+            </div>
+          </li>
+          <li class="step" data-step="3">
+            <div class="card">
+              <div class="frame shot"><div class="term"><img data-strip="ai" src="shots/ai-minimal-dark.webp" loading="lazy" alt="The folder after the plan was applied" style="--i: 3; --n: 4" /></div></div>
+              <kbd>Enter</kbd>
+              <h3>Then it runs</h3>
+              <p>Nothing happens before you apply it.</p>
+            </div>
+          </li>
+          </ol>
+        </div>
+      </div>
+    </section>
+
+    <section id="themes" class="themes-section" data-here="themes" aria-labelledby="themes-title">
+      <div class="themes-hold wrap">
+        <div class="head"><span class="fkey" aria-hidden="true">F9</span><h2 id="themes-title" data-in>Wear it your way</h2><p class="lead">Four themes, one for every light. Pick one here and the whole page changes its screenshots with it.</p></div>
+        <div class="themes-row">
+          <div class="frame"><div class="term" role="img" aria-label="The same screen of bc in its four themes">
+              <div class="lay picked" data-theme-shot="minimal-dark"><img src="shots/themes.webp" loading="lazy" alt="" style="--i: 0; --n: 4" /></div>
+              <div class="lay" data-theme-shot="terminal"><img src="shots/themes.webp" loading="lazy" alt="" style="--i: 1; --n: 4" /></div>
+              <div class="lay" data-theme-shot="high-contrast"><img src="shots/themes.webp" loading="lazy" alt="" style="--i: 2; --n: 4" /></div>
+              <div class="lay" data-theme-shot="minimal-light"><img src="shots/themes.webp" loading="lazy" alt="" style="--i: 3; --n: 4" /></div>
+          </div></div>
+          <div class="themes" role="group" aria-label="Screenshot theme">
+            <button type="button" data-pick="minimal-dark" aria-pressed="true">minimal-dark</button>
+            <button type="button" data-pick="terminal" aria-pressed="false">terminal</button>
+            <button type="button" data-pick="high-contrast" aria-pressed="false">high-contrast</button>
+            <button type="button" data-pick="minimal-light" aria-pressed="false">minimal-light</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="keys" class="index" aria-labelledby="keys-title">
+      <div class="wrap">
+        <h2 id="keys-title" data-in>Every key you need</h2>
+        <div class="dos"><span class="tag" aria-hidden="true">F1 Help</span>
+          <ul>
+          <li><span>Switch panes</span><b>Tab</b></li>
+          <li><span>Open, enter folder</span><b>Enter</b></li>
+          <li><span>Up one folder</span><b>Backspace</b></li>
+          <li><span>Select</span><b>Space</b></li>
+          <li><span>Copy</span><b>F8</b></li>
+          <li><span>Move</span><b>F7</b></li>
+          <li><span>Run the queue</span><b>F9</b></li>
+          <li><span>Rename</span><b>F2</b></li>
+          <li><span>Bulk rename</span><b>Alt+N</b></li>
+          <li><span>New item</span><b>Insert</b></li>
+          <li><span>Delete to trash</span><b>Del</b></li>
+          <li><span>Trash browser</span><b>Alt+R</b></li>
+          <li><span>Undo</span><b>Ctrl+Z</b></li>
+          <li><span>Find in files</span><b>F3</b></li>
+          <li><span>Filter this folder</span><b>/</b></li>
+          <li><span>Command palette</span><b>Ctrl+E</b></li>
+          <li><span>Bookmark</span><b>Alt+B</b></li>
+          <li><span>Jump</span><b>Alt+J</b></li>
+          <li><span>Workspaces</span><b>Alt+W</b></li>
+          <li><span>New tab</span><b>Ctrl+T</b></li>
+          <li><span>Pane Manager</span><b>F11</b></li>
+          <li><span>Info pane</span><b>Ctrl+Shift+F12</b></li>
+          <li><span>Connections</span><b>F6</b></li>
+          <li><span>Job center</span><b>Alt+O</b></li>
+          <li><span>Pause</span><b>Pause</b></li>
+          <li><span>History</span><b>Ctrl+Y</b></li>
+          <li><span>Compare folders</span><b>Alt+=</b></li>
+          <li><span>Sync folders</span><b>Alt+Shift+=</b></li>
+          <li><span>Extract</span><b>Alt+E</b></li>
+          <li><span>Zip</span><b>Alt+Z</b></li>
+          <li><span>Folder size</span><b>Alt+S</b></li>
+          <li><span>SHA-256</span><b>Alt+H</b></li>
+          <li><span>Copy path</span><b>Alt+C</b></li>
+          <li><span>Open in VS Code</span><b>Alt+V</b></li>
+          <li><span>Terminal pane</span><b>Ctrl+O</b></li>
+          <li><span>Terminal window here</span><b>Alt+T</b></li>
+          <li><span>User commands</span><b>Ctrl+R</b></li>
+          <li><span>System monitor</span><b>F4</b></li>
+          <li><span>Monitor bar</span><b>Shift+F4</b></li>
+          <li><span>AI chat</span><b>Ctrl+K</b></li>
+          <li><span>Preferences</span><b>F12</b></li>
+          <li><span>Help</span><b>F1</b></li>
+          <li><span>Quit</span><b>F10</b></li>
+          </ul>
+        </div>
+        <p>Rather use the keys you know? <code>keymap: mc</code>, <code>tc</code>, or <code>vim</code> switches to those of Midnight Commander, Total Commander, or vim-style managers, and your own bindings still win.</p>
+      </div>
+    </section>
+
+    <section id="install" class="install" data-here="install" aria-labelledby="install-title">
+      <div class="wrap">
+        <div class="head"><span class="fkey" aria-hidden="true">F10</span><h2 id="install-title" data-in>Install</h2><p class="lead">Version 0.1.0, the first release. Unpack the archive, put <code>bc</code> on your path, and run it.</p></div>
+        <ul class="systems">
+          <li data-system="windows">
+            <h3>Windows</h3>
+            <div class="buttons"><a class="btn gold" href="https://github.com/arashizadi/bc/releases/download/v0.1.0/bc_0.1.0_windows_amd64.zip">x64</a><a class="btn line" href="https://github.com/arashizadi/bc/releases/download/v0.1.0/bc_0.1.0_windows_arm64.zip">ARM64</a></div>
+            <p>The build is not code-signed yet, so SmartScreen may warn on first run.</p>
+          </li>
+          <li data-system="linux">
+            <h3>Linux</h3>
+            <div class="buttons"><a class="btn gold" href="https://github.com/arashizadi/bc/releases/download/v0.1.0/bc_0.1.0_linux_amd64.tar.gz">x64</a><a class="btn line" href="https://github.com/arashizadi/bc/releases/download/v0.1.0/bc_0.1.0_linux_arm64.tar.gz">ARM64</a></div>
+            <p>The release page also has deb, rpm, and apk packages.</p>
+          </li>
+          <li data-system="macos">
+            <h3>macOS</h3>
+            <div class="buttons"><a class="btn gold" href="https://github.com/arashizadi/bc/releases/download/v0.1.0/bc_0.1.0_darwin_arm64.tar.gz">Apple silicon</a><a class="btn line" href="https://github.com/arashizadi/bc/releases/download/v0.1.0/bc_0.1.0_darwin_amd64.tar.gz">Intel</a></div>
+            <p>The build is not signed, so macOS may block it on first run. The automated tests pass on macOS, but nobody has used it on a Mac yet.</p>
+          </li>
+        </ul>
+        <div class="more-ways">
+          <div>
+            <h3>With Go 1.27 or newer</h3>
+            <p class="cmd"><b aria-hidden="true">$ </b>go install github.com/arashizadi/bc/cmd/bc@latest<span class="caret" aria-hidden="true"></span></p>
+          </div>
+          <div>
+            <h3>First run</h3>
+            <p class="cmd"><b aria-hidden="true">$ </b>bc doctor</p>
+            <p>Lists the optional tools bc found and checks that your terminal passes its keys through. <code>bc shell-init</code> adds a <code>bcd</code> command that leaves you in bc's folder when you quit.</p>
+          </div>
+          <div>
+            <h3>Everything else</h3>
+            <p>Signed checksums and a lean build, without the AI chat and syntax highlighting, are on the <a href="https://github.com/arashizadi/bc/releases/tag/v0.1.0">0.1.0 release page</a>.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <img src="mark.svg" alt="" width="64" height="64" />
+      <div>
+        <p class="name">Bold Commander</p>
+        <p>A personal project by <a href="https://arashizadi.com/">Arash Izadi</a>. Written in Go with Bubble Tea. Free software under the GNU General Public License, version 3 or later, like Midnight Commander.</p>
+      </div>
+      <nav aria-label="Project links">
+        <a href="https://github.com/arashizadi/bc">GitHub</a>
+        <a href="https://github.com/arashizadi/bc/blob/main/CHANGELOG.md">Changelog</a>
+        <a href="https://github.com/arashizadi/bc/blob/main/docs/PLUGINS.md">Plugins</a>
+        <a href="https://github.com/arashizadi/bc/blob/main/LICENSE">License</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+
+</html>
