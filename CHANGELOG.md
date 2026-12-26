@@ -96,6 +96,8 @@ Fixes and features from the [2026-11 audit](docs/AUDIT-2026-11.md).
   limit, and pipes or devices are refused.
 - Kubernetes: deployments that select their pods by rules (`matchExpressions`) list the right
   pods.
+- macOS: showing a folder with thousands of files no longer uses up the files bc may open.
+  Folders the system refuses to watch are now checked every two seconds instead of never.
 
 ### New features
 

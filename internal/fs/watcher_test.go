@@ -207,3 +207,97 @@ func TestWatcher_QuietFolderIsNotReported(t *testing.T) {
 	case <-time.After(300 * time.Millisecond):
 	}
 }
+
+// TestWatcher_LargeFolder covers folders with more entries than the system can watch.
+func TestWatcher_LargeFolder(t *testing.T) {
+	newWatcher := func(t *testing.T) *Watcher {
+		w, err := NewWatcher(20 * time.Millisecond)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = w.Close() })
+		w.limit, w.pollEvery = 3, 30*time.Millisecond
+		return w
+	}
+	fill := func(t *testing.T, dir, prefix string, n int) {
+		for i := range n {
+			if err := os.WriteFile(filepath.Join(dir, prefix+string(rune('a'+i))), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	polled := func(w *Watcher, dir string) bool {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		_, ok := w.polled[dir]
+		return ok
+	}
+	wait := func(t *testing.T, w *Watcher, dir string) {
+		t.Helper()
+		select {
+		case got := <-w.Changes:
+			if got != dir {
+				t.Fatalf("change reported for %q", got)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("no change reported")
+		}
+	}
+	quiet := func(dir string) { // nothing happened in dir lately
+		old := time.Now().Add(-time.Hour)
+		_ = os.Chtimes(dir, old, old)
+	}
+
+	t.Run("large from the start", func(t *testing.T) {
+		dir := t.TempDir()
+		fill(t, dir, "", 5)
+		quiet(dir)
+		w := newWatcher(t)
+		w.Watch(dir)
+		if !polled(w, dir) {
+			t.Fatal("a large folder must be polled")
+		}
+		fill(t, dir, "new", 1)
+		wait(t, w, dir)
+		quiet(dir)
+		wait(t, w, dir)
+		if err := os.RemoveAll(dir); err != nil {
+			t.Fatal(err)
+		}
+		wait(t, w, dir)
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		// Removing the folder may have been noticed half-way, so forgetting it takes a turn.
+		for end := time.Now().Add(5 * time.Second); polled(w, dir); time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(end) {
+				break
+			}
+		}
+		w.Watch(dir)
+		fill(t, dir, "again", 1)
+		wait(t, w, dir)
+	})
+	t.Run("grows while watched", func(t *testing.T) {
+		dir := t.TempDir()
+		quiet(dir)
+		w := newWatcher(t)
+		w.Watch(dir)
+		if polled(w, dir) {
+			t.Fatal("a small folder must be watched")
+		}
+		fill(t, dir, "", 5)
+		wait(t, w, dir)
+		for end := time.Now().Add(5 * time.Second); !polled(w, dir); time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatal("the folder outgrew the limit and must be polled")
+			}
+		}
+		quiet(dir)
+		wait(t, w, dir)
+		w.Watch()
+		if polled(w, dir) {
+			t.Fatal("a folder that is no longer shown must not be polled")
+		}
+	})
+}

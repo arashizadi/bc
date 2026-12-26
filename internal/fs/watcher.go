@@ -1,8 +1,10 @@
 package fs
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"time"
 
@@ -24,8 +26,17 @@ type Watcher struct {
 	watched map[string]bool
 	timers  map[string]*time.Timer
 	first   map[string]time.Time // when the oldest change not reported yet happened
+	polled  map[string]time.Time // watched by looking at their time stamp, and the last one
+	polling bool
 	closed  bool
+
+	limit     int // most entries of a folder the system watches; 0 means any number
+	pollEvery time.Duration
 }
+
+// openFilesLimit is the limit on systems that watch a folder by opening every file in it
+// (kqueue): a huge folder would use up the files bc may open, and nothing would work.
+const openFilesLimit = 1000
 
 // maxWait is how long steady changes (a log file being written) can hold back a report.
 const maxWait = 2 * time.Second
@@ -45,6 +56,14 @@ func NewWatcher(debounce time.Duration) (*Watcher, error) {
 		watched:  map[string]bool{},
 		timers:   map[string]*time.Timer{},
 		first:    map[string]time.Time{},
+		polled:   map[string]time.Time{},
+
+		pollEvery: 2 * time.Second,
+	}
+	switch runtime.GOOS {
+	case "linux", "windows":
+	default:
+		w.limit = openFilesLimit
 	}
 	go w.loop()
 	return w, nil
@@ -123,6 +142,9 @@ func (w *Watcher) report(dir string) {
 	if w.closed {
 		return
 	}
+	if _, polled := w.polled[dir]; w.limit > 0 && !polled && w.watched[dir] {
+		go w.demote(dir) // it may have grown too large
+	}
 	select {
 	case w.out <- dir:
 	default: // the UI is behind; try again later rather than lose the change
@@ -177,8 +199,11 @@ func (w *Watcher) apply() {
 	add := map[string]time.Time{}
 	for d := range w.watched {
 		if _, ok := w.want[d]; !ok {
-			remove = append(remove, d)
+			if _, polled := w.polled[d]; !polled {
+				remove = append(remove, d)
+			}
 			delete(w.watched, d)
+			delete(w.polled, d)
 		}
 	}
 	for d, since := range w.want {
@@ -191,7 +216,16 @@ func (w *Watcher) apply() {
 		_ = w.w.Remove(d)
 	}
 	for d, since := range add {
-		if w.w.Add(d) != nil {
+		large := w.tooLarge(d)
+		if !large {
+			err := w.w.Add(d)
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			// Otherwise the system has no watches or files left, or cannot watch this drive.
+			large = err != nil
+		}
+		if large && !w.poll(d) {
 			continue
 		}
 		missed := changedSince(d, since)
@@ -201,6 +235,88 @@ func (w *Watcher) apply() {
 			w.schedule(d)
 		}
 		w.mu.Unlock()
+	}
+}
+
+// tooLarge reports whether dir has more entries than the system can watch.
+func (w *Watcher) tooLarge(dir string) bool {
+	if w.limit <= 0 {
+		return false
+	}
+	f, err := os.Open(dir)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	names, _ := f.Readdirnames(w.limit + 1)
+	return len(names) > w.limit
+}
+
+// demote switches a watched folder that has grown too large to polling.
+func (w *Watcher) demote(dir string) {
+	if !w.tooLarge(dir) {
+		return
+	}
+	w.applyMu.Lock()
+	defer w.applyMu.Unlock()
+	w.mu.Lock()
+	_, polled := w.polled[dir]
+	skip := polled || !w.watched[dir] || w.closed
+	w.mu.Unlock()
+	if !skip && w.poll(dir) {
+		_ = w.w.Remove(dir)
+	}
+}
+
+// poll watches dir by its time stamp, which changes when an entry is added, removed or
+// renamed (but not when a file in it is written to). It fails when dir is not readable.
+func (w *Watcher) poll(dir string) bool {
+	info, err := os.Stat(dir)
+	if err != nil {
+		return false
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.polled[dir] = info.ModTime()
+	if !w.polling && !w.closed {
+		w.polling = true
+		go w.pollLoop()
+	}
+	return true
+}
+
+// pollLoop runs while there are folders to poll.
+func (w *Watcher) pollLoop() {
+	for {
+		time.Sleep(w.pollEvery)
+		w.mu.Lock()
+		if w.closed || len(w.polled) == 0 {
+			w.polling = false
+			w.mu.Unlock()
+			return
+		}
+		last := map[string]time.Time{}
+		for d, t := range w.polled {
+			last[d] = t
+		}
+		w.mu.Unlock()
+		for d, t := range last {
+			info, err := os.Stat(d) // may take long on a slow drive, so not under the lock
+			w.mu.Lock()
+			now, still := w.polled[d]
+			switch {
+			case !still || !now.Equal(t):
+			case err != nil:
+				// The folder is gone. Forget it, so that Watch adds it again when it is back.
+				w.schedule(d)
+				delete(w.polled, d)
+				delete(w.watched, d)
+			case !info.ModTime().Equal(t):
+				w.polled[d] = info.ModTime()
+				w.schedule(d)
+			}
+			w.mu.Unlock()
+		}
 	}
 }
 
