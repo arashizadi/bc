@@ -26,8 +26,7 @@ jobs:
   update:
     runs-on: ubuntu-latest
     permissions:
-      contents: write # push to gh-pages
-      pages: write # ask for a new build: a push from a workflow does not start one
+      contents: write # push to gh-pages, which starts a new build of the site
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -70,5 +69,4 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -qam "Show version $new"
           git push -q
-          gh api -X POST "repos/$GH_REPO/pages/builds" -q .status
           echo "The website now shows $new (was $old)." >> "$GITHUB_STEP_SUMMARY"

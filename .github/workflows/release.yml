@@ -34,7 +34,6 @@ jobs:
     needs: goreleaser
     permissions:
       contents: write
-      pages: write
     uses: ./.github/workflows/website.yml
     with:
       version: ${{ github.ref_name }}
