@@ -68,6 +68,28 @@ for (const pick of picks) {
   });
 }
 
+/* A click on a theme shows it: on a wide screen by jumping to the scroll position where its
+   screenshot is the one in view, on a phone (where the section has no scroll of its own) by
+   holding it until the section is out of view. */
+const THEMES_FROM = 0.08; // how far into the section's scroll the first theme starts to give way
+const THEMES_OVER = 0.84; // and how much of that scroll the change from first to last takes
+let held = -1;
+let wiping = 0;
+const show = (i) => {
+  if (!html.classList.contains("scrolly")) return;
+  themes.classList.add("jump"); // one quick wipe instead of the scroll-driven one
+  clearTimeout(wiping);
+  wiping = setTimeout(() => themes.classList.remove("jump"), 450);
+  if (innerWidth <= 900) held = i;
+  else {
+    const box = themes.getBoundingClientRect();
+    const through = THEMES_FROM + (THEMES_OVER * i) / (themeShots.length - 1);
+    scrollTo({ top: scrollY + box.top + through * (box.height - innerHeight), behavior: "instant" });
+  }
+  queue();
+};
+picks.forEach((pick, i) => pick.addEventListener("click", () => show(i)));
+
 /* One chapter: find the step under the reading line, then the frame within it, and repaint what
    that frame changed row by row, the way a terminal does. */
 const play = (chapter, view, small) => {
@@ -143,7 +165,9 @@ const draw = () => {
 
   if (near(themes)) {
     const last = themeShots.length - 1;
-    const along = (small ? clamp((view * 0.75 - themes.getBoundingClientRect().top) / themes.offsetHeight) : clamp((through(themes) - 0.08) / 0.84)) * last;
+    const box = themes.getBoundingClientRect();
+    if (!small || box.bottom < 0 || box.top > view) held = -1;
+    const along = held >= 0 ? held : (small ? clamp((view * 0.75 - box.top) / box.height) : clamp((through(themes) - THEMES_FROM) / THEMES_OVER)) * last;
     themeShots.forEach((shot, i) => {
       const shown = i ? clamp((along - i + 0.75) / 0.5) : 1;
       shot.style.clipPath = `inset(0 ${((1 - Math.round(shown * COLS) / COLS) * 100).toFixed(2)}% 0 0)`;

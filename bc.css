@@ -204,6 +204,7 @@ html:not(.scrolly) .themes-row .frame { max-width: 960px; }
 .scrolly .themes-row .frame { flex: none; width: min(74%, calc((100vh - 290px) * 1.766)); }
 .scrolly .themes { flex: 1; flex-direction: column; }
 .scrolly .themes button { text-align: left; transition: transform 0.25s; }
+.scrolly .jump [data-theme-shot] { transition: clip-path 0.35s ease-out; }
 .scrolly .themes button.now { border-color: var(--gold); transform: translateX(14px); }
 .scrolly [data-in] { clip-path: inset(-10% 100% -10% 0); }
 .scrolly [data-in].on { clip-path: inset(-10% -5% -10% 0); transition: clip-path 0.7s steps(16); }
