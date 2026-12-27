@@ -29,3 +29,12 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Only needed once the Scoop bucket / Homebrew tap / winget fork exist.
           PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
+
+  website:
+    needs: goreleaser
+    permissions:
+      contents: write
+      pages: write
+    uses: ./.github/workflows/website.yml
+    with:
+      version: ${{ github.ref_name }}

@@ -1,0 +1,74 @@
+name: website
+
+# Puts the released version on the website (the gh-pages branch, arashizadi.com/bc): the
+# version it names, its download links, and version.json, which arashizadi.com reads for its
+# own download button. Runs after every release; start it by hand to do it at any time.
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: Version to show
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to show, such as 0.2.0 (empty for the latest release)
+        type: string
+        default: ""
+
+permissions: {}
+
+concurrency:
+  group: website
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # push to gh-pages
+      pages: write # ask for a new build: a push from a workflow does not start one
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      WANTED: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: gh-pages
+      - name: update the version
+        shell: bash
+        run: |
+          new=${WANTED#v}
+          [ -n "$new" ] || new=$(gh release view --json tagName -q .tagName | sed 's/^v//')
+          if [[ $new == *-* ]]; then
+            echo "$new is a pre-release: the website stays as it is."
+            exit 0
+          fi
+          number='^[0-9]+\.[0-9]+\.[0-9]+$'
+          [[ $new =~ $number ]] || { echo "::error::'$new' is not a version"; exit 1; }
+          old=$(sed -nE 's/.*"version": "([^"]*)".*/\1/p' version.json)
+          [[ $old =~ $number ]] || { echo "::error::version.json holds '$old'"; exit 1; }
+
+          sed -i "s/${old//./\\.}/$new/g" index.html
+          printf '{\n  "version": "%s",\n  "release": "https://github.com/%s/releases/tag/v%s"\n}\n' \
+            "$new" "$GH_REPO" "$new" > version.json
+
+          # Every download the page offers must exist in the release before the page says so.
+          files=$(gh release view "v$new" --json assets -q '.assets[].name')
+          links=$(grep -oE "releases/download/v$new/[^\"]+" index.html | sed 's#.*/##' | sort -u)
+          [ -n "$links" ] || { echo "::error::no download links for $new on the page"; exit 1; }
+          while read -r f; do
+            grep -qxF "$f" <<<"$files" || { echo "::error::$f is not in release v$new"; exit 1; }
+          done <<<"$links"
+
+          if git diff --quiet; then
+            echo "The website already shows $new."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -qam "Show version $new"
+          git push -q
+          gh api -X POST "repos/$GH_REPO/pages/builds" -q .status
+          echo "The website now shows $new (was $old)." >> "$GITHUB_STEP_SUMMARY"
